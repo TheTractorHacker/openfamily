@@ -38,10 +38,33 @@ class _NoServerReader implements ServerProcessingReader {
 }
 
 /// Null when the primary circle is not a Private circle (nothing to compose).
-Future<PrimaryLanes?> loadPrimaryLanes({PrivateRuntime? runtime, DateTime? now, int days = 62, String? circleId}) async {
+///
+/// With [forUser] (and no [circleId]) the person's own Private circle is used:
+/// the primary circle first, then every other Private circle, taking the first
+/// one that lists them. A circle made in the app is usually not the primary
+/// one, so looking only at the primary would never find its members.
+Future<PrimaryLanes?> loadPrimaryLanes({PrivateRuntime? runtime, DateTime? now, int days = 62, String? circleId, String? forUser}) async {
   final PrivateRuntime rt = runtime ?? PrivateRuntime.instance;
   final String? cid = await rt.privateTargetFor(circleId);
+  if (circleId == null && forUser != null) {
+    final List<String> candidates = <String>[
+      if (cid != null) cid,
+      for (final String c in await rt.privateCircles())
+        if (c != cid) c,
+    ];
+    PrimaryLanes? first;
+    for (final String c in candidates) {
+      final PrimaryLanes l = await _lanesOf(rt, c, now, days);
+      first ??= l;
+      if (l.memberById(forUser) != null) return l;
+    }
+    return first;
+  }
   if (cid == null) return null;
+  return _lanesOf(rt, cid, now, days);
+}
+
+Future<PrimaryLanes> _lanesOf(PrivateRuntime rt, String cid, DateTime? now, int days) async {
   try {
     await rt.lanesService.refresh(cid);
   } catch (_) {

@@ -146,10 +146,17 @@ class PrivateFeatureGate extends StatelessWidget {
 /// read just now (offline, keys still loading). Never claims the feature does
 /// not exist: it says what happened and offers a retry.
 class LanesUnavailable extends StatelessWidget {
-  const LanesUnavailable({super.key, required this.title, this.onRetry});
+  const LanesUnavailable({super.key, required this.title, this.onRetry, this.detail, this.actionLabel, this.onAction});
 
   final String title;
   final VoidCallback? onRetry;
+
+  /// What went wrong, when known (replaces the generic line).
+  final String? detail;
+
+  /// An extra button next to Try again (for example, open Encryption keys).
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
@@ -164,11 +171,15 @@ class LanesUnavailable extends StatelessWidget {
             Text(title, key: const ValueKey<String>('lanes-unavailable-title'), textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
-            Text('Try again in a moment. Your data is not affected.',
+            Text(detail ?? 'Try again in a moment. Your data is not affected.',
                 textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium),
             if (onRetry != null) ...<Widget>[
               const SizedBox(height: 16),
               FilledButton.icon(onPressed: onRetry, icon: const Icon(Icons.refresh), label: const Text('Try again')),
+            ],
+            if (onAction != null && actionLabel != null) ...<Widget>[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(onPressed: onAction, icon: const Icon(Icons.key_outlined), label: Text(actionLabel!)),
             ],
           ],
         ),

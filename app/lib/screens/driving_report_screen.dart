@@ -1,5 +1,6 @@
 import '../widgets/driving_page_widgets.dart' show driveCardDecoration;
 import 'package:flutter/material.dart';
+import 'encryption_keys_screen.dart';
 
 import '../models/member.dart';
 import '../models/trip.dart';
@@ -57,7 +58,7 @@ class _DrivingReportScreenState extends State<DrivingReportScreen> {
     setState(() => _lanesLoading = true);
     PrimaryLanes? l;
     try {
-      l = await (widget.lanes ?? loadPrimaryLanes)();
+      l = await (widget.lanes ?? () => loadPrimaryLanes(forUser: widget.member.id))();
     } catch (_) {}
     if (!mounted) return;
     setState(() {
@@ -88,7 +89,15 @@ class _DrivingReportScreenState extends State<DrivingReportScreen> {
           if (p == null) {
             return Scaffold(
               appBar: AppBar(title: const Text('Driving report')),
-              body: SafeArea(child: LanesUnavailable(title: 'Could not load the driving report', onRetry: _loadLanes)),
+              body: SafeArea(
+                child: LanesUnavailable(
+                  title: 'Could not load the driving report',
+                  detail: 'This phone could not read the circle\'s encrypted data. Check Encryption keys (use Repair encryption if it asks), then try again.',
+                  onRetry: _loadLanes,
+                  actionLabel: 'Encryption keys',
+                  onAction: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const EncryptionKeysScreen())),
+                ),
+              ),
             );
           }
           if (p.origin == ProcessingOrigin.server) return _buildScreen(context);

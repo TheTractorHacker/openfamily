@@ -1,0 +1,1 @@
+Fixes 'Could not load the trips' for circles you made in the app: Trips and Driving now find people in their own Private circle. If it still can't read the data, the message points to Encryption keys and Repair encryption.

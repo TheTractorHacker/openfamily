@@ -16,6 +16,7 @@ import '../widgets/processing_widgets.dart';
 import '../widgets/ds/ds.dart';
 import '../widgets/trip_widgets.dart';
 import 'driving_report_screen.dart';
+import 'encryption_keys_screen.dart';
 import 'trip_detail_screen.dart';
 
 /// A member's trips, grouped by day, newest first.
@@ -53,7 +54,7 @@ class _TripsScreenState extends State<TripsScreen> {
     setState(() => _lanesLoading = true);
     PrimaryLanes? l;
     try {
-      l = await (widget.lanes ?? loadPrimaryLanes)();
+      l = await (widget.lanes ?? () => loadPrimaryLanes(forUser: widget.member.id))();
     } catch (_) {}
     if (!mounted) return;
     setState(() {
@@ -157,7 +158,15 @@ class _TripsScreenState extends State<TripsScreen> {
           if (p == null) {
             return Scaffold(
               appBar: AppBar(title: const Text('Trips')),
-              body: SafeArea(child: LanesUnavailable(title: 'Could not load the trips', onRetry: _loadLanes)),
+              body: SafeArea(
+                child: LanesUnavailable(
+                  title: 'Could not load the trips',
+                  detail: 'This phone could not read the circle\'s encrypted data. Check Encryption keys (use Repair encryption if it asks), then try again.',
+                  onRetry: _loadLanes,
+                  actionLabel: 'Encryption keys',
+                  onAction: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const EncryptionKeysScreen())),
+                ),
+              ),
             );
           }
           if (p.origin == ProcessingOrigin.server) return _buildScreen(context);
