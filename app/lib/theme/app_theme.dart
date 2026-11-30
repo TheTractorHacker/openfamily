@@ -59,14 +59,14 @@ abstract final class AppColors {
   static const Color icePaper = Color(0xFFEEF2F6);
   static const Color iceSurface = Color(0xFFF8FAFC);
   static const Color iceInk = Color(0xFF111827);
-  static const Color iceMuted = Color(0xFF54707C);
+  static const Color iceMuted = Color(0xFF3F5560);
   static const Color iceBorder = Color(0xFFC9D4DF);
   static const Color iceDot = Color(0x1F0F172A);
 
   static const Color nightPaper = Color(0xFF1C1E22);
   static const Color nightSurface = Color(0xFF2A2D33);
   static const Color nightInk = Color(0xFFF4F5F7);
-  static const Color nightMuted = Color(0xFF9CA3AF);
+  static const Color nightMuted = Color(0xFFC0C6CF);
   static const Color nightBorder = Color(0xFF3F444C);
   static const Color nightDot = Color(0x29FFFFFF);
 
@@ -420,4 +420,29 @@ ThemeData _buildTheme({
       }),
     ),
   );
+}
+
+
+double _luminance(Color c) => c.computeLuminance();
+
+/// WCAG contrast ratio between two opaque colors (1 to 21).
+double contrastRatio(Color a, Color b) {
+  final double la = _luminance(a), lb = _luminance(b);
+  final double hi = la > lb ? la : lb, lo = la > lb ? lb : la;
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/// [preferred] (a color the person picked or the theme accent) kept as close as
+/// possible, but darkened or lightened until it reads on [background] with at
+/// least [minContrast]. The accent is bright on dark screens, so text that sits
+/// on a white badge over the map would otherwise be almost invisible.
+Color readableInk(Color preferred, Color background, {double minContrast = 7}) {
+  if (contrastRatio(preferred, background) >= minContrast) return preferred;
+  final bool backgroundIsLight = background.computeLuminance() > 0.5;
+  final Color target = backgroundIsLight ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
+  for (int i = 1; i <= 20; i++) {
+    final Color c = Color.lerp(preferred, target, i / 20)!;
+    if (contrastRatio(c, background) >= minContrast) return c;
+  }
+  return target;
 }

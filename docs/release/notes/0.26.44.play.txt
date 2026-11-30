@@ -1,0 +1,1 @@
+Easier to read: the speed label and car icon on pins keep your accent color but darken until clear, and the grey lines in the People list (Driving 41 mph, Updated time) are higher contrast in dark and light themes.

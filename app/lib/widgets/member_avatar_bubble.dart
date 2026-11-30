@@ -587,7 +587,7 @@ class _MovementGlyphBadge extends StatelessWidget {
         child: MovementIcon(
           movement: member.movement,
           size: 12,
-          color: speeding ? _speedingInk : BrandTheme.of(context).accentInk,
+          color: speeding ? _speedingInk : readableInk(BrandTheme.of(context).accentInk, _badgeFill),
         ),
       ),
     );
@@ -611,8 +611,7 @@ class _SpeedCaption extends StatelessWidget {
         final DrivingView view = member.drivingView(liveSpeedMps: liveMps);
         final double? mps = view.speedMps;
         final bool speeding = isSpeedingMps(mps);
-        final Color ink =
-            speeding ? _speedingInk : BrandTheme.of(context).accentInk;
+        final Color ink = speeding ? _speedingInk : readableInk(BrandTheme.of(context).accentInk, _badgeFill);
         return Container(
           padding: const EdgeInsets.fromLTRB(7, 2, 7, 2),
           decoration: BoxDecoration(
