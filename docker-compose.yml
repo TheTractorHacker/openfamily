@@ -241,7 +241,7 @@ services:
   ntfy:
     <<: *hardening
     profiles: ["push"]
-    image: binwiederhier/ntfy:v2.11.0@sha256:4a7d0f0adc6d5d9fc36e64ab55ef676e76e124a2bdd50ce115b6d9c1c7430294
+    image: binwiederhier/ntfy:v2.38.3@sha256:874299b207a9815e7a0cf551b3a094241db7604fa2d274bbd86f569154b6ea51
     command: serve
     environment:
       # Public base URL the app uses to reach ntfy. Production must be https://
