@@ -1,0 +1,1 @@
+Server update only: the server and backup images now include the latest OpenSSL, BusyBox and Go library security fixes. Nothing changes on your phone.
