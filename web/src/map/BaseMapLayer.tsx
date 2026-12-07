@@ -110,10 +110,16 @@ export function BaseMapLayer({ rasterUrl }: { rasterUrl?: string }) {
     };
     (async () => {
       try {
-        const [, { maplibreGL }] = await Promise.all([
+        const [, { maplibreGL }, maplibre, worker] = await Promise.all([
           import("maplibre-gl/dist/maplibre-gl.css"),
           import("@maplibre/maplibre-gl-leaflet"),
+          import("maplibre-gl"),
+          import("maplibre-gl/dist/maplibre-gl-worker.mjs?url"),
         ]);
+        // MapLibre looks for its worker file next to the bundle, and the build does not copy it there. The server then
+        // answers with the HTML page and the vector map never starts (blank map). Import it as an asset so the build
+        // emits it, and say where it is.
+        maplibre.setWorkerUrl(worker.default);
         if (cancelled) return;
         const gl = maplibreGL({ style, attributionControl: false } as never);
         layer = gl;

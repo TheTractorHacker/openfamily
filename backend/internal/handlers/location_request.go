@@ -130,8 +130,17 @@ func (s *Server) RequestMemberLocation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !isFamilyMember {
-		writeError(w, http.StatusNotFound, "family member not found")
-		return
+		// People in circles made in the app have no legacy family: anyone the
+		// caller can see through a shared circle may be asked for a fresh fix.
+		visible, verr := s.canViewSubject(r, claims.UserID, targetID)
+		if verr != nil {
+			writeError(w, http.StatusInternalServerError, "failed to verify family member")
+			return
+		}
+		if !visible || targetID == claims.UserID {
+			writeError(w, http.StatusNotFound, "family member not found")
+			return
+		}
 	}
 
 	endpoints, err := s.androidPushEndpoints(r.Context(), targetID)

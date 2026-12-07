@@ -86,3 +86,26 @@ func TestLocationRequestCommandJSONContainsOnlyCommandMetadata(t *testing.T) {
 		t.Fatalf("unexpected payload: %#v", payload)
 	}
 }
+
+// People in a circle made in the app have no legacy family. They can still be
+// asked for a fresh fix by someone who shares a circle with them; a stranger and
+// the caller themselves cannot.
+func TestLocationRequestWorksForCircleOnlyMembers(t *testing.T) {
+	e := newCircleEnv(t)
+	e.rt.Post("/family/members/{id}/location-request", e.srv.RequestMemberLocation)
+	e.createCircle("A", "Foleys", "B") // A and B share a circle; D is in none
+	status := func(viewer, subject string) int {
+		code, _, _ := e.do(viewer, "POST", "/family/members/"+e.ids[subject]+"/location-request", nil)
+		return code
+	}
+	// The test server has no push transport, so a visible member answers 409 (no reachable device), never 404.
+	if got := status("A", "B"); got != 409 {
+		t.Fatalf("circle member: got %d, want 409 (visible, but no device)", got)
+	}
+	if got := status("D", "B"); got != 404 {
+		t.Fatalf("stranger: got %d, want 404", got)
+	}
+	if got := status("A", "A"); got != 404 {
+		t.Fatalf("self: got %d, want 404", got)
+	}
+}
