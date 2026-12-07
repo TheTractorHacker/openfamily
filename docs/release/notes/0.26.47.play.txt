@@ -1,0 +1,1 @@
+Fixes the blank admin map (the map's helper file was missing) and Refresh location, which failed for people in circles made in the app. Each location request is now recorded with the circle that allowed it.

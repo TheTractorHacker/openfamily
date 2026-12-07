@@ -11,9 +11,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-chi/chi/v5"
+	"github.com/TheTractorHacker/openfamily/backend/internal/circles"
 	"github.com/TheTractorHacker/openfamily/backend/internal/middleware"
 	"github.com/TheTractorHacker/openfamily/backend/internal/push"
+	"github.com/go-chi/chi/v5"
 )
 
 const (
@@ -116,6 +117,7 @@ func (s *Server) RequestMemberLocation(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var isFamilyMember bool
+	var sharedCircles []string // the circles that allowed the request (circle-only members)
 	err := s.Pool.QueryRow(r.Context(), `
 		SELECT EXISTS (
 			SELECT 1
@@ -132,15 +134,16 @@ func (s *Server) RequestMemberLocation(w http.ResponseWriter, r *http.Request) {
 	if !isFamilyMember {
 		// People in circles made in the app have no legacy family: anyone the
 		// caller can see through a shared circle may be asked for a fresh fix.
-		visible, verr := s.canViewSubject(r, claims.UserID, targetID)
+		shared, verr := circles.New(s.Pool).SharedWith(r.Context(), claims.UserID, targetID)
 		if verr != nil {
 			writeError(w, http.StatusInternalServerError, "failed to verify family member")
 			return
 		}
-		if !visible || targetID == claims.UserID {
+		if len(shared) == 0 || targetID == claims.UserID {
 			writeError(w, http.StatusNotFound, "family member not found")
 			return
 		}
+		sharedCircles = shared
 	}
 
 	endpoints, err := s.androidPushEndpoints(r.Context(), targetID)
@@ -195,10 +198,18 @@ func (s *Server) RequestMemberLocation(w http.ResponseWriter, r *http.Request) {
 	// Audit every request that actually woke a device (BSEC-013): the family's
 	// admins can see who asked for whom. The pushed command itself stays free
 	// of requester information.
-	if familyID, err := s.familyIDForUser(r.Context(), claims.UserID); err == nil {
-		s.logAudit(r.Context(), claims.UserID, familyID, "family.location_request",
-			"requested a fresh location from member "+targetID, clientIP(r))
+	detail := "requested a fresh location from member " + targetID
+	if len(sharedCircles) > 0 {
+		detail += " via circle " + strings.Join(sharedCircles, ", ")
 	}
+	familyID, _ := s.familyIDForUser(r.Context(), claims.UserID)
+	if familyID == "" {
+		// No legacy family on the caller's side: file it under the member's family, if they have one.
+		if tf, found, err := s.userFamilyID(r.Context(), targetID); err == nil && found {
+			familyID = tf
+		}
+	}
+	s.logAudit(r.Context(), claims.UserID, familyID, "family.location_request", detail, clientIP(r))
 
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"status":     "queued",
