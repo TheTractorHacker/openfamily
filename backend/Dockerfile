@@ -43,7 +43,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/backup 
 
 # Backup stage: pg_dump (matching the pinned Postgres 16) + the backup binary.
 # Build with: docker build -f backend/Dockerfile --target backup .
-FROM alpine:3.22@sha256:bfe7ceb9f09ec0566c48fb93356e45a47a00be5a1dd14fa5b909e7709c66b034 AS backup
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS backup
 # apk upgrade: pick up security fixes released after the pinned base digest was taken.
 RUN apk upgrade --no-cache && apk add --no-cache ca-certificates openssl tzdata postgresql16-client
 COPY scripts/distrust-compromised-cas.sh /usr/local/bin/distrust-compromised-cas
@@ -55,7 +55,7 @@ ENTRYPOINT ["backup"]
 CMD ["daemon"]
 
 # Runtime stage
-FROM alpine:3.22@sha256:bfe7ceb9f09ec0566c48fb93356e45a47a00be5a1dd14fa5b909e7709c66b034
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 RUN apk upgrade --no-cache && apk add --no-cache ca-certificates openssl tzdata
 COPY scripts/distrust-compromised-cas.sh /usr/local/bin/distrust-compromised-cas
 RUN sh /usr/local/bin/distrust-compromised-cas && update-ca-certificates --fresh
