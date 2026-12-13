@@ -329,6 +329,26 @@ class FamilyService {
   /// Also populates the internal [_members] list so a `location` frame that
   /// arrives between this fetch and the WebSocket `members` snapshot is not
   /// dropped (it can be matched against the freshly fetched members).
+  /// The roster this phone last saw for the current scope, for painting the map at once while the server is asked
+  /// for the live one. Null when there is none. It does not mark the roster as "served from cache" (no offline banner).
+  Future<List<Member>?> cachedMembers() async {
+    final int gen = _scopeGeneration;
+    final String cacheKey = 'roster/${_circleId ?? 'legacy'}';
+    try {
+      final CacheEntry? c = await OfflineCache.instance.read(cacheKey);
+      if (c == null || c.data is! List) return null;
+      if (gen != _scopeGeneration || _members.isNotEmpty) return null; // a live roster got here first
+      final List<Member> mapped = (c.data as List<dynamic>)
+          .whereType<Map>()
+          .map((Map e) => memberFromJson(Map<String, dynamic>.from(e)))
+          .toList();
+      if (mapped.isEmpty) return null;
+      return _replaceMembers(mapped);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<List<Member>> fetchMembers() async {
     final int gen = _scopeGeneration;
     final String? scope = _circleId;
@@ -369,7 +389,8 @@ class FamilyService {
     final List<Member> mapped = list
         .map((dynamic e) => memberFromJson(Map<String, dynamic>.from(e as Map)))
         .toList();
-    await placesLoad;
+    // Places only put a name on a stationary member: never hold the roster back for them for long.
+    await placesLoad.timeout(const Duration(milliseconds: 800), onTimeout: () {});
     if (gen != _scopeGeneration) return _members; // superseded by a newer scope
     return _replaceMembers(mapped);
   }

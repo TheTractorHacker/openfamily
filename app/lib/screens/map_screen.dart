@@ -555,6 +555,17 @@ class _MapScreenState extends State<MapScreen>
           ? _familyService.fetchFamilyName()
           : Future<String>.value(_selection.nameOr(_familyName));
       final Future<List<Member>> membersLoad = _familyService.fetchMembers();
+      // Paint the roster this phone saw last at once; the live one replaces it as soon as the server answers.
+      unawaited(_familyService.cachedMembers().then((List<Member>? cached) {
+        if (cached == null || !mounted || !_loading) return;
+        _members = cached;
+        _membersListenable.value = cached;
+        _publishRoster();
+        setState(() {
+          _hasFamily = true;
+          _loading = false;
+        });
+      }));
       final List<Object> loaded =
           await Future.wait<Object>(<Future<Object>>[nameLoad, membersLoad]);
       final String name = loaded[0] as String;

@@ -1,1 +1,1 @@
-Faster first view when you open the app: everyone's latest positions load first, so you no longer see old locations for a while.
+Much faster first view: the map shows the last known positions right away and updates as the server answers. Latest positions load first. Server security update.
