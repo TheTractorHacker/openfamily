@@ -1,0 +1,1 @@
+Faster first view when you open the app: everyone's latest positions load first, so you no longer see old locations for a while.

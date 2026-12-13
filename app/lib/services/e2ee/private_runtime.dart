@@ -1624,6 +1624,16 @@ class PrivateRuntime {
       unawaited(wrapForWaitingDevices(id));
     }
     unawaited(_declareCaps());
+    // Fetch everyone's latest positions FIRST. Everything below (re-sending this phone's own fix, flushing, places,
+    // the self-check) is housekeeping that used to run before this and made the map show old positions for a while
+    // after opening the app. The catch-up at the end still runs, to pick up anything a repair makes readable.
+    for (final String id in privs) {
+      try {
+        await catchUp(id);
+      } catch (_) {
+        // offline: the later catch-up or the next socket frame retries
+      }
+    }
     await drainParked();
     // A circle that just turned Private, or one this phone has not sent anything to for a while: send the last
     // position now, so the first view of the others is not empty.
