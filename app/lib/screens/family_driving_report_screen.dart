@@ -114,7 +114,7 @@ class _State extends State<FamilyDrivingReportScreen> {
     PrivateRuntime.primaryPrivate.addListener(_onPrivateChanged);
     widget.optInSync?.call();
     _loadPrefs();
-    if (PrivateRuntime.primaryPrivate.value) {
+    if (_lanesMode) {
       _loadLanes();
     } else {
       _load();
@@ -130,11 +130,14 @@ class _State extends State<FamilyDrivingReportScreen> {
     if (PrivateRuntime.primaryPrivate.value) {
       if (_lanes == null && !_lanesLoading) _loadLanes();
     } else {
+      _scopeNormal = false;
       _load();
     }
   }
 
   void _reload() {
+    // Another circle was picked: decide again whether it is a Private one.
+    _scopeNormal = false;
     if (PrivateRuntime.primaryPrivate.value) {
       _loadLanes();
     } else {
@@ -142,13 +145,19 @@ class _State extends State<FamilyDrivingReportScreen> {
     }
   }
 
+  /// True when the selected circle is a normal (not Private) one while the primary circle is Private: the plain
+  /// server report is the right view then, not the processing lanes of a circle that is not selected.
+  bool _scopeNormal = false;
+
+  bool get _lanesMode => PrivateRuntime.primaryPrivate.value && !_scopeNormal;
+
   // Private circle with processing lanes: who computes whose figures.
   PrimaryLanes? _lanes;
   bool _lanesLoading = false;
 
   bool get _hasServerMembers => _lanes?.members.any((MemberProcessing m) => m.origin == ProcessingOrigin.server) ?? false;
 
-  bool get _private => PrivateRuntime.primaryPrivate.value && _lanes != null;
+  bool get _private => _lanesMode && _lanes != null;
 
   /// People whose phone worked out their figures, with a name for each.
   List<MemberProcessing> get _phoneMembers =>
@@ -182,8 +191,17 @@ class _State extends State<FamilyDrivingReportScreen> {
       l = await (widget.lanes ?? () => loadPrimaryLanes(circleId: _scope))();
     } catch (_) {}
     if (!mounted) return;
+    bool normal = false;
+    if (l == null) {
+      // No lanes for this circle. If it is simply not a Private circle, show the plain server report for it.
+      try {
+        normal = _scope != null && await PrivateRuntime.instance.privateTargetFor(_scope) == null;
+      } catch (_) {}
+      if (!mounted) return;
+    }
     setState(() {
-      _lanes = l ?? _lanes; // offline: keep the last verified view
+      _scopeNormal = normal;
+      _lanes = normal ? null : (l ?? _lanes); // offline: keep the last verified view
       _lanesLoading = false;
     });
     await _load();
@@ -213,7 +231,7 @@ class _State extends State<FamilyDrivingReportScreen> {
   }
 
   Future<void> _load() async {
-    if (PrivateRuntime.primaryPrivate.value) {
+    if (_lanesMode) {
       if (_lanes == null) return; // the lanes decide who the server can speak for
       if (!_hasServerMembers) {
         // Nobody here uses the server: the dashboard is built from the phones' own figures.
@@ -360,7 +378,7 @@ class _State extends State<FamilyDrivingReportScreen> {
   Widget build(BuildContext context) => ValueListenableBuilder<bool>(
         valueListenable: PrivateRuntime.primaryPrivate,
         builder: (BuildContext context, bool isPrivate, _) {
-          if (!isPrivate) return _buildScreen(context);
+          if (!isPrivate || _scopeNormal) return _buildScreen(context);
           if (_lanesLoading && _lanes == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
           if (_lanes == null) {
             // Never a dead end: the lanes could not be read just now (offline, keys still loading). Say so and retry.
@@ -397,7 +415,7 @@ class _State extends State<FamilyDrivingReportScreen> {
           builder: (BuildContext context, UnitSystem units, _) {
             return Column(children: <Widget>[
               Expanded(child: RefreshIndicator(
-              onRefresh: () => PrivateRuntime.primaryPrivate.value ? _loadLanes() : _load(),
+              onRefresh: () => _lanesMode ? _loadLanes() : _load(),
               child: Center(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(

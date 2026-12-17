@@ -1,0 +1,1 @@
+Fixes the Driving tab showing "Could not load the driving report" when a normal circle is selected and your main circle is Private.
