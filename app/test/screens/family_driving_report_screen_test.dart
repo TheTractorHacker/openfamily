@@ -178,14 +178,25 @@ void main() {
 
   testWidgets('keeps the last report with an offline banner', (WidgetTester t) async {
     final FakeTripReportApi api = FakeTripReportApi();
+    await _pump(t, api);
+    api.error = const ApiException(0, 'Server is not reachable.');
+    await t.fling(find.byType(RefreshIndicator), const Offset(0, 400), 1000);
+    for (int i = 0; i < 5; i++) {
+      await t.pump(const Duration(milliseconds: 300));
+    }
+    expect(find.text('Blake', skipOffstage: false), findsOneWidget);
+    expect(find.textContaining('Showing the last report'), findsOneWidget);
+  });
+
+  testWidgets('another circle never shows the previous circle\'s report', (WidgetTester t) async {
+    final FakeTripReportApi api = FakeTripReportApi();
     final ValueNotifier<String?> circle = ValueNotifier<String?>('c1');
     await _pump(t, api, circle: circle);
     api.error = const ApiException(0, 'Server is not reachable.');
     circle.value = 'c2';
     await t.pump();
     await t.pump();
-    expect(find.text('Blake'), findsOneWidget);
-    expect(find.textContaining('Showing the last report'), findsOneWidget);
+    expect(find.text('Blake', skipOffstage: false), findsNothing);
   });
 
   testWidgets('arrows, week/month toggle and picker reload the right period',

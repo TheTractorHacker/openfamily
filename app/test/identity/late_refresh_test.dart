@@ -67,6 +67,8 @@ void main() {
     ApiClient.refreshWait = const Duration(milliseconds: 50);
     final http.Client c = MockClient((http.Request r) async {
       if (r.url.path == '/auth/refresh') {
+        // A real server never answers with the token it was just given: only the old one rotates here.
+        if (!r.body.contains(oldRefresh)) return http.Response('{"error":"unavailable"}', 503);
         await Future<void>.delayed(const Duration(milliseconds: 300));
         return http.Response(jsonEncode(<String, String>{'access_token': newAccess, 'refresh_token': newRefresh}), 200);
       }
