@@ -1,4 +1,5 @@
 import 'api_client.dart';
+import 'circle_selection.dart';
 import 'trips_service.dart';
 
 /// One member's driving in one week.
@@ -97,10 +98,12 @@ class WeeklySummaryService implements WeeklySummaryApi {
   @override
   Future<WeeklySummary> load() async {
     try {
+      final String? circleId = CircleSelection.activeScope;
       final dynamic body = await ApiClient.get(
         '/trips/weekly-summary',
         query: <String, String>{
           'utc_offset_minutes': '${DateTime.now().timeZoneOffset.inMinutes}',
+          if (circleId != null) 'circle_id': circleId,
         },
       );
       if (body is! Map<String, dynamic>) {

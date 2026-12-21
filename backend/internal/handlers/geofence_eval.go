@@ -102,6 +102,9 @@ func (s *Server) evaluateGeofences(ctx context.Context, userID string, lon, lat 
 		slog.Error("geofence: resolve family", "user_id", userID, "err", err)
 		return
 	}
+	// Circle geofences (family_id NULL, on app-made circle places) work for
+	// everyone, family or not.
+	s.evaluateCircleGeofences(ctx, userID, lon, lat, ts)
 	if familyID == "" {
 		return
 	}
@@ -192,7 +195,7 @@ func (s *Server) processGeofence(ctx context.Context, userID, familyID string, c
 	var gfUserID *string
 	var gfFamilyID string
 	var gfPlaceID string
-	err = tx.QueryRow(ctx, `SELECT enabled, user_id, family_id, place_id FROM geofences WHERE id = $1 FOR UPDATE`, c.geofenceID).Scan(&enabled, &gfUserID, &gfFamilyID, &gfPlaceID)
+	err = tx.QueryRow(ctx, `SELECT enabled, user_id, COALESCE(family_id::text, ''), place_id FROM geofences WHERE id = $1 FOR UPDATE`, c.geofenceID).Scan(&enabled, &gfUserID, &gfFamilyID, &gfPlaceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		_ = tx.Commit(ctx) // geofence deleted concurrently
 		return
@@ -507,7 +510,7 @@ func (s *Server) reconcileLatestPoints(ctx context.Context) {
 // notified_inside == inside and the row is no longer selected.
 func (s *Server) firePendingNotifications(ctx context.Context) {
 	rows, err := s.Pool.Query(ctx, `
-		SELECT s.geofence_id, s.user_id, g.family_id
+		SELECT s.geofence_id, s.user_id, COALESCE(g.family_id::text, '')
 		FROM geofence_states s
 		JOIN geofences g ON g.id = s.geofence_id
 		WHERE s.notified_inside IS NOT NULL
@@ -553,7 +556,7 @@ func (s *Server) firePendingNotification(ctx context.Context, geofenceID, userID
 	var gfFamilyID string
 	var gfPlaceID string
 	err = tx.QueryRow(ctx, `
-		SELECT enabled, user_id, family_id, place_id, enter_notify, exit_notify
+		SELECT enabled, user_id, COALESCE(family_id::text, ''), place_id, enter_notify, exit_notify
 		FROM geofences WHERE id = $1 FOR UPDATE`,
 		geofenceID).Scan(&enabled, &gfUserID, &gfFamilyID, &gfPlaceID, &enterNotify, &exitNotify)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -693,9 +696,11 @@ func (s *Server) redispatchFailedPushes(ctx context.Context) {
 		WHERE d.push_sent = FALSE
 		  AND d.push_attempts < $1
 		  AND g.enabled = TRUE
-		  AND tracked.family_id = g.family_id
-		  AND recipient.family_id = g.family_id
-		  AND (p.id IS NULL OR `+placeVisibleSQL("p", "recipient.id")+`)
+		  AND ((g.family_id IS NOT NULL
+		        AND tracked.family_id = g.family_id
+		        AND recipient.family_id = g.family_id
+		        AND (p.id IS NULL OR `+placeVisibleSQL("p", "recipient.id")+`))
+		       OR (g.family_id IS NULL AND `+circleGeofenceAudienceSQL("p", "tracked.id", "recipient.id")+`))
 		  AND e.created_at < now() - ($2 * interval '1 second')`,
 		maxPushAttempts, pushRedispatchMinAge.Seconds())
 	if err != nil {
@@ -806,18 +811,30 @@ func (s *Server) createEventDeviceRows(ctx context.Context, tx pgx.Tx, eventID, 
 	}
 	skip := placeAlertSuppressed(ctx, tx, trackedUserID, placeID, eventType, time.Now())
 
-	rows, err := tx.Query(ctx, `
+	q := `
 		SELECT d.id, d.user_id::text
 		FROM devices d
 		JOIN users u ON u.id = d.user_id
 		WHERE u.family_id = $1 AND u.id <> $2
 		  AND NOT EXISTS (
 		      SELECT 1 FROM geofence_events ge JOIN places gp ON gp.id = ge.place_id
-		      WHERE ge.id = $3 AND NOT `+placeVisibleSQL("gp", "u.id")+`)
-		  AND ((d.platform = 'ios' AND d.push_token IS NOT NULL AND d.push_token <> '')
-		       OR (d.platform = 'android' AND d.unifiedpush_endpoint IS NOT NULL AND d.unifiedpush_endpoint <> '')
-		       OR (d.platform = 'android' AND d.push_transport = 'direct'))`,
-		familyID, trackedUserID, eventID)
+		      WHERE ge.id = $3 AND NOT ` + placeVisibleSQL("gp", "u.id") + `)
+		  AND ` + pushCapableDeviceSQL
+	args := []any{familyID, trackedUserID, eventID}
+	if familyID == "" {
+		// Circle geofence: the other live members of the place's circle, while
+		// the tracked person still shares their location there.
+		q = `
+		SELECT d.id, d.user_id::text
+		FROM devices d
+		JOIN geofence_events ge ON ge.id = $2
+		JOIN places gp ON gp.id = ge.place_id
+		WHERE d.user_id <> $1
+		  AND ` + circleGeofenceAudienceSQL("gp", "$1::uuid", "d.user_id") + `
+		  AND ` + pushCapableDeviceSQL
+		args = []any{trackedUserID, eventID}
+	}
+	rows, err := tx.Query(ctx, q, args...)
 	if err != nil {
 		return err
 	}
@@ -964,4 +981,63 @@ func (s *Server) dispatchWithRetry(ctx context.Context, n push.Notification) err
 		}
 	}
 	return lastErr
+}
+
+// pushCapableDeviceSQL selects devices (alias d) that can receive a push.
+const pushCapableDeviceSQL = `((d.platform = 'ios' AND d.push_token IS NOT NULL AND d.push_token <> '')
+		       OR (d.platform = 'android' AND d.unifiedpush_endpoint IS NOT NULL AND d.unifiedpush_endpoint <> '')
+		       OR (d.platform = 'android' AND d.push_transport = 'direct'))`
+
+// circleGeofenceAudienceSQL is true when recipient may hear about tracked at
+// circle place p: both are live members of p's circle, tracked shares their
+// location there (not paused), and the server may hold tracked's plaintext
+// for that circle.
+func circleGeofenceAudienceSQL(p, tracked, recipient string) string {
+	return `(` + p + `.circle_id IS NOT NULL
+		AND EXISTS (SELECT 1 FROM live_circle_members tm WHERE tm.circle_id = ` + p + `.circle_id AND tm.user_id = ` + tracked + ` AND tm.sharing_enabled)
+		AND EXISTS (SELECT 1 FROM live_circle_members rm WHERE rm.circle_id = ` + p + `.circle_id AND rm.user_id = ` + recipient + `)
+		AND NOT ` + pausedExprSQL(tracked) + `
+		AND NOT e2ee_plaintext_blocked(` + p + `.circle_id)
+		AND e2ee_member_plaintext_ok(` + p + `.circle_id, ` + tracked + `))`
+}
+
+// evaluateCircleGeofences is evaluateGeofences for circle geofences (family_id
+// NULL): those on places of live circles the user shares their location in.
+// The candidate rule is the same as for family geofences.
+func (s *Server) evaluateCircleGeofences(ctx context.Context, userID string, lon, lat float64, ts time.Time) {
+	rows, err := s.Pool.Query(ctx, `
+		SELECT g.id, g.enter_notify, g.exit_notify
+		FROM geofences g
+		JOIN places p ON p.id = g.place_id
+		LEFT JOIN geofence_states s ON s.geofence_id = g.id AND s.user_id = $1
+		WHERE g.enabled = TRUE
+		  AND g.family_id IS NULL
+		  AND `+circleGeofenceAudienceSQL("p", "$1::uuid", "$1::uuid")+`
+		  AND (g.user_id = $1 OR (g.user_id IS NULL AND NOT EXISTS (
+		      SELECT 1 FROM geofences g2
+		      WHERE g2.place_id = g.place_id AND g2.user_id = $1 AND g2.enabled = TRUE
+		  )))
+		  AND p.geom IS NOT NULL
+		  AND p.radius_meters IS NOT NULL
+		  AND (ST_DWithin(p.geom::geography, ST_SetSRID(ST_MakePoint($2, $3), 4326)::geography, p.radius_meters)
+		       OR s.inside = TRUE
+		       OR s.geofence_id IS NULL)`,
+		userID, lon, lat)
+	if err != nil {
+		slog.Error("geofence: query circle candidates", "user_id", userID, "err", err)
+		return
+	}
+	var cands []geofenceCandidate
+	for rows.Next() {
+		var c geofenceCandidate
+		if err := rows.Scan(&c.geofenceID, &c.enterNotify, &c.exitNotify); err != nil {
+			slog.Error("geofence: scan circle candidate", "user_id", userID, "err", err)
+			break
+		}
+		cands = append(cands, c)
+	}
+	rows.Close()
+	for _, c := range cands {
+		s.processGeofence(ctx, userID, "", c, lon, lat, ts)
+	}
 }

@@ -1074,6 +1074,9 @@ class PrivateRuntime {
     return f;
   }
 
+  /// Called after an upload round ended, so a shown "waiting" count can follow.
+  static void Function()? onFlushed;
+
   Future<int> _flushRounds() async {
     int n = 0;
     try {
@@ -1094,6 +1097,7 @@ class PrivateRuntime {
     } catch (_) {
     } finally {
       _flushing = null;
+      onFlushed?.call();
     }
     return n;
   }

@@ -140,8 +140,12 @@ func (s *Server) detectCrashes(userID string, cands []crashCandidate) {
 // detected the crash and got no answer, "device_help" when the person asked
 // for help.
 func (s *Server) announceCrash(ctx context.Context, userID, crashID, kind string) {
+	if s.Push == nil {
+		return
+	}
+	// Circle-only users have no family: recipients come from circles below.
 	familyID, err := s.familyIDForUser(ctx, userID)
-	if err != nil || familyID == "" || s.Push == nil {
+	if err != nil {
 		return
 	}
 	// One announcement per person per 10 minutes, however many candidates fire.
@@ -177,7 +181,11 @@ func (s *Server) announceCrash(ctx context.Context, userID, crashID, kind string
 	}
 	var name string
 	_ = s.Pool.QueryRow(ctx, `SELECT name FROM users WHERE id = $1`, userID).Scan(&name)
-	sent, failed := s.pushFamilyAlertRender(ctx, familyID, userID, "", "safety_incidents", only, func(rc pushRecipient) (string, string) {
+	ids := make([]string, 0, len(only))
+	for id := range only {
+		ids = append(ids, id)
+	}
+	sent, failed := s.pushRecipientsRender(ctx, "", ids, userID, "", "safety_incidents", only, func(rc pushRecipient) (string, string) {
 		return crashCopy(nameIf(rc.Show, name), kind)
 	})
 	s.logAudit(ctx, userID, familyID, "crash.detected",
@@ -208,7 +216,18 @@ func (s *Server) ListCrashes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := s.Pool.Query(r.Context(), `
-		SELECT c.id, c.user_id, u.name, c.occurred_at, c.lat, c.lon, c.brake_mps2,
+		SELECT c.id, c.user_id, u.name, c.occurred_at,
+		       CASE WHEN c.user_id = $1 OR EXISTS (
+		           SELECT 1 FROM live_circle_members v
+		           JOIN live_circle_members s ON s.circle_id = v.circle_id
+		           WHERE v.user_id = $1 AND s.user_id = c.user_id AND s.sharing_enabled
+		             AND e2ee_member_plaintext_ok(s.circle_id, c.user_id)) THEN c.lat END,
+		       CASE WHEN c.user_id = $1 OR EXISTS (
+		           SELECT 1 FROM live_circle_members v
+		           JOIN live_circle_members s ON s.circle_id = v.circle_id
+		           WHERE v.user_id = $1 AND s.user_id = c.user_id AND s.sharing_enabled
+		             AND e2ee_member_plaintext_ok(s.circle_id, c.user_id)) THEN c.lon END,
+		       c.brake_mps2,
 		       c.speed_before_mps, c.speed_after_mps, c.status, c.resolved_at
 		FROM crash_events c
 		JOIN users u ON u.id = c.user_id

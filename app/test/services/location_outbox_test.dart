@@ -38,6 +38,17 @@ void main() {
         .toList();
   }
 
+  test('drain tells listeners only when it removed something', () async {
+    await prefsWith(<Map<String, dynamic>>[point(now.toIso8601String())]);
+    int calls = 0;
+    LocationOutbox.onDrained = () => calls++;
+    addTearDown(() => LocationOutbox.onDrained = null);
+    await LocationOutbox.drain(send: (_) async => false);
+    expect(calls, 0);
+    await LocationOutbox.drain(send: (_) async => true);
+    expect(calls, 1);
+  });
+
   group('enqueue', () {
     test('persists a failed report', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});

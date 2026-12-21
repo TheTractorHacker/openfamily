@@ -65,9 +65,12 @@ func (s *Server) PostCrashAlert(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
 	lat, lon := req.Lat, req.Lon
-	// Private circle: no plaintext position is stored; the alert still goes out.
+	// Private circles: no plaintext position is stored unless at least one of
+	// the person's circles (or legacy family) may hold it; ListCrashes shows it
+	// only through such a circle. The alert still goes out.
 	withheld := false
-	if fid, ferr := s.familyIDForUser(ctx, claims.UserID); ferr == nil && fid != "" && !s.memberPlaintextOK(ctx, fid, claims.UserID) {
+	fid, _ := s.familyIDForUser(ctx, claims.UserID)
+	if cs, cerr := s.senderAlertCircles(ctx, claims.UserID, fid); cerr != nil || (len(cs) > 0 && len(circleIDsWhere(cs, true)) == 0) {
 		lat, lon, withheld = nil, nil, true
 	}
 	if !withheld && (lat == nil || lon == nil) {

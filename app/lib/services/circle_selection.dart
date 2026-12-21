@@ -56,6 +56,10 @@ class CircleSelection extends ChangeNotifier {
   CircleSelection({CircleSelectionStore? store})
       : _store = store ?? CircleSelectionStore.instance;
 
+  /// The one circle the map is scoped to right now; null when unscoped or "all circles". The map screen owns the
+  /// selection and keeps this current, so screens opened on top of it show the same circle.
+  static String? activeScope;
+
   final CircleSelectionStore _store;
   List<Circle> _circles = const <Circle>[];
   String? _selected;

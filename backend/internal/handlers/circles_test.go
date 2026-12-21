@@ -514,7 +514,11 @@ func TestRemovalAndLegacyFamilyStayConsistent(t *testing.T) {
 	// B leaves the family: primary moves to nothing (the other circle is not a
 	// family), legacy access is gone, the other circle is kept.
 	e.mustCode("B", "DELETE", "/circles/"+fam+"/members/me", nil, 200)
-	e.mustCode("B", "GET", "/family/members", nil, 404)
+	// Without a family, /family/members lists the circles B is still in (the
+	// other circle), never the family B left.
+	if code, _, raw := e.do("B", "GET", "/family/members", nil); code != 200 || strings.Contains(string(raw), e.ids["A"]) {
+		t.Fatalf("B /family/members after leaving: %d %s", code, raw)
+	}
 	e.mustCode("B", "GET", "/circles/"+other+"/members", nil, 200)
 	var fid *string
 	_ = e.pool.QueryRow(ctx, `SELECT family_id FROM users WHERE id=$1`, e.ids["B"]).Scan(&fid)

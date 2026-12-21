@@ -842,7 +842,8 @@ func (s *Server) E2EEPurgePlaintext(w http.ResponseWriter, r *http.Request) {
 	counts := map[string]int64{}
 	for name, sql := range map[string]string{
 		"bubbles":   `DELETE FROM bubbles WHERE circle_id = $1`,
-		"geofences": `DELETE FROM geofences WHERE family_id = $1`,
+		"geofences": `DELETE FROM geofences WHERE family_id = $1
+		                OR (family_id IS NULL AND (place_id IS NULL OR place_id IN (SELECT id FROM places WHERE circle_id = $1)))`,
 		"places":    `DELETE FROM places WHERE COALESCE(circle_id, family_id) = $1`,
 	} {
 		tag, err := tx.Exec(ctx, sql, m.CircleID)

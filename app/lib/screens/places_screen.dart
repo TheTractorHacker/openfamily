@@ -102,7 +102,7 @@ class _PlacesScreenState extends State<PlacesScreen> {
         return;
       }
       final List<dynamic> results = await Future.wait<dynamic>([
-        _familyService.fetchFamily(),
+        _familyService.fetchFamilyOrSelf(),
         PlaceService.fetchPlaces(force: true),
         GeofenceService.fetchGeofences(),
       ]);

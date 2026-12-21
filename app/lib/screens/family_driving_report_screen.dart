@@ -130,14 +130,27 @@ class _State extends State<FamilyDrivingReportScreen> {
     if (PrivateRuntime.primaryPrivate.value) {
       if (_lanes == null && !_lanesLoading) _loadLanes();
     } else {
+      _laneSeq++; // a lanes load still running no longer applies
+      _lanesLoading = false;
       _scopeNormal = false;
       _load();
     }
   }
 
   void _reload() {
-    // Another circle was picked: decide again whether it is a Private one.
-    _scopeNormal = false;
+    // Another circle was picked: nothing of the old one stays on screen, and whether it is a Private one is decided
+    // again. Answers still on their way are dropped.
+    _laneSeq++;
+    _seq++;
+    setState(() {
+      _scopeNormal = false;
+      _lanes = null;
+      _lanesLoading = false;
+      _report = null;
+      _error = null;
+      _cachedAt = null;
+      _loading = true;
+    });
     if (PrivateRuntime.primaryPrivate.value) {
       _loadLanes();
     } else {
@@ -154,6 +167,7 @@ class _State extends State<FamilyDrivingReportScreen> {
   // Private circle with processing lanes: who computes whose figures.
   PrimaryLanes? _lanes;
   bool _lanesLoading = false;
+  int _laneSeq = 0;
 
   bool get _hasServerMembers => _lanes?.members.any((MemberProcessing m) => m.origin == ProcessingOrigin.server) ?? false;
 
@@ -185,19 +199,21 @@ class _State extends State<FamilyDrivingReportScreen> {
 
   Future<void> _loadLanes() async {
     if (!mounted) return;
+    final int seq = ++_laneSeq;
+    final String? scope = _scope;
     setState(() => _lanesLoading = true);
     PrimaryLanes? l;
     try {
-      l = await (widget.lanes ?? () => loadPrimaryLanes(circleId: _scope))();
+      l = await (widget.lanes ?? () => loadPrimaryLanes(circleId: scope))();
     } catch (_) {}
-    if (!mounted) return;
+    if (!mounted || seq != _laneSeq) return;
     bool normal = false;
     if (l == null) {
       // No lanes for this circle. If it is simply not a Private circle, show the plain server report for it.
       try {
-        normal = _scope != null && await PrivateRuntime.instance.privateTargetFor(_scope) == null;
+        normal = scope != null && await PrivateRuntime.instance.privateTargetFor(scope) == null;
       } catch (_) {}
-      if (!mounted) return;
+      if (!mounted || seq != _laneSeq) return;
     }
     setState(() {
       _scopeNormal = normal;

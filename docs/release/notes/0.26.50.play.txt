@@ -1,0 +1,1 @@
+Fixes SOS and help alerts for people who joined by circle invite, Places for circle members, being signed out unexpectedly, and Driving screens for non-private circles.

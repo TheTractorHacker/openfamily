@@ -180,6 +180,9 @@ class LocationOutbox {
 
   static const int defaultMaxPerCall = 100;
 
+  /// Called after [drain] removed records, so a shown "waiting" count can follow.
+  static void Function()? onDrained;
+
   /// Queues one failed report body (the exact `POST /locations` JSON body).
   /// Dedupes by `ts` so a flapping connection cannot grow the queue with
   /// retries of the same fix.
@@ -284,6 +287,7 @@ class LocationOutbox {
       } else {
         await prefs.setString(_attemptsKey, jsonEncode(attempts));
       }
+      if (current.length > remaining.length) onDrained?.call();
       return current.length - remaining.length;
     } catch (_) {
       return 0; // Network/backend failures keep the queue untouched.

@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/TheTractorHacker/openfamily/backend/internal/circles"
 	"github.com/TheTractorHacker/openfamily/backend/internal/middleware"
 	"github.com/TheTractorHacker/openfamily/backend/internal/models"
 )
@@ -138,23 +139,13 @@ func (s *Server) ListGeofences(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthenticated")
 		return
 	}
-	familyID, err := s.familyIDForUser(r.Context(), claims.UserID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load family")
-		return
-	}
-	if familyID == "" {
-		writeError(w, http.StatusNotFound, "no family")
-		return
-	}
-
 	rows, err := s.Pool.Query(r.Context(), `
-		SELECT g.id, g.family_id, g.place_id, g.user_id, g.enter_notify, g.exit_notify, g.enabled, g.created_at,
+		SELECT g.id, COALESCE(g.family_id::text, ''), g.place_id, g.user_id, g.enter_notify, g.exit_notify, g.enabled, g.created_at,
 		       p.name
 		FROM geofences g
 		JOIN places p ON p.id = g.place_id
-		WHERE g.family_id = $1 AND `+placeVisibleSQL("p", "$2")+`
-		ORDER BY g.created_at`, familyID, claims.UserID)
+		WHERE `+geofenceReadableSQL("g", "p", "$1::uuid")+`
+		ORDER BY g.created_at, g.id`, claims.UserID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list geofences")
 		return
@@ -185,13 +176,9 @@ func (s *Server) CreateGeofence(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthenticated")
 		return
 	}
-	familyID, err := s.familyIDForUser(r.Context(), claims.UserID)
+	callerFamily, err := s.familyIDForUser(r.Context(), claims.UserID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load family")
-		return
-	}
-	if familyID == "" {
-		writeError(w, http.StatusNotFound, "no family")
 		return
 	}
 	if !s.requireManager(w, r) {
@@ -208,21 +195,24 @@ func (s *Server) CreateGeofence(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if s.refuseIfPrivateCircle(w, r.Context(), familyID) {
-		return
-	}
 	if req.PlaceID == "" {
 		writeError(w, http.StatusBadRequest, "place_id is required")
 		return
 	}
+	if !circles.ValidID(req.PlaceID) {
+		writeError(w, http.StatusNotFound, "place not found")
+		return
+	}
 
-	// Validate the place belongs to the family and is alertable (has a
+	// Validate the place is visible to the caller and is alertable (has a
 	// location and a radius), so the geofence can actually fire.
 	var geomExists, radiusExists bool
+	var placeFamily string
+	var placeCircle *string
 	if err := s.Pool.QueryRow(r.Context(), `
-		SELECT geom IS NOT NULL, radius_meters IS NOT NULL
-		FROM places p WHERE p.id = $1 AND p.family_id = $2 AND `+placeVisibleSQL("p", "$3"),
-		req.PlaceID, familyID, claims.UserID).Scan(&geomExists, &radiusExists); err != nil {
+		SELECT geom IS NOT NULL, radius_meters IS NOT NULL, COALESCE(p.family_id::text, ''), p.circle_id::text
+		FROM places p WHERE p.id = $1 AND `+placeReadableSQL("p", "$2::uuid"),
+		req.PlaceID, claims.UserID).Scan(&geomExists, &radiusExists, &placeFamily, &placeCircle); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "place not found")
 			return
@@ -234,22 +224,36 @@ func (s *Server) CreateGeofence(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "place is not alertable (missing location or radius)")
 		return
 	}
+	// A geofence on a place of the caller's own family is a family geofence
+	// (as before); any other visible place is a circle place, and its geofence
+	// is scoped by that circle (family_id NULL).
+	familyID := ""
+	if callerFamily != "" && placeFamily == callerFamily {
+		familyID = callerFamily
+	} else if placeCircle == nil {
+		writeError(w, http.StatusNotFound, "place not found")
+		return
+	}
+	scope := familyID
+	if scope == "" {
+		scope = *placeCircle
+	}
+	if s.refuseIfPrivateCircle(w, r.Context(), scope) {
+		return
+	}
 
-	// Validate the user belongs to the family (when a specific user is set).
+	// Validate the user is in the geofence's scope (when a specific user is set).
 	if req.UserID != nil {
-		var userExists bool
-		if err := s.Pool.QueryRow(r.Context(), `
-			SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 AND family_id = $2)`,
-			*req.UserID, familyID).Scan(&userExists); err != nil {
+		ok, err := s.geofenceUserInScope(r.Context(), *req.UserID, familyID, placeCircle)
+		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to validate user")
 			return
 		}
-		if !userExists {
+		if !ok {
 			writeError(w, http.StatusNotFound, "user not found")
 			return
 		}
 	}
-
 	enterNotify := true
 	if req.EnterNotify != nil {
 		enterNotify = *req.EnterNotify
@@ -303,11 +307,11 @@ func (s *Server) CreateGeofence(w http.ResponseWriter, r *http.Request) {
 			VALUES ($1, $2, $3, $4, $5, $6)
 			RETURNING id, family_id, place_id, user_id, enter_notify, exit_notify, enabled, created_at
 		)
-		SELECT ins.id, ins.family_id, ins.place_id, ins.user_id, ins.enter_notify, ins.exit_notify, ins.enabled, ins.created_at,
+		SELECT ins.id, COALESCE(ins.family_id::text, ''), ins.place_id, ins.user_id, ins.enter_notify, ins.exit_notify, ins.enabled, ins.created_at,
 		       COALESCE(p.name, '')
 		FROM ins
 		LEFT JOIN places p ON p.id = ins.place_id`,
-		familyID, req.PlaceID, req.UserID, enterNotify, exitNotify, claims.UserID,
+		nullableUUID(familyID), req.PlaceID, req.UserID, enterNotify, exitNotify, claims.UserID,
 	).Scan(&g.ID, &g.FamilyID, &g.PlaceID, &g.UserID, &g.EnterNotify, &g.ExitNotify, &g.Enabled, &g.CreatedAt, &g.PlaceName)
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -333,15 +337,6 @@ func (s *Server) UpdateGeofence(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthenticated")
 		return
 	}
-	familyID, err := s.familyIDForUser(r.Context(), claims.UserID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load family")
-		return
-	}
-	if familyID == "" {
-		writeError(w, http.StatusNotFound, "no family")
-		return
-	}
 	if !s.requireManager(w, r) {
 		return
 	}
@@ -349,24 +344,17 @@ func (s *Server) UpdateGeofence(w http.ResponseWriter, r *http.Request) {
 
 	// Only the creator may edit (or an admin when the creator was deleted or
 	// demoted).
-	var createdBy *string
-	var curPlaceID *string
-	var curUserID *string
-	var curEnterNotify, curExitNotify bool
-	if err := s.Pool.QueryRow(r.Context(), `
-		SELECT created_by, place_id, user_id, enter_notify, exit_notify
-		FROM geofences WHERE id = $1 AND family_id = $2`, id, familyID).Scan(&createdBy, &curPlaceID, &curUserID, &curEnterNotify, &curExitNotify); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "geofence not found")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "failed to load geofence")
+	gf, ok := s.loadOwnScopeGeofence(w, r, id)
+	if !ok {
 		return
 	}
-	if !s.requireCreator(w, r, createdBy) {
+	familyID := gf.familyID
+	createdBy, curPlaceID, curUserID := gf.createdBy, gf.placeID, gf.userID
+	curEnterNotify, curExitNotify := gf.enterNotify, gf.exitNotify
+	if !s.requirePlaceCreator(w, r, createdBy, gf.circleScope()) {
 		return
 	}
-	if s.refuseIfPrivateCircle(w, r.Context(), familyID) {
+	if s.refuseIfPrivateCircle(w, r.Context(), gf.scope()) {
 		return
 	}
 
@@ -388,11 +376,23 @@ func (s *Server) UpdateGeofence(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "place_id cannot be empty")
 			return
 		}
+		if !circles.ValidID(*req.PlaceID) {
+			writeError(w, http.StatusNotFound, "place not found")
+			return
+		}
+		// A family geofence stays on its family's places; a circle geofence
+		// moves only to another circle place the caller can see.
+		scopeSQL := `p.family_id = $3::uuid AND ` + placeVisibleSQL("p", "$2::uuid")
+		var scopeArg any = nullableUUID(familyID)
+		if familyID == "" {
+			scopeSQL, scopeArg = `p.circle_id IS NOT NULL AND $3::uuid IS NULL AND `+placeReadableSQL("p", "$2::uuid"), nil
+		}
 		var geomExists, radiusExists bool
+		var newCircle *string
 		if err := s.Pool.QueryRow(r.Context(), `
-			SELECT geom IS NOT NULL, radius_meters IS NOT NULL
-			FROM places p WHERE p.id = $1 AND p.family_id = $2 AND `+placeVisibleSQL("p", "$3"),
-			*req.PlaceID, familyID, claims.UserID).Scan(&geomExists, &radiusExists); err != nil {
+			SELECT geom IS NOT NULL, radius_meters IS NOT NULL, p.circle_id::text
+			FROM places p WHERE p.id = $1 AND `+scopeSQL,
+			*req.PlaceID, claims.UserID, scopeArg).Scan(&geomExists, &radiusExists, &newCircle); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				writeError(w, http.StatusNotFound, "place not found")
 				return
@@ -404,16 +404,25 @@ func (s *Server) UpdateGeofence(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "place is not alertable (missing location or radius)")
 			return
 		}
+		if familyID == "" {
+			gf.placeCircle = newCircle
+		}
 	}
+	// The tracked user must be in scope: a new user, or the current one when a
+	// circle geofence moves to another circle's place.
+	checkUser := (*string)(nil)
 	if req.UserID.set && req.UserID.value != nil {
-		var userExists bool
-		if err := s.Pool.QueryRow(r.Context(), `
-			SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 AND family_id = $2)`,
-			*req.UserID.value, familyID).Scan(&userExists); err != nil {
+		checkUser = req.UserID.value
+	} else if !req.UserID.set && familyID == "" && req.PlaceID != nil {
+		checkUser = curUserID
+	}
+	if checkUser != nil {
+		ok, err := s.geofenceUserInScope(r.Context(), *checkUser, familyID, gf.placeCircle)
+		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to validate user")
 			return
 		}
-		if !userExists {
+		if !ok {
 			writeError(w, http.StatusNotFound, "user not found")
 			return
 		}
@@ -502,15 +511,15 @@ func (s *Server) UpdateGeofence(w http.ResponseWriter, r *http.Request) {
 	query := fmt.Sprintf(`
 		WITH upd AS (
 			UPDATE geofences SET %s
-			WHERE id = $%d AND family_id = $%d
+			WHERE id = $%d AND family_id IS NOT DISTINCT FROM $%d::uuid
 			RETURNING id, family_id, place_id, user_id, enter_notify, exit_notify, enabled, created_at
 		)
-		SELECT upd.id, upd.family_id, upd.place_id, upd.user_id, upd.enter_notify, upd.exit_notify, upd.enabled, upd.created_at,
+		SELECT upd.id, COALESCE(upd.family_id::text, ''), upd.place_id, upd.user_id, upd.enter_notify, upd.exit_notify, upd.enabled, upd.created_at,
 		       COALESCE(p.name, '')
 		FROM upd
 		LEFT JOIN places p ON p.id = upd.place_id`,
 		strings.Join(sets, ", "), arg, arg+1)
-	args = append(args, id, familyID)
+	args = append(args, id, nullableUUID(familyID))
 
 	var g geofenceOut
 	err = tx.QueryRow(r.Context(), query, args...).Scan(
@@ -559,37 +568,23 @@ func (s *Server) DeleteGeofence(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthenticated")
 		return
 	}
-	familyID, err := s.familyIDForUser(r.Context(), claims.UserID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load family")
-		return
-	}
-	if familyID == "" {
-		writeError(w, http.StatusNotFound, "no family")
-		return
-	}
 	if !s.requireManager(w, r) {
 		return
 	}
 	id := chi.URLParam(r, "id")
 
 	// Only the creator may delete (or an admin when the creator was deleted).
-	var createdBy *string
-	if err := s.Pool.QueryRow(r.Context(), `
-		SELECT created_by FROM geofences WHERE id = $1 AND family_id = $2`, id, familyID).Scan(&createdBy); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "geofence not found")
-			return
-		}
-		writeError(w, http.StatusInternalServerError, "failed to load geofence")
+	gf, ok := s.loadOwnScopeGeofence(w, r, id)
+	if !ok {
 		return
 	}
-	if !s.requireCreator(w, r, createdBy) {
+	familyID := gf.familyID
+	if !s.requirePlaceCreator(w, r, gf.createdBy, gf.circleScope()) {
 		return
 	}
 
 	tag, err := s.Pool.Exec(r.Context(), `
-		DELETE FROM geofences WHERE id = $1 AND family_id = $2`, id, familyID)
+		DELETE FROM geofences WHERE id = $1 AND family_id IS NOT DISTINCT FROM $2::uuid`, id, nullableUUID(familyID))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to delete geofence")
 		return
@@ -600,4 +595,80 @@ func (s *Server) DeleteGeofence(w http.ResponseWriter, r *http.Request) {
 	}
 	s.logAudit(r.Context(), claims.UserID, familyID, "geofence.delete", "deleted geofence "+id, clientIP(r))
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// geofenceReadableSQL is true when the user (userExpr) may see geofence g on
+// place p: a family geofence to its family (on places they can see), a circle
+// geofence (family_id NULL) to live members of its place's circle.
+func geofenceReadableSQL(g, p, userExpr string) string {
+	return "(" + placeReadableSQL(p, userExpr) + " AND (" + g + ".family_id IS NULL OR " + g +
+		".family_id = (SELECT gu.family_id FROM users gu WHERE gu.id = " + userExpr + ")))"
+}
+
+// geofenceUserInScope reports whether userID may be tracked by a geofence of
+// the given scope: a member of the family, or a live member of the circle.
+func (s *Server) geofenceUserInScope(ctx context.Context, userID, familyID string, circleID *string) (bool, error) {
+	if !circles.ValidID(userID) {
+		return false, nil
+	}
+	var ok bool
+	var err error
+	if familyID != "" {
+		err = s.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id = $1 AND family_id = $2)`, userID, familyID).Scan(&ok)
+	} else if circleID != nil {
+		err = s.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM live_circle_members WHERE user_id = $1 AND circle_id = $2)`, userID, *circleID).Scan(&ok)
+	}
+	return ok, err
+}
+
+type scopedGeofence struct {
+	familyID                     string
+	placeCircle                  *string
+	createdBy, placeID, userID   *string
+	enterNotify, exitNotify      bool
+}
+
+// circleScope is the circle whose admins may take over an orphaned circle
+// geofence (nil for a family geofence).
+func (g scopedGeofence) circleScope() *string {
+	if g.familyID != "" {
+		return nil
+	}
+	return g.placeCircle
+}
+
+// scope is the family or circle the geofence belongs to.
+func (g scopedGeofence) scope() string {
+	if g.familyID != "" || g.placeCircle == nil {
+		return g.familyID
+	}
+	return *g.placeCircle
+}
+
+// loadOwnScopeGeofence loads a geofence the caller may manage the scope of: a
+// geofence of their family, or a circle geofence on a place they can see.
+// Anything else is 404.
+func (s *Server) loadOwnScopeGeofence(w http.ResponseWriter, r *http.Request, id string) (scopedGeofence, bool) {
+	claims := middleware.ClaimsFromContext(r.Context())
+	var g scopedGeofence
+	if !circles.ValidID(id) {
+		writeError(w, http.StatusNotFound, "geofence not found")
+		return g, false
+	}
+	err := s.Pool.QueryRow(r.Context(), `
+		SELECT COALESCE(g.family_id::text, ''), p.circle_id::text, g.created_by, g.place_id, g.user_id, g.enter_notify, g.exit_notify
+		FROM geofences g LEFT JOIN places p ON p.id = g.place_id
+		WHERE g.id = $1
+		  AND ((g.family_id IS NOT NULL AND g.family_id = (SELECT family_id FROM users WHERE id = $2))
+		       OR (g.family_id IS NULL AND p.id IS NOT NULL AND `+placeReadableSQL("p", "$2::uuid")+`))`,
+		id, claims.UserID).Scan(&g.familyID, &g.placeCircle, &g.createdBy, &g.placeID, &g.userID, &g.enterNotify, &g.exitNotify)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "geofence not found")
+		return g, false
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load geofence")
+		return g, false
+	}
+	return g, true
 }

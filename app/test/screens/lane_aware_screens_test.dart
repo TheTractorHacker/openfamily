@@ -9,6 +9,7 @@ import 'package:openfamily/models/trip_report.dart';
 import 'package:openfamily/services/trip_report_service.dart';
 import 'package:openfamily/screens/trips_screen.dart';
 import 'package:openfamily/screens/weekly_summary_screen.dart';
+import 'package:openfamily/services/circle_selection.dart';
 import 'package:openfamily/services/e2ee/private_runtime.dart';
 import 'package:openfamily/services/processing/primary_lanes.dart';
 import 'package:openfamily/services/processing/processing_source.dart';
@@ -18,6 +19,10 @@ import 'package:openfamily/services/trips_service.dart';
 import 'package:openfamily/services/weekly_summary_service.dart';
 import 'package:openfamily/widgets/trip_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../services/e2ee/private_channel_test.dart' show FakeServer, FakeClock;
+import '../services/e2ee/private_runtime_test.dart' show Device, uA;
+import '../support/fake_e2ee_server.dart';
 
 // Screens that mix sources in a Private circle: server-assisted members from the
 // server, phone-only members from the results their phones shared, and an
@@ -120,7 +125,79 @@ void main() {
     UnitPreferenceService.setForTest(UnitSystem.imperial);
     PrivateRuntime.primaryPrivate.value = true;
   });
-  tearDown(() => PrivateRuntime.primaryPrivate.value = false);
+  tearDown(() {
+    PrivateRuntime.primaryPrivate.value = false;
+    PrivateRuntime.override = null;
+    CircleSelection.activeScope = null;
+  });
+
+  // No circle is recorded as Private on this phone, so any selected circle is a normal one.
+  void selectNormalCircle() {
+    PrivateRuntime.override = Device(FakeE2eeServer(), FakeServer(), uA, FakeClock(DateTime.utc(2026, 11, 6))).runtime;
+    CircleSelection.activeScope = 'normal-circle';
+  }
+
+  group('a normal circle next to a Private primary circle', () {
+    testWidgets('trips: the server view for a member of the selected normal circle', (t) async {
+      _big(t);
+      selectNormalCircle();
+      final _FakeTrips api = _FakeTrips();
+      await t.pumpWidget(_wrap(TripsScreen(member: _member('u9', 'Zed'), api: api, lanes: () async => _lanes())));
+      await t.pumpAndSettle();
+      expect(api.listCalls, 1);
+      expect(find.byType(TripCard), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('lanes-unavailable-title')), findsNothing);
+    });
+
+    testWidgets('trips: no circle selected and no Private circle lists the member: the server view', (t) async {
+      _big(t);
+      final _FakeTrips api = _FakeTrips();
+      await t.pumpWidget(_wrap(TripsScreen(member: _member('u9', 'Zed'), api: api, lanes: () async => _lanes())));
+      await t.pumpAndSettle();
+      expect(api.listCalls, 1);
+      expect(find.byType(TripCard), findsOneWidget);
+    });
+
+    testWidgets('weekly summary: the plain server summary', (t) async {
+      _big(t);
+      selectNormalCircle();
+      await t.pumpWidget(_wrap(WeeklySummaryScreen(api: _Weekly(_serverSummary()), lanes: () async => _lanes())));
+      await t.pumpAndSettle();
+      expect(find.text('Sam'), findsOneWidget);
+      expect(find.text('Processed by server'), findsNothing);
+    });
+
+    testWidgets('weekly summary reloads when the primary circle turns out to be Private', (t) async {
+      _big(t);
+      PrivateRuntime.primaryPrivate.value = false;
+      await t.pumpWidget(_wrap(WeeklySummaryScreen(api: _Weekly(_serverSummary()), lanes: () async => _lanes())));
+      await t.pumpAndSettle();
+      expect(find.text('Processed by server'), findsNothing);
+      PrivateRuntime.primaryPrivate.value = true;
+      await t.pumpAndSettle();
+      expect(find.text('Processed by server'), findsOneWidget);
+    });
+
+    testWidgets('driving tab: switching circle drops the old circle\'s figures, also when the new ones cannot be read', (t) async {
+      _big(t);
+      final ValueNotifier<String?> circle = ValueNotifier<String?>(null);
+      final PrimaryLanes l = PrimaryLanes(circleId: 'c1', names: const <String, String>{'u3': 'Alex'}, members: <MemberProcessing>[_lanes().members[1]]);
+      int loads = 0;
+      await t.pumpWidget(_wrap(FamilyDrivingReportScreen(
+        members: ValueNotifier<List<Member>>(<Member>[]),
+        userId: ValueNotifier<String?>('u1'),
+        circleId: circle,
+        api: _FakeReport(),
+        detectionLoader: () async => true,
+        lanes: () async => loads++ == 0 ? l : null,
+      )));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('driving-lanes-failed')), findsNothing);
+      circle.value = 'all';
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('driving-lanes-failed')), findsOneWidget);
+    });
+  });
 
   group('weekly summary in a Private circle', () {
     testWidgets('server-assisted member from the server, phone-only member from their phone, each with its badge', (t) async {

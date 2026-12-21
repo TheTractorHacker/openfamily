@@ -278,11 +278,22 @@ func (s *Server) ListMembers(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "failed to load family")
 			return
 		}
-		if familyID == "" {
+		if familyID != "" {
+			scope = []string{familyID}
+			break
+		}
+		// No legacy family (app-made circles only): every circle of the
+		// caller, as with ?circle_id=all.
+		ids, err := az.CircleIDs(r.Context(), claims.UserID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to load circles")
+			return
+		}
+		if len(ids) == 0 {
 			writeError(w, http.StatusNotFound, "no family")
 			return
 		}
-		scope = []string{familyID}
+		scope = ids
 	case "all":
 		ids, err := az.CircleIDs(r.Context(), claims.UserID)
 		if err != nil {

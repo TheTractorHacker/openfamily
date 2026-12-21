@@ -89,6 +89,13 @@ class ApiClient {
 
   static const Duration _timeout = Duration(seconds: 15);
 
+  /// How long a refresh caller waits for the answer. A test seam.
+  static Duration refreshWait = _timeout;
+
+  /// How long the refresh request itself stays open. The server has already rotated the token when it answers, so an
+  /// answer that comes after [refreshWait] (slow network, app paused and resumed) must still be saved.
+  static const Duration _lateRefreshLimit = Duration(minutes: 10);
+
   /// Budget for raw-byte uploads (avatars, chat photos, sealed blobs).
   static const Duration _uploadTimeout = Duration(seconds: 60);
 
@@ -1001,6 +1008,37 @@ class ApiClient {
     return future;
   }
 
+  /// The one way a refresh token is presented. A rotated pair is saved as part of the request itself, so it is kept
+  /// even when the caller has stopped waiting.
+  static Future<http.Response> _exchangeRefresh(String refreshToken) async {
+    final Future<http.Response> wire = _rawSend(
+      'POST',
+      _uri('/auth/refresh'),
+      body: <String, dynamic>{'refresh_token': refreshToken},
+      auth: false,
+      timeout: _lateRefreshLimit,
+    );
+    final Future<http.Response> saved = wire.then((http.Response r) async {
+      if (r.statusCode != 200) return r;
+      // Already spent: another attempt saved the successor (and may have moved past it), or this phone signed out.
+      if (await TokenStorage.isSpent(refreshToken)) return r;
+      final Map<String, dynamic> data = jsonDecode(r.body) as Map<String, dynamic>;
+      await TokenStorage.saveTokens(
+        access: data['access_token'] as String,
+        refresh: data['refresh_token'] as String,
+      );
+      // The server spent the token we presented: no store may ever offer it again.
+      await TokenStorage.markSpent(refreshToken);
+      return r;
+    })
+      ..ignore();
+    await wire.timeout(refreshWait, onTimeout: () {
+      ServerReachability.instance.noteFailure();
+      throw const ApiException(0, 'The request timed out. Please try again.');
+    });
+    return saved;
+  }
+
   static Future<_RefreshResult> _performRefresh() async {
     // The UI isolate and the background/push isolates must never present the same single-use refresh token.
     // Read the newest stored token, take the cross-isolate lease, and read again: when it changed meanwhile,
@@ -1048,24 +1086,9 @@ class ApiClient {
         final String refreshToken = candidates[i];
         tried.add(refreshToken);
         final String tag = SessionDiary.shortHash(refreshToken);
-        final http.Response response = await _rawSend(
-          'POST',
-          _uri('/auth/refresh'),
-          body: <String, dynamic>{'refresh_token': refreshToken},
-          auth: false,
-        );
+        final http.Response response = await _exchangeRefresh(refreshToken);
         diary.record('refresh', 'token=$tag status=${response.statusCode}');
-        if (response.statusCode == 200) {
-          final Map<String, dynamic> data =
-              jsonDecode(response.body) as Map<String, dynamic>;
-          await TokenStorage.saveTokens(
-            access: data['access_token'] as String,
-            refresh: data['refresh_token'] as String,
-          );
-          // The server spent the token we presented: no store may ever offer it again.
-          await TokenStorage.markSpent(refreshToken);
-          return _RefreshResult.ok;
-        }
+        if (response.statusCode == 200) return _RefreshResult.ok;
         // Only the server's definitive "invalid refresh token" (401) counts
         // against a token. A deploy restarts the server (502/503 from the
         // proxy), 429/5xx are equally temporary, and a 400/403 comes from a
@@ -1202,8 +1225,8 @@ class ApiClient {
       loadRefreshCandidates: TokenStorage.refreshCandidates,
       markRejected: TokenStorage.markRejected,
       silentLogin: silentRelogin,
-      saveTokens: ({required String access, required String refresh}) =>
-          TokenStorage.saveTokens(access: access, refresh: refresh),
+      // Already saved by [_exchangeRefresh].
+      saveTokens: ({required String access, required String refresh}) async {},
     );
     return gate.evaluate().then((SessionGateResult r) {
       SessionDiary.instance.record('gate', r.name);
@@ -1217,12 +1240,7 @@ class ApiClient {
     String refreshToken,
   ) async {
     try {
-      final http.Response response = await _rawSend(
-        'POST',
-        _uri('/auth/refresh'),
-        body: <String, dynamic>{'refresh_token': refreshToken},
-        auth: false,
-      );
+      final http.Response response = await _exchangeRefresh(refreshToken);
       SessionDiary.instance.record('gate_refresh',
           'token=${SessionDiary.shortHash(refreshToken)} '
           'status=${response.statusCode}');

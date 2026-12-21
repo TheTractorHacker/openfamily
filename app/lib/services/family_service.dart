@@ -280,6 +280,10 @@ class FamilyService {
     if (_circleId == circleId) return;
     _circleId = circleId;
     _scopeGeneration++;
+    // Nothing of the previous circle stays, so the new one's cached roster can be shown.
+    _members = <Member>[];
+    _rawRoster = <String, Map<String, dynamic>>{};
+    _rosterKey = null;
   }
 
   void _sendSubscribe() {
@@ -322,6 +326,17 @@ class FamilyService {
       role: map['role'] as String? ?? 'member',
       userId: map['user_id'] as String? ?? '',
     );
+  }
+
+  /// [fetchFamily] for screens that only need the caller's own id and role. A person who is only in app-made
+  /// circles has no family record (the server answers 404): they are an ordinary member.
+  Future<FamilyInfo> fetchFamilyOrSelf() async {
+    try {
+      return await fetchFamily();
+    } on ApiException catch (e) {
+      if (e.status != 404) rethrow;
+      return FamilyInfo(name: 'Circle', role: 'member', userId: (await ApiClient.getProfile()).id);
+    }
   }
 
   /// `GET /family/members` → the mapped member list.

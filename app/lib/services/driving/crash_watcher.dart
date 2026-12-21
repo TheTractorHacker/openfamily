@@ -34,7 +34,9 @@ class CrashWatcher {
   Future<void> check() async {
     if (_open) return;
     try {
-      if (!await DrivingSettings.crashEnabled()) return;
+      // No reload: only this isolate writes the switch, and this runs every few seconds. The pending crash below is
+      // written by the background detector and is reloaded, but only while detection is on.
+      if (!await DrivingSettings.crashEnabled(reload: false)) return;
       final CrashPending? c = await CrashPendingStore.load();
       if (c == null) return;
       final int now = DateTime.now().millisecondsSinceEpoch;

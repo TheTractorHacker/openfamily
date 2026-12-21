@@ -76,10 +76,10 @@ func (in *adminPlaceInput) validate(create bool) string {
 }
 
 const adminPlaceSelect = `
-	SELECT p.id, p.family_id, f.name, p.name, p.type,
+	SELECT p.id, COALESCE(p.family_id::text, ''), COALESCE(f.name, ''), p.name, p.type,
 	       ST_Y(p.geom), ST_X(p.geom), p.radius_meters, p.address, p.created_at,
 	       p.circle_id, c.name
-	FROM places p JOIN families f ON f.id = p.family_id
+	FROM places p LEFT JOIN families f ON f.id = p.family_id
 	LEFT JOIN circles c ON c.id = p.circle_id`
 
 // adminLiveCircleExists reports whether circleID is a live (not ended or
@@ -211,7 +211,8 @@ func (s *Server) AdminUpdatePlace(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback(r.Context())
 
 	var familyID string
-	if err := tx.QueryRow(r.Context(), `SELECT family_id FROM places WHERE id = $1`, id).Scan(&familyID); err != nil {
+	var placeCircle *string
+	if err := tx.QueryRow(r.Context(), `SELECT COALESCE(family_id::text, ''), circle_id::text FROM places WHERE id = $1`, id).Scan(&familyID, &placeCircle); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "place not found")
 			return
@@ -219,14 +220,12 @@ func (s *Server) AdminUpdatePlace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load place")
 		return
 	}
-	var locked string
-	if err := tx.QueryRow(r.Context(), `SELECT id FROM families WHERE id = $1 FOR UPDATE`, familyID).Scan(&locked); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to lock family")
+	if !lockPlaceScope(w, r, tx, familyID, placeCircle) {
 		return
 	}
 	var cur placeOut
 	if err := tx.QueryRow(r.Context(), `
-		SELECT id, family_id, name, type, ST_Y(geom), ST_X(geom), radius_meters, address, created_at, circle_id
+		SELECT id, COALESCE(family_id::text, ''), name, type, ST_Y(geom), ST_X(geom), radius_meters, address, created_at, circle_id
 		FROM places WHERE id = $1`, id).Scan(
 		&cur.ID, &cur.FamilyID, &cur.Name, &cur.Type, &cur.Lat, &cur.Lon, &cur.RadiusMeters, &cur.Address, &cur.CreatedAt, &cur.CircleID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -351,7 +350,7 @@ func (s *Server) AdminDeletePlace(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback(r.Context())
 
 	var familyID, name string
-	if err := tx.QueryRow(r.Context(), `SELECT family_id, name FROM places WHERE id = $1`, id).Scan(&familyID, &name); err != nil {
+	if err := tx.QueryRow(r.Context(), `SELECT COALESCE(family_id::text, ''), name FROM places WHERE id = $1`, id).Scan(&familyID, &name); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "place not found")
 			return

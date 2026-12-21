@@ -1,6 +1,7 @@
 import '../utils/self_label.dart';
 import 'package:flutter/material.dart';
 
+import '../services/circle_selection.dart';
 import '../services/speed_units.dart';
 import '../services/trips_service.dart';
 import '../services/weekly_summary_service.dart';
@@ -43,6 +44,25 @@ class _WeeklySummaryScreenState extends State<WeeklySummaryScreen> {
   void initState() {
     super.initState();
     UnitPreferenceService.ensureLoaded();
+    PrivateRuntime.primaryPrivate.addListener(_reload);
+    _reload();
+  }
+
+  @override
+  void dispose() {
+    PrivateRuntime.primaryPrivate.removeListener(_reload);
+    super.dispose();
+  }
+
+  /// The selected circle is a normal one while the primary circle is Private: the plain server summary.
+  bool _scopeNormal = false;
+  int _laneSeq = 0;
+
+  // The app can learn that the primary circle is Private only after this screen opened.
+  void _reload() {
+    _laneSeq++;
+    _scopeNormal = false;
+    _lanesLoading = false;
     if (PrivateRuntime.primaryPrivate.value) {
       _loadLanes();
     } else {
@@ -53,17 +73,26 @@ class _WeeklySummaryScreenState extends State<WeeklySummaryScreen> {
   /// Private circle: phone-only members' figures come from their phones (sealed
   /// result items); only server-assisted members are asked from the server.
   Future<void> _loadLanes() async {
+    final int seq = ++_laneSeq;
+    final String? scope = CircleSelection.activeScope;
     setState(() => _lanesLoading = true);
-    PrimaryLanes? l;
+    bool normal = false;
     try {
-      l = await (widget.lanes ?? loadPrimaryLanes)();
+      normal = scope != null && await PrivateRuntime.instance.privateTargetFor(scope) == null;
     } catch (_) {}
-    if (!mounted) return;
+    PrimaryLanes? l;
+    if (!normal) {
+      try {
+        l = await (widget.lanes ?? () => loadPrimaryLanes(circleId: scope))();
+      } catch (_) {}
+    }
+    if (!mounted || seq != _laneSeq) return;
     setState(() {
+      _scopeNormal = normal;
       _lanes = l;
       _lanesLoading = false;
     });
-    if (l != null && l.members.any((MemberProcessing m) => m.origin == ProcessingOrigin.server)) await _load();
+    if (normal || (l != null && l.members.any((MemberProcessing m) => m.origin == ProcessingOrigin.server))) await _load();
   }
 
   Future<void> _load() async {
@@ -92,7 +121,7 @@ class _WeeklySummaryScreenState extends State<WeeklySummaryScreen> {
   Widget build(BuildContext context) => ValueListenableBuilder<bool>(
         valueListenable: PrivateRuntime.primaryPrivate,
         builder: (BuildContext context, bool isPrivate, _) {
-          if (!isPrivate) return _buildScreen(context);
+          if (!isPrivate || _scopeNormal) return _buildScreen(context);
           if (_lanesLoading) {
             return Scaffold(
                 appBar: AppBar(title: const Text('Weekly summary')), body: const Center(child: CircularProgressIndicator()));

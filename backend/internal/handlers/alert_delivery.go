@@ -75,33 +75,6 @@ func (s *Server) recordDelivery(ctx context.Context, alertID, userID, contactID,
 
 // --- hub helpers (kept out of hub.go) ---
 
-// broadcastCollect is broadcast that also reports which users had the frame
-// queued onto a live socket. Queued-on-socket is the strongest signal the
-// server has; the recipient's explicit ack is the only proof of reading.
-func (h *hub) broadcastCollect(familyID string, msg []byte) map[string]bool {
-	h.mu.Lock()
-	m := h.families[familyID]
-	clients := make([]*wsClient, 0, len(m))
-	for c := range m {
-		clients = append(clients, c)
-	}
-	h.mu.Unlock()
-
-	reached := map[string]bool{}
-	for _, c := range clients {
-		select {
-		case c.send <- msg:
-			if c.userID != "" {
-				reached[c.userID] = true
-			}
-		default:
-			h.unregister(familyID, c)
-			c.close()
-		}
-	}
-	return reached
-}
-
 // sendToUser queues msg on every live socket of one user and reports whether
 // any accepted it.
 func (h *hub) sendToUser(userID string, msg []byte) bool {
@@ -122,32 +95,87 @@ func (h *hub) sendToUser(userID string, msg []byte) bool {
 	return ok
 }
 
-func (s *Server) broadcastAlert(ctx context.Context, a alertRow) {
-	if s.hub == nil {
-		return
-	}
-	payload, err := json.Marshal(map[string]any{
-		"type":       "alert",
-		"alert_type": a.Type,
-		"alert_id":   a.ID,
-		"user_id":    a.UserID,
-		"name":       a.SenderName,
-		"lat":        a.Lat,
-		"lon":        a.Lon,
-		"note":       a.Note,
-		"created_at": a.CreatedAt,
-	})
-	if err != nil {
-		return
-	}
-	if a.FamilyID != "" {
-		for uid := range s.hub.broadcastCollect(a.FamilyID, payload) {
-			if uid != a.UserID {
-				s.recordDelivery(ctx, a.ID, uid, "", "", chanWS, stDelivered, "")
+// broadcastCirclesCollect queues msg once on every socket subscribed to any of
+// circleIDs, plus every socket of alsoUser, skipping the sockets in skip. It
+// returns the sockets that took the frame and the users they belong to. Slow
+// clients are dropped as in broadcast.
+func (h *hub) broadcastCirclesCollect(circleIDs []string, alsoUser string, msg []byte, skip map[*wsClient]bool) (map[*wsClient]bool, map[string]bool) {
+	h.mu.Lock()
+	seen := map[*wsClient]bool{}
+	for _, id := range circleIDs {
+		for c := range h.families[id] {
+			if !skip[c] {
+				seen[c] = true
 			}
 		}
 	}
-	s.hub.broadcastAdmin(payload)
+	if alsoUser != "" {
+		for c := range h.familyUsers[alsoUser] {
+			if !skip[c] {
+				seen[c] = true
+			}
+		}
+	}
+	h.mu.Unlock()
+
+	took := map[*wsClient]bool{}
+	reached := map[string]bool{}
+	for c := range seen {
+		select {
+		case c.send <- msg:
+			took[c] = true
+			if c.userID != "" {
+				reached[c.userID] = true
+			}
+		default:
+			h.unregister(c.familyID, c)
+			c.close()
+		}
+	}
+	return took, reached
+}
+
+// broadcastAlert sends the alert frame to every live socket of everyone who
+// shares one of the sender's circles (cs). Sockets reached only through a
+// circle that may not hold the sender's plaintext get the frame without
+// coordinates. Each socket gets one copy; each recipient one ws delivery row.
+func (s *Server) broadcastAlert(ctx context.Context, a alertRow, cs []alertCircle) {
+	if s.hub == nil {
+		return
+	}
+	frame := func(withPos bool) []byte {
+		m := map[string]any{
+			"type":       "alert",
+			"alert_type": a.Type,
+			"alert_id":   a.ID,
+			"user_id":    a.UserID,
+			"name":       a.SenderName,
+			"lat":        a.Lat,
+			"lon":        a.Lon,
+			"note":       a.Note,
+			"created_at": a.CreatedAt,
+		}
+		if !withPos {
+			m["lat"], m["lon"] = nil, nil
+			m["position_withheld"] = true
+		}
+		b, _ := json.Marshal(m)
+		return b
+	}
+	full := frame(true)
+	took, reached := s.hub.broadcastCirclesCollect(circleIDsWhere(cs, true), a.UserID, full, nil)
+	if private := circleIDsWhere(cs, false); len(private) > 0 {
+		_, more := s.hub.broadcastCirclesCollect(private, "", frame(false), took)
+		for uid := range more {
+			reached[uid] = true
+		}
+	}
+	for uid := range reached {
+		if uid != a.UserID {
+			s.recordDelivery(ctx, a.ID, uid, "", "", chanWS, stDelivered, "")
+		}
+	}
+	s.hub.broadcastAdmin(full)
 }
 
 // pushFamilyAlert pushes to every other family member's devices and, when
@@ -174,19 +202,35 @@ func (s *Server) pushFamilyAlertOnly(ctx context.Context, familyID, senderID, al
 // recipient: render is called with whether that recipient opted in to names
 // (or VERBOSE_PUSH is on), so a name or note never reaches anyone who did not.
 func (s *Server) pushFamilyAlertRender(ctx context.Context, familyID, senderID, alertID, category string, only map[string]bool, render pushRender) (sent, failed int) {
+	return s.pushRecipientsRender(ctx, familyID, nil, senderID, alertID, category, only, render)
+}
+
+// pushRecipientsRender pushes to the devices of every member of familyID ("" for
+// none) plus every user in extra, each person once and never the sender. only
+// (when not nil) then narrows that set, as in pushFamilyAlertOnly. Circle-only
+// users (users.family_id NULL) are reached through extra.
+func (s *Server) pushRecipientsRender(ctx context.Context, familyID string, extra []string, senderID, alertID, category string, only map[string]bool, render pushRender) (sent, failed int) {
 	dir := s.recipients(ctx)
 	// category is "" for alerts that always get through (SOS, help); otherwise
 	// people who muted it are skipped.
 	muted := s.usersMuted(ctx, category)
+	var fam any
+	if familyID != "" {
+		fam = familyID
+	}
+	if extra == nil {
+		extra = []string{}
+	}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT u.id, u.name, d.platform, d.push_token, d.unifiedpush_endpoint, d.id, d.push_transport
 		FROM devices d
 		JOIN users u ON u.id = d.user_id
-		WHERE u.family_id = $1 AND u.id <> $2
+		WHERE (u.family_id = $1::uuid OR u.id::text = ANY($3::text[])) AND u.id <> $2
 		  AND ((d.platform = 'ios' AND d.push_token IS NOT NULL AND d.push_token <> '')
 		       OR (d.platform = 'android' AND d.unifiedpush_endpoint IS NOT NULL AND d.unifiedpush_endpoint <> '')
-		       OR (d.platform = 'android' AND d.push_transport = 'direct'))`,
-		familyID, senderID)
+		       OR (d.platform = 'android' AND d.push_transport = 'direct'))
+		ORDER BY u.id, d.id`,
+		fam, senderID, extra)
 	if err != nil {
 		slog.Error("alert: list devices", "err", err)
 		return 0, 0
@@ -422,8 +466,12 @@ func (s *Server) loadAlertByID(ctx context.Context, id string) (alertRow, *time.
 	return a, resolved, err
 }
 
-// GetAlert returns an alert with per-recipient delivery state. Only the sender
-// and admins of the sender's family may read it; anyone else gets 404.
+// GetAlert returns an alert with per-recipient delivery state. Only the sender,
+// admins of the sender's legacy family, and (for sos/help/check-in) admins of
+// a live circle the sender belongs to may read it; anyone else gets 404. A
+// reader other than the sender sees only the delivery rows of people they
+// share a live circle with (and the emergency-contact rows when they are the
+// family admin), and the position only through a circle allowed to hold it.
 func (s *Server) GetAlert(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.ClaimsFromContext(r.Context())
 	if claims == nil {
@@ -435,14 +483,26 @@ func (s *Server) GetAlert(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "alert not found")
 		return
 	}
-	if a.UserID != claims.UserID {
-		var isAdmin bool
+	isSender := a.UserID == claims.UserID
+	familyAdmin := false
+	if !isSender {
+		var circleAdmin, coordsOK bool
 		err := s.Pool.QueryRow(r.Context(), `
-			SELECT role = 'admin' AND family_id IS NOT NULL AND family_id::text = $2 FROM users WHERE id = $1`,
-			claims.UserID, a.FamilyID).Scan(&isAdmin)
-		if err != nil || !isAdmin || a.FamilyID == "" {
+			SELECT
+			  COALESCE((SELECT role = 'admin' AND family_id IS NOT NULL AND family_id = a.family_id FROM users WHERE id = $2::uuid), FALSE),
+			  a.type IN `+alertSafetyTypesSQL+` AND `+alertVisibleSQL("a", "$2::uuid")+` AND EXISTS (
+			    SELECT 1 FROM live_circle_members sm
+			    JOIN live_circle_members vm ON vm.circle_id = sm.circle_id
+			    WHERE sm.user_id = a.user_id AND vm.user_id = $2::uuid AND vm.role = 'admin'),
+			  `+alertCoordsVisibleSQL("a", "$2::uuid")+`
+			FROM alerts a WHERE a.id = $1::uuid`,
+			a.ID, claims.UserID).Scan(&familyAdmin, &circleAdmin, &coordsOK)
+		if err != nil || (!familyAdmin && !circleAdmin) {
 			writeError(w, http.StatusNotFound, "alert not found")
 			return
+		}
+		if !coordsOK {
+			a.Lat, a.Lon = nil, nil
 		}
 	}
 	rows, err := s.Pool.Query(r.Context(), `
@@ -451,7 +511,12 @@ func (s *Server) GetAlert(w http.ResponseWriter, r *http.Request) {
 		       d.sent_at, d.delivered_at, d.acknowledged_at, d.updated_at
 		FROM alert_deliveries d LEFT JOIN users u ON u.id = d.recipient_user_id
 		WHERE d.alert_id = $1
-		ORDER BY d.created_at, d.channel, d.id`, a.ID)
+		  AND ($2::bool
+		       OR (d.contact_id IS NOT NULL AND $3::bool)
+		       OR d.recipient_user_id = $4::uuid
+		       OR EXISTS (SELECT 1 FROM live_circle_members rm JOIN live_circle_members vm ON vm.circle_id = rm.circle_id
+		                  WHERE rm.user_id = d.recipient_user_id AND vm.user_id = $4::uuid))
+		ORDER BY d.created_at, d.channel, d.id`, a.ID, isSender, familyAdmin, claims.UserID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load deliveries")
 		return
@@ -484,15 +549,20 @@ func (s *Server) AckAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a, _, err := s.loadAlertByID(r.Context(), chi.URLParam(r, "id"))
-	if err != nil || a.FamilyID == "" {
+	if err != nil {
 		writeError(w, http.StatusNotFound, "alert not found")
 		return
 	}
-	familyID, err := s.familyIDForUser(r.Context(), claims.UserID)
-	if err != nil || familyID != a.FamilyID {
+	// Legacy family members, and anyone now sharing a live circle with the
+	// sender (alertVisibleSQL); strangers and people who left get 404.
+	var visible bool
+	if err := s.Pool.QueryRow(r.Context(), `
+		SELECT `+alertVisibleSQL("a", "$2::uuid")+` FROM alerts a WHERE a.id = $1::uuid`,
+		a.ID, claims.UserID).Scan(&visible); err != nil || !visible {
 		writeError(w, http.StatusNotFound, "alert not found")
 		return
 	}
+	familyID := a.FamilyID
 	if a.UserID == claims.UserID {
 		writeError(w, http.StatusBadRequest, "you cannot acknowledge your own alert")
 		return
@@ -581,22 +651,15 @@ const (
 	maxAlertPage     = 100
 )
 
-// ListAlerts returns the caller's family emergency history, newest first.
-// `before` is the id of the last alert of the previous page. Coordinates are
-// included only while an alert is active.
+// ListAlerts returns the alerts the caller may see (alertVisibleSQL): their
+// own, their legacy family's, and those of people they share a live circle
+// with. Newest first. `before` is the id of the last alert of the previous
+// page. Coordinates are included only while an alert is active, and only
+// through a circle allowed to hold the sender's position.
 func (s *Server) ListAlerts(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.ClaimsFromContext(r.Context())
 	if claims == nil {
 		writeError(w, http.StatusUnauthorized, "unauthenticated")
-		return
-	}
-	familyID, err := s.familyIDForUser(r.Context(), claims.UserID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load family")
-		return
-	}
-	if familyID == "" {
-		writeError(w, http.StatusNotFound, "no family")
 		return
 	}
 	limit := defaultAlertPage
@@ -613,16 +676,19 @@ func (s *Server) ListAlerts(w http.ResponseWriter, r *http.Request) {
 		before = v
 	}
 	rows, err := s.Pool.Query(r.Context(), `
-		SELECT a.id, a.type, a.status, a.user_id, u.name, a.lat, a.lon, COALESCE(a.note, ''), a.created_at, a.resolved_at,
+		SELECT a.id, a.type, a.status, a.user_id, u.name,
+		       CASE WHEN `+alertCoordsVisibleSQL("a", "$1::uuid")+` THEN a.lat END,
+		       CASE WHEN `+alertCoordsVisibleSQL("a", "$1::uuid")+` THEN a.lon END,
+		       COALESCE(a.note, ''), a.created_at, a.resolved_at,
 		       (SELECT min(d.acknowledged_at) FROM alert_deliveries d
-		         WHERE d.alert_id = a.id AND d.recipient_key = 'u:' || $4::text)
+		         WHERE d.alert_id = a.id AND d.recipient_key = 'u:' || $1::uuid::text)
 		FROM alerts a JOIN users u ON u.id = a.user_id
-		WHERE a.family_id = $1
-		  AND (a.type NOT LIKE 'bubble\_%' OR a.user_id::text = $4::text)
+		WHERE `+alertVisibleSQL("a", "$1::uuid")+`
+		  AND (a.type NOT LIKE 'bubble\_%' OR a.user_id = $1::uuid)
 		  AND ($2::text IS NULL OR (a.created_at, a.id) < (
-		        SELECT b.created_at, b.id FROM alerts b WHERE b.id::text = $2 AND b.family_id = $1))
+		        SELECT b.created_at, b.id FROM alerts b WHERE b.id::text = $2 AND `+alertVisibleSQL("b", "$1::uuid")+`))
 		ORDER BY a.created_at DESC, a.id DESC
-		LIMIT $3`, familyID, before, limit+1, claims.UserID)
+		LIMIT $3`, claims.UserID, before, limit+1)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list alerts")
 		return

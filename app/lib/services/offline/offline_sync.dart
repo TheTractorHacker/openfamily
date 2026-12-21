@@ -22,6 +22,10 @@ class OfflineSync {
   static StreamSubscription<List<ConnectivityResult>>? _net;
   static bool _started = false;
   static Timer? _pendingTimer;
+  static Timer? _recheck;
+
+  /// While something waits the count is read again this often: the background isolate sends too, and cannot tell us.
+  static const Duration recheckEvery = Duration(seconds: 20);
 
   /// Wires [ServerReachability.instance] to `GET /healthz`.
   static void start() {
@@ -39,6 +43,8 @@ class OfflineSync {
     if (!r.onRecovered.contains(flushAll)) r.onRecovered.add(flushAll);
     OfflineQueue.instance.onDelivered.add(ChatEvents.handleQueueDelivered);
     OfflineQueue.instance.count.addListener(_scheduleRefresh);
+    LocationOutbox.onDrained = _scheduleRefresh;
+    PrivateRuntime.onFlushed = _scheduleRefresh;
     try {
       _net = Connectivity().onConnectivityChanged.listen((List<ConnectivityResult> results) {
         final bool up = results.any((ConnectivityResult c) => c != ConnectivityResult.none);
@@ -93,7 +99,10 @@ class OfflineSync {
   }
 
   static Future<void> refreshPending() async {
-    ServerReachability.instance.setPending(await pendingCount());
+    final int n = await pendingCount();
+    ServerReachability.instance.setPending(n);
+    _recheck?.cancel();
+    _recheck = _started && n > 0 ? Timer(recheckEvery, () => unawaited(refreshPending())) : null;
   }
 
   /// Sign-out: the snapshot and the queued updates belong to the account.
@@ -127,5 +136,11 @@ class OfflineSync {
     await _net?.cancel();
     _net = null;
     _started = false;
+    LocationOutbox.onDrained = null;
+    PrivateRuntime.onFlushed = null;
+    _pendingTimer?.cancel();
+    _pendingTimer = null;
+    _recheck?.cancel();
+    _recheck = null;
   }
 }

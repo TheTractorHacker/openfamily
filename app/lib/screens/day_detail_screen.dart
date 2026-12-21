@@ -37,12 +37,13 @@ class _DayDetailScreenState extends State<DayDetailScreen> {
   bool _canManage = false;
   bool _mapReady = false;
 
-  static final DateTime _today = DateTime(
-    DateTime.now().year,
-    DateTime.now().month,
-    DateTime.now().day,
-  );
-  static final DateTime _oldest = _today.subtract(const Duration(days: 89));
+  // Read each time: the app can stay alive across midnight.
+  static DateTime get _today {
+    final DateTime now = DateTime.now();
+    return DateTime(now.year, now.month, now.day);
+  }
+
+  static DateTime get _oldest => DateTime(_today.year, _today.month, _today.day - 89);
 
   @override
   void initState() {
@@ -59,7 +60,7 @@ class _DayDetailScreenState extends State<DayDetailScreen> {
     try {
       final List<dynamic> results = await Future.wait<dynamic>(<Future<dynamic>>[
         HistoryService.fetchDay(memberId: widget.member.id, day: _day),
-        _familyService.fetchFamily(),
+        _familyService.fetchFamilyOrSelf(),
       ]);
       if (!mounted) return;
       final MemberHistory history = results[0] as MemberHistory;

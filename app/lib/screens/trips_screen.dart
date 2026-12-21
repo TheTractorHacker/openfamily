@@ -4,6 +4,7 @@ import 'package:latlong2/latlong.dart';
 
 import '../models/member.dart';
 import '../models/trip.dart';
+import '../services/circle_selection.dart';
 import '../services/speed_units.dart';
 import '../services/trips_service.dart';
 import '../theme/app_theme.dart';
@@ -50,19 +51,22 @@ class _TripsScreenState extends State<TripsScreen> {
   String _procName = '';
   bool _lanesLoading = false;
 
+  /// Not a Private circle's member: the plain server screen.
+  bool _serverView = false;
+
   Future<void> _loadLanes() async {
     setState(() => _lanesLoading = true);
-    PrimaryLanes? l;
-    try {
-      l = await (widget.lanes ?? () => loadPrimaryLanes(forUser: widget.member.id))();
-    } catch (_) {}
+    final ({PrimaryLanes? lanes, bool serverView}) r =
+        await loadMemberLanes(widget.member.id, circleId: CircleSelection.activeScope, loader: widget.lanes);
+    final PrimaryLanes? l = r.lanes;
     if (!mounted) return;
     setState(() {
+      _serverView = r.serverView;
       _proc = l?.memberById(widget.member.id);
       _procName = l?.nameOf(widget.member.id) ?? widget.member.name;
       _lanesLoading = false;
     });
-    if (_proc?.origin == ProcessingOrigin.server) await _load();
+    if (_serverView || _proc?.origin == ProcessingOrigin.server) await _load();
   }
 
   @override
@@ -154,6 +158,7 @@ class _TripsScreenState extends State<TripsScreen> {
           if (_lanesLoading) {
             return Scaffold(appBar: AppBar(title: Text('${widget.member.name}\'s trips')), body: const Center(child: CircularProgressIndicator()));
           }
+          if (_serverView) return _buildScreen(context);
           final MemberProcessing? p = _proc;
           if (p == null) {
             return Scaffold(

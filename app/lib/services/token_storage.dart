@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -173,6 +175,17 @@ class TokenStorage {
     } catch (_) {}
   }
 
+  /// Whether this phone has recorded [refresh] as used or replaced (any isolate, across restarts). Never throws.
+  static Future<bool> isSpent(String refresh) async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      return (prefs.getStringList(_spentKey) ?? const <String>[]).contains(SessionDiary.shortHash(refresh));
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Whose background credentials were kept when the session merely ran out (see [clear]). Plain preferences, so
   /// the next sign-in (any isolate) can compare accounts.
   static const String _keptForUserKey = 'wb_bg_kept_for_user';
@@ -249,12 +262,50 @@ class TokenStorage {
   static Future<bool> _writePrefs(String access, String refresh) async {
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_prefAccessKey, access);
-      await prefs.setString(_prefRefreshKey, refresh);
-      return prefs.getString(_prefRefreshKey) == refresh;
+      // The result matters: the in-memory cache shows the new value even when the write to disk failed.
+      final bool okAccess = await prefs.setString(_prefAccessKey, access);
+      final bool okRefresh = await prefs.setString(_prefRefreshKey, refresh);
+      return okAccess && okRefresh;
     } catch (e) {
       _diary.record('write_error', 'store=D ${e.runtimeType}');
       return false;
+    }
+  }
+
+  /// Test seam: when a failed write of the plain file is tried again.
+  static List<Duration> writeRetryDelays = const <Duration>[
+    Duration(seconds: 1),
+    Duration(seconds: 5),
+    Duration(seconds: 30),
+    Duration(minutes: 2),
+  ];
+
+  static bool _unsaved = false;
+  static int _writeRetries = 0;
+  static Timer? _writeRetry;
+
+  static void _scheduleWriteRetry() {
+    _writeRetry?.cancel();
+    if (_writeRetries >= writeRetryDelays.length) return;
+    _writeRetry = Timer(writeRetryDelays[_writeRetries++], () => unawaited(retryUnsaved()));
+  }
+
+  static void _forgetUnsaved() {
+    _writeRetry?.cancel();
+    _writeRetry = null;
+    _writeRetries = 0;
+    _unsaved = false;
+  }
+
+  /// Writes the pair again if the last save did not reach the plain file. Never throws.
+  static Future<void> retryUnsaved() async {
+    final StoredSession? m = _mem;
+    if (!_unsaved || m == null) return;
+    // Spent: another isolate has saved a newer pair since, which must not be overwritten.
+    if (await isSpent(m.refresh!) || await _writePrefs(m.access!, m.refresh!)) {
+      _forgetUnsaved();
+    } else {
+      _scheduleWriteRetry();
     }
   }
 
@@ -326,11 +377,19 @@ class TokenStorage {
     // the others. What this replaces is looked up afterwards, also with limits. One verified copy keeps the
     // session; none is a loud failure.
     final List<StoredSession> before = <StoredSession>[if (_mem != null) _mem!];
+    // From the cache, without a reload: nothing slow may stand between the server's answer and the write.
     try {
-      before.add(await _readPrefs());
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      before.add(StoredSession(
+          source: 'D', access: prefs.getString(_prefAccessKey), refresh: prefs.getString(_prefRefreshKey)));
     } catch (_) {}
+    _forgetUnsaved();
     _mem = StoredSession(source: 'M', access: access, refresh: refresh);
     final bool okD = await _writePrefs(access, refresh);
+    if (!okD) {
+      _unsaved = true;
+      _scheduleWriteRetry();
+    }
     final List<bool> keystore = await Future.wait(<Future<bool>>[
       _boundedWrite(_writeVerified(_storage, _accessKey, _refreshKey, access, refresh), 'A'),
       _boundedWrite(_writeVerified(_storageB, _accessKeyB, _refreshKeyB, access, refresh), 'B'),
@@ -453,6 +512,7 @@ class TokenStorage {
   /// Refresh tokens worth trying, newest first, without duplicates and
   /// without any token the server already rejected.
   static Future<List<String>> refreshCandidates() async {
+    await retryUnsaved();
     final List<StoredSession> ranked = await _ranked();
     _diary.record('read', ranked.map(_describe).join(' '));
     final List<String> out = <String>[];
@@ -491,6 +551,7 @@ class TokenStorage {
     _lastSignoutLoggedAt = null;
     _lastSignoutReason = '';
     _rejected.clear();
+    _forgetUnsaved();
     _mem = null;
   }
 
@@ -580,6 +641,7 @@ class TokenStorage {
       }
     }
     final bool keepBackground = keepFor != null;
+    _forgetUnsaved();
     _mem = null;
     // Keep the lock enabled until every credential has been deleted and its
     // absence verified. If deletion fails or the process stops midway, any

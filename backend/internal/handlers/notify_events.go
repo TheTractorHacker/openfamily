@@ -51,8 +51,8 @@ func (s *Server) EnsureNotifyEventsSchema(ctx context.Context) error {
 func (s *Server) sharingRecipients(ctx context.Context, subjectID string) (map[string]bool, error) {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT DISTINCT v.user_id::text
-		FROM circle_members s
-		JOIN circle_members v ON v.circle_id = s.circle_id AND v.user_id <> s.user_id
+		FROM live_circle_members s
+		JOIN live_circle_members v ON v.circle_id = s.circle_id AND v.user_id <> s.user_id
 		WHERE s.user_id = $1 AND s.sharing_enabled
 		  AND NOT `+pausedExprSQL("s.user_id"), subjectID)
 	if err != nil {
@@ -83,10 +83,6 @@ func (s *Server) notifySharersRender(ctx context.Context, subjectID, category, m
 	if s.Push == nil {
 		return 0, 0
 	}
-	familyID, err := s.familyIDForUser(ctx, subjectID)
-	if err != nil || familyID == "" {
-		return 0, 0
-	}
 	only, err := s.sharingRecipients(ctx, subjectID)
 	if err != nil {
 		slog.Warn("notify: list recipients", "err", err)
@@ -100,7 +96,13 @@ func (s *Server) notifySharersRender(ctx context.Context, subjectID, category, m
 	if len(only) == 0 {
 		return 0, 0
 	}
-	return s.pushFamilyAlertRender(ctx, familyID, subjectID, "", category, only, render)
+	// Recipients come from circles, so circle-only users (no family) are
+	// reached too.
+	ids := make([]string, 0, len(only))
+	for id := range only {
+		ids = append(ids, id)
+	}
+	return s.pushRecipientsRender(ctx, "", ids, subjectID, "", category, only, render)
 }
 
 // formatDistanceWhole is formatDistance rounded to whole units.

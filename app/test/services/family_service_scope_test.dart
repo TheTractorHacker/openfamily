@@ -30,6 +30,15 @@ String _loc(String id, String? circle, double lat) => jsonEncode(<String, dynami
 });
 
 void main() {
+  test('scopeTo another circle drops the old roster, so the new cached one can show', () {
+    final svc = FamilyService()..scopeTo('c1');
+    svc.debugHandleFrame(_members('c1', <String>['Ann']));
+    svc.scopeTo('c1');
+    expect(svc.members, hasLength(1));
+    svc.scopeTo('c2');
+    expect(svc.members, isEmpty);
+  });
+
   test('frameInScope: unlabelled always applies, labelled must match', () {
     expect(FamilyService.frameInScope(null, null), isTrue);
     expect(FamilyService.frameInScope('c1', null), isTrue);

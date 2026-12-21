@@ -543,6 +543,24 @@ class _MapScreenState extends State<MapScreen>
       _error = null;
     });
     await _selection.restore();
+    if (!mounted) return;
+    // First load: the circle list needs the network, so paint what this phone saw last for the remembered
+    // selection before asking for it.
+    bool live = false;
+    Future<void> paintCached() => _familyService.cachedMembers().then((List<Member>? cached) {
+          if (cached == null || !mounted || live) return;
+          _members = cached;
+          _membersListenable.value = cached;
+          _publishRoster();
+          setState(() {
+            _hasFamily = true;
+            _loading = false;
+          });
+        });
+    if (_selection.circles.isEmpty) {
+      _familyService.scopeTo(_selection.selectedId);
+      unawaited(paintCached());
+    }
     await _loadCircles();
     if (!mounted) return;
     final String? scope = _selection.effectiveId;
@@ -556,20 +574,12 @@ class _MapScreenState extends State<MapScreen>
           : Future<String>.value(_selection.nameOr(_familyName));
       final Future<List<Member>> membersLoad = _familyService.fetchMembers();
       // Paint the roster this phone saw last at once; the live one replaces it as soon as the server answers.
-      unawaited(_familyService.cachedMembers().then((List<Member>? cached) {
-        if (cached == null || !mounted || !_loading) return;
-        _members = cached;
-        _membersListenable.value = cached;
-        _publishRoster();
-        setState(() {
-          _hasFamily = true;
-          _loading = false;
-        });
-      }));
+      unawaited(paintCached());
       final List<Object> loaded =
           await Future.wait<Object>(<Future<Object>>[nameLoad, membersLoad]);
       final String name = loaded[0] as String;
       final List<Member> members = loaded[1] as List<Member>;
+      live = true;
       if (!mounted) return;
       _members = members;
       _membersListenable.value = members;
@@ -583,6 +593,7 @@ class _MapScreenState extends State<MapScreen>
       // (a reload after Circles / Join / server-back must not yank it).
       await _familyService.start();
     } on ApiException catch (e) {
+      live = true;
       if (!mounted) return;
       if (e.status == 404 && scope != null && !retriedAfterGone) {
         // The remembered circle is gone (deleted / left): reload circles, fall
@@ -608,6 +619,7 @@ class _MapScreenState extends State<MapScreen>
         _error = _friendlyError(e);
       });
     } catch (e) {
+      live = true;
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -696,6 +708,7 @@ class _MapScreenState extends State<MapScreen>
 
   @override
   void dispose() {
+    CircleSelection.activeScope = null;
     InboxFocus.memberId.removeListener(_onInboxFocus);
     ServerReachability.instance.onRecovered.remove(_onServerBack);
     WidgetsBinding.instance.removeObserver(this);
@@ -1055,7 +1068,9 @@ class _MapScreenState extends State<MapScreen>
   }
 
   void _onSelectionChanged() {
-    widget.circleIdSink?.value = _selection.effectiveId;
+    final String? id = _selection.effectiveId;
+    CircleSelection.activeScope = id == kAllCircles ? null : id;
+    widget.circleIdSink?.value = id;
     if (mounted) setState(() {});
   }
 

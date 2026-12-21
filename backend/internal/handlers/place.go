@@ -44,6 +44,69 @@ func placeVisibleSQL(alias, userExpr string) string {
 		alias + ".circle_id AND plm.user_id = " + userExpr + "))"
 }
 
+// placeReadableSQL is the scope-aware visibility rule used by the place
+// endpoints: a family-wide place (circle_id NULL) is visible to members of its
+// family, a circle place to live members of that circle, whatever their
+// family. It works for users with no family (members of app-made circles
+// only), whose places are circle places with family_id NULL.
+func placeReadableSQL(alias, userExpr string) string {
+	return "((" + alias + ".circle_id IS NULL AND " + alias + ".family_id = (SELECT pu.family_id FROM users pu WHERE pu.id = " + userExpr +
+		")) OR (" + alias + ".circle_id IS NOT NULL AND EXISTS (SELECT 1 FROM live_circle_members plm WHERE plm.circle_id = " +
+		alias + ".circle_id AND plm.user_id = " + userExpr + ")))"
+}
+
+// defaultPlaceCircle picks the circle for a place created without circle_id
+// by a user with no family: their only live circle. It returns "" when they
+// have none or several (the caller must then choose).
+func (s *Server) defaultPlaceCircle(ctx context.Context, userID string) (string, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT circle_id::text FROM live_circle_members WHERE user_id = $1 LIMIT 2`, userID)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return "", err
+		}
+		ids = append(ids, id)
+	}
+	if len(ids) != 1 {
+		return "", rows.Err()
+	}
+	return ids[0], rows.Err()
+}
+
+// requirePlaceCreator is requireCreator for a place or geofence: when the
+// creator is gone, the fallback for a circle-scoped resource is an admin of
+// that live circle (not any user whose legacy role is admin).
+func (s *Server) requirePlaceCreator(w http.ResponseWriter, r *http.Request, createdBy, circleID *string) bool {
+	if circleID == nil {
+		return s.requireCreator(w, r, createdBy)
+	}
+	claims := middleware.ClaimsFromContext(r.Context())
+	if createdBy != nil && *createdBy == claims.UserID {
+		return true
+	}
+	var creatorStays, callerAdmin bool
+	err := s.Pool.QueryRow(r.Context(), `
+		SELECT
+		  $1::uuid IS NOT NULL AND EXISTS (SELECT 1 FROM live_circle_members m JOIN users u ON u.id = m.user_id
+		                                    WHERE m.circle_id = $2 AND m.user_id = $1::uuid AND u.role <> 'child'),
+		  EXISTS (SELECT 1 FROM live_circle_members m WHERE m.circle_id = $2 AND m.user_id = $3 AND m.role = 'admin')`,
+		createdBy, *circleID, claims.UserID).Scan(&creatorStays, &callerAdmin)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load role")
+		return false
+	}
+	if !creatorStays && callerAdmin {
+		return true
+	}
+	writeError(w, http.StatusForbidden, "only the creator can modify this")
+	return false
+}
+
 // placeCircleError validates a requested circle for a place: the acting user
 // must be a live member of it. It returns a user-facing message or "".
 func (s *Server) placeCircleError(ctx context.Context, q circles.DB, userID string, circleID *string) (string, error) {
@@ -172,17 +235,22 @@ func nullableUUID(id string) any {
 // reveals a circle-scoped place they are not in. Empty (platform admin) checks
 // every place.
 func (s *Server) placeOverlaps(ctx context.Context, q queryRower, familyID, excludeID, viewerID string, lon, lat, radius float64) (bool, error) {
+	// A user checks against every place they can see (their family's and their
+	// circles'); a platform admin against the family's places.
+	scope, first := "p.family_id = $1::uuid", any(nullableUUID(familyID))
+	if viewerID != "" {
+		scope, first = placeReadableSQL("p", "$1::uuid"), viewerID
+	}
 	var overlaps bool
 	err := q.QueryRow(ctx, `
 		SELECT EXISTS(
 			SELECT 1 FROM places p
-			WHERE p.family_id = $1
+			WHERE `+scope+`
 			  AND p.id IS DISTINCT FROM $2::uuid
-			  AND ($6::uuid IS NULL OR `+placeVisibleSQL("p", "$6::uuid")+`)
 			  AND p.geom IS NOT NULL
 			  AND p.radius_meters IS NOT NULL
 			  AND ST_DWithin(p.geom::geography, ST_SetSRID(ST_MakePoint($3, $4), 4326)::geography, p.radius_meters + $5)
-		)`, familyID, nullableUUID(excludeID), lon, lat, radius, nullableUUID(viewerID)).Scan(&overlaps)
+		)`, first, nullableUUID(excludeID), lon, lat, radius).Scan(&overlaps)
 	return overlaps, err
 }
 
@@ -193,25 +261,16 @@ func (s *Server) ListPlaces(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthenticated")
 		return
 	}
-	familyID, err := s.familyIDForUser(r.Context(), claims.UserID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load family")
-		return
-	}
-	if familyID == "" {
-		writeError(w, http.StatusNotFound, "no family")
-		return
-	}
 	// Places are shared read-only with all Circle members (including children),
 	// matching the bar's "shared with all Circle members". Create/edit/delete
 	// remain restricted to the creator.
 
 	rows, err := s.Pool.Query(r.Context(), `
-		SELECT p.id, p.family_id, p.name, p.type, ST_Y(p.geom), ST_X(p.geom), p.radius_meters, p.address, p.created_at,
+		SELECT p.id, COALESCE(p.family_id::text, ''), p.name, p.type, ST_Y(p.geom), ST_X(p.geom), p.radius_meters, p.address, p.created_at,
 		       p.circle_id, c.name, p.updated_at
 		FROM places p LEFT JOIN circles c ON c.id = p.circle_id
-		WHERE p.family_id = $1 AND `+placeVisibleSQL("p", "$2")+`
-		ORDER BY p.created_at`, familyID, claims.UserID)
+		WHERE `+placeReadableSQL("p", "$1::uuid")+`
+		ORDER BY p.created_at, p.id`, claims.UserID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list places")
 		return
@@ -260,13 +319,13 @@ func (s *Server) AdminListPlaces(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := s.Pool.Query(r.Context(), `
-		SELECT p.id, p.family_id, f.name, p.name, p.type,
+		SELECT p.id, COALESCE(p.family_id::text, ''), COALESCE(f.name, ''), p.name, p.type,
 		       ST_Y(p.geom), ST_X(p.geom), p.radius_meters, p.address, p.created_at,
 		       p.circle_id, c.name
 		FROM places p
-		JOIN families f ON f.id = p.family_id
+		LEFT JOIN families f ON f.id = p.family_id
 		LEFT JOIN circles c ON c.id = p.circle_id
-		ORDER BY f.name, p.created_at`)
+		ORDER BY COALESCE(f.name, c.name), p.created_at`)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list places")
 		return
@@ -301,10 +360,6 @@ func (s *Server) CreatePlace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load family")
 		return
 	}
-	if familyID == "" {
-		writeError(w, http.StatusNotFound, "no family")
-		return
-	}
 	if !s.requireManager(w, r) {
 		return
 	}
@@ -324,6 +379,20 @@ func (s *Server) CreatePlace(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.CircleID != nil && *req.CircleID == "" {
 		req.CircleID = nil
+	}
+	// Without a family a place must belong to a circle: default to the user's
+	// only circle, otherwise ask the app to choose.
+	if familyID == "" && req.CircleID == nil {
+		def, err := s.defaultPlaceCircle(r.Context(), claims.UserID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to load circles")
+			return
+		}
+		if def == "" {
+			writeError(w, http.StatusBadRequest, "circle_id is required")
+			return
+		}
+		req.CircleID = &def
 	}
 	{
 		target := familyID
@@ -370,12 +439,10 @@ func (s *Server) CreatePlace(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 
-	// Lock the family row to serialize the overlap check with concurrent place
-	// creates/updates, so two concurrent creates cannot both pass the
-	// non-overlap check.
-	var lockedFamily string
-	if err := tx.QueryRow(r.Context(), `SELECT id FROM families WHERE id = $1 FOR UPDATE`, familyID).Scan(&lockedFamily); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to lock family")
+	// Lock the family row (or, without a family, the place's circle row) to
+	// serialize the overlap check with concurrent place creates/updates, so two
+	// concurrent creates cannot both pass the non-overlap check.
+	if !lockPlaceScope(w, r, tx, familyID, req.CircleID) {
 		return
 	}
 
@@ -403,8 +470,8 @@ func (s *Server) CreatePlace(w http.ResponseWriter, r *http.Request) {
 	err = tx.QueryRow(r.Context(), `
 		INSERT INTO places (family_id, name, type, geom, radius_meters, created_by, address, circle_id)
 		VALUES ($1, $2, $3, ST_SetSRID(ST_MakePoint($4, $5), 4326), $6, $7, $8, $9)
-		RETURNING id, family_id, name, type, ST_Y(geom), ST_X(geom), radius_meters, address, created_at, circle_id`,
-		familyID, req.Name, placeType, req.Lon, req.Lat, req.RadiusMeters, claims.UserID, req.Address, req.CircleID,
+		RETURNING id, COALESCE(family_id::text, ''), name, type, ST_Y(geom), ST_X(geom), radius_meters, address, created_at, circle_id`,
+		nullableUUID(familyID), req.Name, placeType, req.Lon, req.Lat, req.RadiusMeters, claims.UserID, req.Address, req.CircleID,
 	).Scan(&p.ID, &p.FamilyID, &p.Name, &p.Type, &p.Lat, &p.Lon, &p.RadiusMeters, &p.Address, &p.CreatedAt, &p.CircleID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create place")
@@ -432,19 +499,21 @@ func (s *Server) UpdatePlace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load family")
 		return
 	}
-	if familyID == "" {
-		writeError(w, http.StatusNotFound, "no family")
-		return
-	}
 	if !s.requireManager(w, r) {
 		return
 	}
 	id := chi.URLParam(r, "id")
+	if !circles.ValidID(id) {
+		writeError(w, http.StatusNotFound, "place not found")
+		return
+	}
 
 	// Only the creator may edit (or an admin when the creator was deleted).
-	var createdBy *string
+	var createdBy, curCircle *string
+	var placeFamily string
 	if err := s.Pool.QueryRow(r.Context(), `
-		SELECT p.created_by FROM places p WHERE p.id = $1 AND p.family_id = $2 AND `+placeVisibleSQL("p", "$3"), id, familyID, claims.UserID).Scan(&createdBy); err != nil {
+		SELECT p.created_by, p.circle_id::text, COALESCE(p.family_id::text, '') FROM places p
+		WHERE p.id = $1 AND `+placeReadableSQL("p", "$2::uuid"), id, claims.UserID).Scan(&createdBy, &curCircle, &placeFamily); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "place not found")
 			return
@@ -452,7 +521,7 @@ func (s *Server) UpdatePlace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load place")
 		return
 	}
-	if !s.requireCreator(w, r, createdBy) {
+	if !s.requirePlaceCreator(w, r, createdBy, curCircle) {
 		return
 	}
 
@@ -471,6 +540,12 @@ func (s *Server) UpdatePlace(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.CircleID.set && req.CircleID.value != nil && *req.CircleID.value == "" {
 		req.CircleID.value = nil
+	}
+	// A place with no family (made by a circle-only user) cannot become
+	// family-wide: it would belong to nobody.
+	if req.CircleID.set && req.CircleID.value == nil && (placeFamily == "" || placeFamily != familyID) {
+		writeError(w, http.StatusBadRequest, "circle_id is required")
+		return
 	}
 	if s.placePrivate(r.Context(), id) {
 		writeE2EECode(w, http.StatusConflict, "e2ee_private_circle", "this circle is end-to-end encrypted")
@@ -513,12 +588,10 @@ func (s *Server) UpdatePlace(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 
-	// Lock the family row to serialize the overlap check with concurrent place
-	// creates/updates, so two concurrent changes cannot both pass the
-	// non-overlap check.
-	var lockedFamily string
-	if err := tx.QueryRow(r.Context(), `SELECT id FROM families WHERE id = $1 FOR UPDATE`, familyID).Scan(&lockedFamily); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to lock family")
+	// Lock the place's family row (or its circle row) to serialize the overlap
+	// check with concurrent place creates/updates, so two concurrent changes
+	// cannot both pass the non-overlap check.
+	if !lockPlaceScope(w, r, tx, placeFamily, curCircle) {
 		return
 	}
 
@@ -527,8 +600,8 @@ func (s *Server) UpdatePlace(w http.ResponseWriter, r *http.Request) {
 	// and cannot be raced by a concurrent update (lost-update).
 	var cur placeOut
 	err = tx.QueryRow(r.Context(), `
-		SELECT id, family_id, name, type, ST_Y(geom), ST_X(geom), radius_meters, address, created_at, circle_id
-		FROM places WHERE id = $1 AND family_id = $2`, id, familyID,
+		SELECT id, COALESCE(family_id::text, ''), name, type, ST_Y(geom), ST_X(geom), radius_meters, address, created_at, circle_id
+		FROM places WHERE id = $1 FOR UPDATE`, id,
 	).Scan(&cur.ID, &cur.FamilyID, &cur.Name, &cur.Type, &cur.Lat, &cur.Lon, &cur.RadiusMeters, &cur.Address, &cur.CreatedAt, &cur.CircleID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "place not found")
@@ -588,7 +661,7 @@ func (s *Server) UpdatePlace(w http.ResponseWriter, r *http.Request) {
 
 	// Reject if the updated circle overlaps another place's circle.
 	if radius != nil {
-		overlaps, err := s.placeOverlaps(r.Context(), tx, familyID, id, claims.UserID, lon, lat, *radius)
+		overlaps, err := s.placeOverlaps(r.Context(), tx, placeFamily, id, claims.UserID, lon, lat, *radius)
 		if err != nil {
 			slog.Error("place overlap check failed", "err", err, "place_id", id)
 			writeError(w, http.StatusInternalServerError, "failed to check place overlap")
@@ -622,9 +695,9 @@ func (s *Server) UpdatePlace(w http.ResponseWriter, r *http.Request) {
 	var p placeOut
 	err = tx.QueryRow(r.Context(), `
 		UPDATE places SET name = $3, type = $4, geom = ST_SetSRID(ST_MakePoint($5, $6), 4326), radius_meters = $7, address = $8, circle_id = $9
-		WHERE id = $1 AND family_id = $2
-		RETURNING id, family_id, name, type, ST_Y(geom), ST_X(geom), radius_meters, address, created_at, circle_id`,
-		id, familyID, name, placeType, lon, lat, radius, address, circleID,
+		WHERE id = $1 AND family_id IS NOT DISTINCT FROM $2::uuid
+		RETURNING id, COALESCE(family_id::text, ''), name, type, ST_Y(geom), ST_X(geom), radius_meters, address, created_at, circle_id`,
+		id, nullableUUID(placeFamily), name, placeType, lon, lat, radius, address, circleID,
 	).Scan(&p.ID, &p.FamilyID, &p.Name, &p.Type, &p.Lat, &p.Lon, &p.RadiusMeters, &p.Address, &p.CreatedAt, &p.CircleID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to update place")
@@ -656,24 +729,21 @@ func (s *Server) DeletePlace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthenticated")
 		return
 	}
-	familyID, err := s.familyIDForUser(r.Context(), claims.UserID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load family")
-		return
-	}
-	if familyID == "" {
-		writeError(w, http.StatusNotFound, "no family")
-		return
-	}
 	if !s.requireManager(w, r) {
 		return
 	}
 	id := chi.URLParam(r, "id")
+	if !circles.ValidID(id) {
+		writeError(w, http.StatusNotFound, "place not found")
+		return
+	}
 
 	// Only the creator may delete (or an admin when the creator was deleted).
-	var createdBy *string
+	var createdBy, curCircle *string
+	var familyID string
 	if err := s.Pool.QueryRow(r.Context(), `
-		SELECT p.created_by FROM places p WHERE p.id = $1 AND p.family_id = $2 AND `+placeVisibleSQL("p", "$3"), id, familyID, claims.UserID).Scan(&createdBy); err != nil {
+		SELECT p.created_by, p.circle_id::text, COALESCE(p.family_id::text, '') FROM places p
+		WHERE p.id = $1 AND `+placeReadableSQL("p", "$2::uuid"), id, claims.UserID).Scan(&createdBy, &curCircle, &familyID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "place not found")
 			return
@@ -681,7 +751,7 @@ func (s *Server) DeletePlace(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load place")
 		return
 	}
-	if !s.requireCreator(w, r, createdBy) {
+	if !s.requirePlaceCreator(w, r, createdBy, curCircle) {
 		return
 	}
 
@@ -694,12 +764,12 @@ func (s *Server) DeletePlace(w http.ResponseWriter, r *http.Request) {
 
 	// Delete the place's geofences first so no zombie rows remain (the schema
 	// would otherwise SET NULL on place_id).
-	if _, err := tx.Exec(r.Context(), `DELETE FROM geofences WHERE place_id = $1 AND family_id = $2`, id, familyID); err != nil {
+	if _, err := tx.Exec(r.Context(), `DELETE FROM geofences WHERE place_id = $1`, id); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to delete geofences")
 		return
 	}
 
-	tag, err := tx.Exec(r.Context(), `DELETE FROM places WHERE id = $1 AND family_id = $2`, id, familyID)
+	tag, err := tx.Exec(r.Context(), `DELETE FROM places WHERE id = $1`, id)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to delete place")
 		return
@@ -715,4 +785,23 @@ func (s *Server) DeletePlace(w http.ResponseWriter, r *http.Request) {
 	}
 	s.logAudit(r.Context(), claims.UserID, familyID, "place.delete", "deleted place "+id, clientIP(r))
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// lockPlaceScope locks the row that serializes place overlap checks: the
+// family, or for a place without a family its circle. It writes the error.
+func lockPlaceScope(w http.ResponseWriter, r *http.Request, tx pgx.Tx, familyID string, circleID *string) bool {
+	q, arg := `SELECT id::text FROM families WHERE id = $1 FOR UPDATE`, familyID
+	if familyID == "" {
+		if circleID == nil {
+			writeError(w, http.StatusBadRequest, "circle_id is required")
+			return false
+		}
+		q, arg = `SELECT id::text FROM circles WHERE id = $1 FOR UPDATE`, *circleID
+	}
+	var locked string
+	if err := tx.QueryRow(r.Context(), q, arg).Scan(&locked); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to lock family")
+		return false
+	}
+	return true
 }

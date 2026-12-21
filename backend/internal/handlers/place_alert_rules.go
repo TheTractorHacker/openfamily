@@ -59,7 +59,10 @@ func placeAlertSuppressed(ctx context.Context, q notifQuerier, subjectID, placeI
 		SELECT q.user_id::text, q.quiet_start::int, q.quiet_end::int, q.tz
 		FROM user_quiet_hours q
 		JOIN users v ON v.id = q.user_id
-		JOIN users s ON s.id = $1 AND s.family_id = v.family_id`, subjectID)
+		JOIN users s ON s.id = $1
+		WHERE s.family_id = v.family_id
+		   OR EXISTS (SELECT 1 FROM live_circle_members a JOIN live_circle_members b ON b.circle_id = a.circle_id
+		              WHERE a.user_id = s.id AND b.user_id = v.id)`, subjectID)
 	if err != nil {
 		slog.Error("quiet hours: load", "err", err)
 	} else {
@@ -173,8 +176,8 @@ func (s *Server) PutPlaceAlertRule(w http.ResponseWriter, r *http.Request) {
 	}
 	var ok2 bool
 	if err := s.Pool.QueryRow(r.Context(), `
-		SELECT EXISTS (SELECT 1 FROM places p JOIN users u ON u.id = $1
-		               WHERE p.id = $2 AND p.family_id = u.family_id AND `+placeVisibleSQL("p", "u.id")+`)`,
+		SELECT EXISTS (SELECT 1 FROM places p
+		               WHERE p.id = $2 AND `+placeReadableSQL("p", "$1::uuid")+`)`,
 		caller, placeID).Scan(&ok2); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to check place")
 		return

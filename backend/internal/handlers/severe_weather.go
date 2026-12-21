@@ -223,7 +223,7 @@ func (s *Server) weatherCells(ctx context.Context) (map[string][]weatherUser, er
 		if err := rows.Scan(&u.id, &u.family, &lat, &lon); err != nil {
 			return nil, err
 		}
-		if muted[u.id] || u.family == "" {
+		if muted[u.id] {
 			continue
 		}
 		key, _, _ := weatherCell(lat, lon)
@@ -238,8 +238,9 @@ func (s *Server) RunSevereWeather(ctx context.Context) {
 		return
 	}
 	w := newWeatherWorker(func(ctx context.Context, u weatherUser, title, body string) bool {
-		sent, _ := s.pushFamilyAlertOnly(ctx, u.family, weatherZeroUser, "", title, body,
-			"severe_weather", map[string]bool{u.id: true})
+		// Only the person themselves, family or not (circle-only users too).
+		sent, _ := s.pushRecipientsRender(ctx, "", []string{u.id}, weatherZeroUser, "", "severe_weather",
+			map[string]bool{u.id: true}, fixedRender(title, body))
 		return sent > 0
 	})
 	timer := time.NewTimer(2 * time.Minute)

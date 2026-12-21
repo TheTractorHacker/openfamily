@@ -64,6 +64,26 @@ Future<PrimaryLanes?> loadPrimaryLanes({PrivateRuntime? runtime, DateTime? now, 
   return _lanesOf(rt, cid, now, days);
 }
 
+/// For a screen about one member while the primary circle is Private: their lanes, or [serverView] when the plain
+/// server screen is the right one (a normal circle is selected, or no Private circle lists them). Both null/false
+/// means the lanes could not be read.
+///
+/// [circleId] is the selected circle (null = none in particular).
+Future<({PrimaryLanes? lanes, bool serverView})> loadMemberLanes(String userId,
+    {String? circleId, PrivateRuntime? runtime, PrimaryLanesLoader? loader}) async {
+  try {
+    if (circleId != null && await (runtime ?? PrivateRuntime.instance).privateTargetFor(circleId) == null) {
+      return (lanes: null, serverView: true);
+    }
+  } catch (_) {}
+  PrimaryLanes? l;
+  try {
+    l = await (loader != null ? loader() : loadPrimaryLanes(runtime: runtime, circleId: circleId, forUser: userId));
+  } catch (_) {}
+  final bool elsewhere = circleId == null && l != null && l.members.isNotEmpty && l.memberById(userId) == null;
+  return (lanes: elsewhere ? null : l, serverView: elsewhere);
+}
+
 Future<PrimaryLanes> _lanesOf(PrivateRuntime rt, String cid, DateTime? now, int days) async {
   try {
     await rt.lanesService.refresh(cid);

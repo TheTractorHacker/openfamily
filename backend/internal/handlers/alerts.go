@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
+	"log/slog"
 	"math"
 	"net/http"
 	"strings"
@@ -183,7 +184,14 @@ func (s *Server) postAlert(w http.ResponseWriter, r *http.Request, typ string, i
 		writeError(w, http.StatusInternalServerError, "failed to load family")
 		return
 	}
-	if familyID == "" {
+	// A user in app-made circles only has no family: the alert goes to their
+	// live circles instead (alert_circles.go).
+	circlesOut, err := s.senderAlertCircles(r.Context(), claims.UserID, familyID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load circles")
+		return
+	}
+	if len(circlesOut) == 0 {
 		writeError(w, http.StatusNotFound, "no family")
 		return
 	}
@@ -221,7 +229,7 @@ func (s *Server) postAlert(w http.ResponseWriter, r *http.Request, typ string, i
 	}
 	// Family-wide ceiling for check-in/help. SOS is never blocked by it: the
 	// family push/WebSocket fan-out always happens, only SMS is capped.
-	if typ != alertSOS && cfg.FamilyMaxPerHour > 0 {
+	if typ != alertSOS && cfg.FamilyMaxPerHour > 0 && familyID != "" {
 		var n int
 		if err := s.Pool.QueryRow(r.Context(), `
 			SELECT count(*) FROM alerts
@@ -235,12 +243,15 @@ func (s *Server) postAlert(w http.ResponseWriter, r *http.Request, typ string, i
 	lat, lon := req.Lat, req.Lon
 	// A private (end-to-end encrypted) circle never gets a plaintext position:
 	// the alert still goes out (SOS must not fail), without coordinates; the
-	// phone sends the position as a sealed "checkin" item.
-	positionWithheld := familyID != "" && !s.memberPlaintextOK(r.Context(), familyID, claims.UserID)
-	if positionWithheld {
+	// phone sends the position as a sealed "checkin" item. The server keeps a
+	// position only when at least one recipient circle may hold it, and shows
+	// it only through such circles (alertCoordsVisibleSQL, broadcastAlert).
+	storePosition := len(circleIDsWhere(circlesOut, true)) > 0
+	positionWithheld := len(circleIDsWhere(circlesOut, false)) > 0
+	if !storePosition {
 		lat, lon = nil, nil
 	}
-	if !positionWithheld && (lat == nil || lon == nil) {
+	if storePosition && (lat == nil || lon == nil) {
 		var lastLat, lastLon float64
 		err := s.Pool.QueryRow(r.Context(),
 			`SELECT lat, lon FROM member_positions WHERE user_id = $1`, claims.UserID,
@@ -265,8 +276,8 @@ func (s *Server) postAlert(w http.ResponseWriter, r *http.Request, typ string, i
 		INSERT INTO alerts (user_id, family_id, type, status, lat, lon, note, share_token, share_expires_at, client_id)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''))
 		ON CONFLICT (user_id, client_id) WHERE client_id IS NOT NULL DO NOTHING
-		RETURNING id, user_id, family_id, type, status, lat, lon, note, share_token, created_at`,
-		claims.UserID, familyID, typ, alertStatusActive, lat, lon, note, token, time.Now().Add(cfg.ShareTTL), req.ClientID,
+		RETURNING id, user_id, COALESCE(family_id::text, ''), type, status, lat, lon, note, share_token, created_at`,
+		claims.UserID, nullIfEmpty(familyID), typ, alertStatusActive, lat, lon, note, token, time.Now().Add(cfg.ShareTTL), req.ClientID,
 	).Scan(&a.ID, &a.UserID, &a.FamilyID, &a.Type, &a.Status, &a.Lat, &a.Lon, &a.Note, &a.ShareToken, &a.CreatedAt)
 	if err == pgx.ErrNoRows && req.ClientID != "" {
 		// Lost a race with an identical replay: that one already did the work.
@@ -294,11 +305,19 @@ func (s *Server) fanOutAlert(a alertRow, includeContacts bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	s.broadcastAlert(ctx, a)
+	cs, err := s.senderAlertCircles(ctx, a.UserID, a.FamilyID)
+	if err != nil {
+		slog.Error("alert: list circles", "err", err)
+	}
+	s.broadcastAlert(ctx, a, cs)
 
 	var pushSent, pushFailed int
-	if s.Push != nil && a.FamilyID != "" {
-		pushSent, pushFailed = s.pushFamilyAlertRender(ctx, a.FamilyID, a.UserID, a.ID, alertMuteCategory(a.Type), nil,
+	if s.Push != nil {
+		mates, err := s.alertCoMembers(ctx, a.UserID)
+		if err != nil {
+			slog.Error("alert: list circle members", "err", err)
+		}
+		pushSent, pushFailed = s.pushRecipientsRender(ctx, a.FamilyID, mates, a.UserID, a.ID, alertMuteCategory(a.Type), nil,
 			func(rc pushRecipient) (string, string) { return s.alertPushCopy(rc.Show, a.Type, a.SenderName, a.Note) })
 	}
 
@@ -327,14 +346,18 @@ func (s *Server) fanOutResolved(a alertRow) {
 			"name":       a.SenderName,
 		})
 		if err == nil {
-			if a.FamilyID != "" {
-				s.hub.broadcast(a.FamilyID, payload)
+			cs, _ := s.senderAlertCircles(ctx, a.UserID, a.FamilyID)
+			var ids []string
+			for _, c := range cs {
+				ids = append(ids, c.ID)
 			}
+			s.hub.broadcastCircles(ids, a.UserID, payload)
 			s.hub.broadcastAdmin(payload)
 		}
 	}
-	if s.Push != nil && a.FamilyID != "" {
-		s.pushFamilyAlertRender(ctx, a.FamilyID, a.UserID, "", "", nil, func(rc pushRecipient) (string, string) {
+	if s.Push != nil {
+		mates, _ := s.alertCoMembers(ctx, a.UserID)
+		s.pushRecipientsRender(ctx, a.FamilyID, mates, a.UserID, "", "", nil, func(rc pushRecipient) (string, string) {
 			t := nameIf(rc.Show, a.SenderName) + " is safe"
 			return t, t
 		})
