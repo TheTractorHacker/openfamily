@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:openfamily/services/error_copy.dart';
 import 'package:openfamily/models/security_models.dart';
 import 'package:openfamily/screens/change_password_screen.dart';
 import 'package:openfamily/screens/delete_account_screen.dart';
@@ -12,6 +11,7 @@ import 'package:openfamily/screens/two_factor_screen.dart';
 import 'package:openfamily/services/api_client.dart';
 import 'package:openfamily/services/e2ee/e2ee_crypto.dart';
 import 'package:openfamily/services/e2ee/key_backup.dart';
+import 'package:openfamily/services/error_copy.dart';
 import 'package:openfamily/widgets/ds/ds.dart';
 
 import '../support/fake_security_api.dart';
@@ -19,6 +19,10 @@ import '../support/fake_security_api.dart';
 Widget _wrap(Widget child) => MaterialApp(home: child);
 
 Finder _field(String label) => find.widgetWithText(TextField, label);
+
+/// The same for the screens whose fields have their label above the box.
+Finder _dsField(String label) =>
+    find.descendant(of: find.widgetWithText(DsTextField, label), matching: find.byType(TextField));
 
 const AccountInfo _off = AccountInfo(
     id: 'me', email: 'a@b.c', role: 'member', totpEnabled: false);
@@ -179,16 +183,16 @@ void main() {
       final FakeSecurityApi api = FakeSecurityApi();
       await tester.pumpWidget(
           _wrap(ChangePasswordScreen(totpEnabled: true, api: api)));
-      await tester.enterText(_field('Current password'), 'old');
-      await tester.enterText(_field('New password'), 'newpassword1');
-      await tester.enterText(_field('Confirm new password'), 'nope');
+      await tester.enterText(_dsField('Current password'), 'old');
+      await tester.enterText(_dsField('New password'), 'newpassword1');
+      await tester.enterText(_dsField('Confirm new password'), 'nope');
       await tester.tap(find.byType(DsPillButton));
       await tester.pump();
       expect(find.text('New passwords do not match.'), findsOneWidget);
 
-      await tester.enterText(_field('Confirm new password'), 'newpassword1');
+      await tester.enterText(_dsField('Confirm new password'), 'newpassword1');
       await tester.enterText(
-          _field('Authenticator or recovery code'), '123456');
+          _dsField('Authenticator or recovery code'), '123456');
       await tester.tap(find.byType(DsPillButton));
       await tester.pumpAndSettle();
       expect(api.lastArgs,
@@ -256,11 +260,11 @@ void main() {
       )));
       expect(_pillEnabled(tester, 'Delete my account'), isFalse);
 
-      await tester.enterText(_field('Password'), 'pw');
+      await tester.enterText(_dsField('Password'), 'pw');
       await tester.enterText(
-          _field('Authenticator or recovery code'), '123456');
-      await tester.ensureVisible(find.byType(CheckboxListTile));
-      await tester.tap(find.byType(CheckboxListTile));
+          _dsField('Authenticator or recovery code'), '123456');
+      await tester.ensureVisible(find.byKey(const Key('delete-understand')));
+      await tester.tap(find.byKey(const Key('delete-understand')));
       await tester.pump();
       await tester.ensureVisible(find.byType(DsPillButton));
       await tester.tap(find.byType(DsPillButton));
@@ -278,9 +282,9 @@ void main() {
         ..fail = const ApiException(409, 'cannot delete the last admin');
       await tester.pumpWidget(_wrap(DeleteAccountScreen(
           totpEnabled: false, api: api, onDeleted: (_) async {})));
-      await tester.enterText(_field('Password'), 'pw');
-      await tester.ensureVisible(find.byType(CheckboxListTile));
-      await tester.tap(find.byType(CheckboxListTile));
+      await tester.enterText(_dsField('Password'), 'pw');
+      await tester.ensureVisible(find.byKey(const Key('delete-understand')));
+      await tester.tap(find.byKey(const Key('delete-understand')));
       await tester.pump();
       await tester.ensureVisible(find.byType(DsPillButton));
       await tester.tap(find.byType(DsPillButton));

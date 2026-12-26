@@ -15,7 +15,7 @@ import 'change_password_screen.dart';
 import 'delete_account_screen.dart';
 import 'encryption_keys_screen.dart';
 import 'issue_reset_code_screen.dart';
-import 'security_widgets.dart';
+import 'security_widgets.dart' show LoadStateView, errorText;
 import 'sessions_screen.dart';
 import 'two_factor_screen.dart';
 import '../services/error_copy.dart';
@@ -165,6 +165,11 @@ class _SecurityScreenState extends State<SecurityScreen> {
           'encryption again after reinstalling. This needs Google Play services and a screen lock; without a screen '
           'lock the copy stays on this phone only. Turn off to keep the key only on this phone.';
 
+  /// The row's own words while a copy is kept: where it lives. The conditions are behind the (i).
+  static String get _keyBackupOnText => defaultTargetPlatform == TargetPlatform.iOS
+      ? 'Kept through reinstalls, in this iPhone\'s keychain. It never goes to iCloud Keychain.'
+      : 'Kept through reinstalls. With Google backup on, stored encrypted in your Google account.';
+
   /// Everything the row used to say, now behind its (i).
   String get _keyBackupInfo {
     final String? problem = _keyBackupProblemLong;
@@ -240,132 +245,108 @@ class _SecurityScreenState extends State<SecurityScreen> {
   @override
   Widget build(BuildContext context) {
     final AccountInfo? a = _account;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Security')),
-      body: SafeArea(
-        child: a == null
-            ? LoadStateView(error: _loadError, offline: _loadCopy?.connection ?? false, title: _loadCopy?.title, onRetry: _load)
-            : DsSettingsList(
-                children: <Widget>[
-                  const DsSectionHeader('Sign in'),
-                  DsRowGroup(children: <Widget>[
-                    _tile(
-                      icon: Icons.shield_outlined,
-                      title: 'Two-factor authentication',
-                      subtitle: a.totpEnabled ? 'On' : 'Off',
-                      onTap: () => _push(TwoFactorScreen(
-                        enabled: a.totpEnabled,
-                        api: widget.api,
-                      )),
-                    ),
-                    _tile(
-                      icon: Icons.devices_outlined,
-                      title: 'Active sessions',
-                      subtitle: 'Where you are signed in',
-                      onTap: () => _push(SessionsScreen(api: widget.api)),
-                    ),
-                    _tile(
-                      icon: Icons.lock_outline,
-                      title: 'Change password',
-                      subtitle: 'Signs out your other devices',
-                      onTap: () => _push(ChangePasswordScreen(
-                        totpEnabled: a.totpEnabled,
-                        api: widget.api,
-                      )),
-                    ),
-                    if (a.isFamilyAdmin)
-                      _tile(
-                        icon: Icons.lock_reset,
-                        title: 'Issue a reset code',
-                        subtitle: 'If a member forgot their password',
-                        onTap: () => _push(IssueResetCodeScreen(
-                          selfId: a.id,
-                          api: widget.api,
-                        )),
-                      ),
-                  ]),
-                  const DsSectionHeader('Encryption'),
-                  DsRowGroup(children: <Widget>[
-                    _tile(
-                      icon: Icons.vpn_key_outlined,
-                      title: 'Encryption keys',
-                      subtitle: 'Your key and recovery phrase',
-                      onTap: () => _push(const EncryptionKeysScreen()),
-                    ),
-                    if (_keyBackup != null && _keyBackupOn != null)
-                      DsToggleRow(
-                        key: const Key('key-backup-switch'),
-                        icon: Icons.restore,
-                        title: 'Key backup',
-                        subtitle: _keyBackupProblem ?? (_keyBackupOn! ? 'Kept through reinstalls' : 'Only on this phone'),
-                        subtitleColor: _keyBackupProblem == null ? null : Theme.of(context).colorScheme.error,
-                        info: _keyBackupInfo,
-                        infoTitle: 'Keep this phone\'s key through reinstalls',
-                        value: _keyBackupOn!,
-                        onChanged: _keyBackupBusy ? null : _setKeyBackup,
-                      ),
-                  ]),
-                  const DsSectionHeader('Your data'),
-                  DsRowGroup(children: <Widget>[
-                    _tile(
-                      icon: Icons.download_outlined,
-                      title: 'Download my data',
-                      subtitle: 'Profile, places and location history',
-                      busy: _exporting,
-                      onTap: _export,
-                    ),
-                  ]),
-                  const SizedBox(height: AppSpace.xxl),
-                  DsRowGroup(children: <Widget>[
-                    _tile(
-                      icon: Icons.delete_forever,
-                      title: 'Delete account',
-                      subtitle: 'Permanently erase all your data',
-                      danger: true,
-                      onTap: () => _push(DeleteAccountScreen(
-                        totpEnabled: a.totpEnabled,
-                        api: widget.api,
-                      )),
-                    ),
-                  ]),
-                ],
-              ),
-      ),
-    );
-  }
-
-  Widget _tile({
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-    bool danger = false,
-    bool busy = false,
-  }) {
-    return DsListRow(
-      leading: busy
-          ? const SizedBox(
-              width: 40,
-              height: 40,
-              child: Center(
-                child: SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-              ),
-            )
-          : DsListRow.iconTile(
-              context,
-              icon,
-              color: danger ? AppColors.sosRed : null,
-              decorative: true,
+    if (a == null) {
+      return DsScreen(
+        title: 'Security',
+        backSize: 46,
+        body: LoadStateView(
+          error: _loadError,
+          offline: _loadCopy?.connection ?? false,
+          title: _loadCopy?.title,
+          onRetry: _load,
+        ),
+      );
+    }
+    final String? problem = _keyBackupProblem;
+    return DsScreen(
+      title: 'Security',
+      backSize: 46,
+      children: <Widget>[
+        const DsSectionHeader('Sign in'),
+        DsRowGroup(children: <Widget>[
+          DsListRow(
+            title: 'Two-factor authentication',
+            subtitle: a.totpEnabled ? 'On' : 'Off',
+            chevron: true,
+            onTap: () => _push(TwoFactorScreen(
+              enabled: a.totpEnabled,
+              api: widget.api,
+            )),
+          ),
+          DsListRow(
+            title: 'Active sessions',
+            subtitle: 'Where you are signed in',
+            chevron: true,
+            onTap: () => _push(SessionsScreen(api: widget.api)),
+          ),
+          DsListRow(
+            title: 'Change password',
+            subtitle: 'Signs out your other devices',
+            chevron: true,
+            onTap: () => _push(ChangePasswordScreen(
+              totpEnabled: a.totpEnabled,
+              api: widget.api,
+            )),
+          ),
+          if (a.isFamilyAdmin)
+            DsListRow(
+              title: 'Issue a reset code',
+              subtitle: 'If a member forgot their password',
+              chevron: true,
+              onTap: () => _push(IssueResetCodeScreen(
+                selfId: a.id,
+                api: widget.api,
+              )),
             ),
-      title: title,
-      subtitle: busy ? 'Preparing your file...' : subtitle,
-      destructive: danger,
-      chevron: !busy,
-      onTap: busy ? null : onTap,
+        ]),
+        const DsSectionHeader('Encryption'),
+        DsRowGroup(children: <Widget>[
+          DsListRow(
+            title: 'Encryption keys',
+            subtitle: 'Your key and recovery phrase',
+            chevron: true,
+            onTap: () => _push(const EncryptionKeysScreen()),
+          ),
+          if (_keyBackup != null && _keyBackupOn != null)
+            DsToggleRow(
+              key: const Key('key-backup-switch'),
+              title: 'Key backup',
+              subtitle: problem ?? (_keyBackupOn! ? _keyBackupOnText : 'Only on this phone'),
+              subtitleColor: problem == null ? null : DsColors.of(context).dangerLink,
+              info: _keyBackupInfo,
+              infoTitle: 'Keep this phone\'s key through reinstalls',
+              // One height for on, off and "could not be saved": the page does not jump under the finger.
+              minHeight: 102,
+              value: _keyBackupOn!,
+              onChanged: _keyBackupBusy ? null : _setKeyBackup,
+            ),
+        ]),
+        const DsSectionHeader('Your data'),
+        DsRowGroup(children: <Widget>[
+          DsListRow(
+            title: 'Download my data',
+            subtitle: _exporting ? 'Preparing your file...' : 'Profile, places and location history',
+            trailing: _exporting
+                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                : null,
+            chevron: !_exporting,
+            onTap: _exporting ? null : _export,
+          ),
+        ]),
+        const DsGap(AppSpace.xl),
+        DsRowGroup(children: <Widget>[
+          DsListRow(
+            title: 'Delete account',
+            subtitle: 'Permanently erase all your data',
+            destructive: true,
+            chevron: true,
+            onTap: () => _push(DeleteAccountScreen(
+              totpEnabled: a.totpEnabled,
+              api: widget.api,
+            )),
+          ),
+        ]),
+      ],
     );
   }
 }

@@ -322,7 +322,7 @@ On-site write-up: [foleyit.com/compare](https://foleyit.com/compare/).
 2. Enter your server URL (for example `https://orbitly.example.com`).
 3. Create or join a circle (invite code if the operator closed registration).
 4. Allow **Always** location and notifications. On Android, grant the battery
-   exemption under Settings → Background updates.
+   exemption under Settings → Devices → Keep tracking alive.
 5. Alerts on Android need nothing extra: the app keeps its own connection to
    your server. If phones sleep deeply, add [ntfy](https://ntfy.sh/) as
    described in [docs/push.md](docs/push.md).
@@ -376,7 +376,7 @@ Tracking uses a vendored, patched
 builds on Gradle 8).
 
 - **Android:** a foreground service keeps reporting when the app is
-  backgrounded or killed, and after reboot. Settings → **Background updates**
+  backgrounded or killed, and after reboot. Settings → Devices → **Keep tracking alive**
   opens the battery-optimization exemption screen — needed on many OEMs.
 - **iOS:** the `location` background mode keeps updates flowing while
   backgrounded. “Always” authorization is required. The iPhone app is

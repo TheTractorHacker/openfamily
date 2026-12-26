@@ -7,8 +7,9 @@ import '../services/notification_prefs_service.dart' show NotificationNames;
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
 import '../widgets/reliability_alert_sections.dart';
+import '../widgets/settings_parts.dart';
 import 'place_alert_rules_screen.dart';
-import 'security_widgets.dart';
+import 'security_widgets.dart' show LoadStateView, errorText;
 import '../services/error_copy.dart';
 
 /// Which notifications this person wants. SOS and help alerts from family are
@@ -22,9 +23,8 @@ class NotificationSettingsScreen extends StatefulWidget {
 }
 
 class _Pref {
-  const _Pref(this.key, this.icon, this.title, this.subtitle, [this.info]);
+  const _Pref(this.key, this.title, this.subtitle, [this.info]);
   final String key;
-  final IconData icon;
   final String title;
   final String subtitle;
 
@@ -33,31 +33,30 @@ class _Pref {
 }
 
 const List<_Pref> _places = <_Pref>[
-  _Pref('place_alerts', Icons.place_outlined, 'Place alerts',
+  _Pref('place_alerts', 'Place alerts',
       'Arrivals and departures'),
-  _Pref('check_in', Icons.check_circle_outline, 'Check-ins',
+  _Pref('check_in', 'Check-ins',
       'When someone checks in'),
 ];
 
 const List<_Pref> _members = <_Pref>[
-  _Pref('low_battery', Icons.battery_alert_outlined, 'Low battery',
+  _Pref('low_battery', 'Low battery',
       'A member\'s battery is low'),
-  _Pref('completed_drives', Icons.directions_car_outlined, 'Completed drives',
+  _Pref('completed_drives', 'Completed drives',
       'A member finished a drive'),
-  _Pref('safety_incidents', Icons.warning_amber_rounded, 'Safety incidents',
+  _Pref('safety_incidents', 'Safety incidents',
       'Crashes near your circle'),
-  _Pref('weekly_summary', Icons.insights_outlined, 'Weekly driving summary',
+  _Pref('weekly_summary', 'Weekly driving summary',
       'Sunday evening',
       'Sunday evening: your circle\'s drives, distance and hard braking.'),
-  _Pref('severe_weather', Icons.thunderstorm_outlined, 'Severe weather',
+  _Pref('severe_weather', 'Severe weather',
       'Alerts for your area'),
-  _Pref('phone_silent', Icons.phonelink_erase_outlined, 'Silent phone alerts',
+  _Pref('phone_silent', 'Silent phone alerts',
       'A member\'s phone went quiet'),
 ];
 
 const _Pref _showNames = _Pref(
     'show_names',
-    Icons.badge_outlined,
     'Show names in notifications',
     'Off: "A family member"',
     'Notifications say who arrived, left, drove, checked in or sent a chat '
@@ -125,10 +124,10 @@ class _NotificationSettingsScreenState
   }
 
   Widget _row(_Pref p) => DsToggleRow(
-        icon: p.icon,
         title: p.title,
         subtitle: p.subtitle,
         info: p.info,
+        minHeight: p.info == null ? null : 74,
         value: _prefs![p.key] ?? (p.key != _showNames.key),
         onChanged: (bool v) => _set(p.key, v),
       );
@@ -136,44 +135,48 @@ class _NotificationSettingsScreenState
   @override
   Widget build(BuildContext context) {
     final Map<String, bool>? prefs = _prefs;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Notifications')),
+    return DsScreen(
+      title: 'Notifications',
+      backSize: 46,
       body: prefs == null
-          ? SafeArea(
-              child: LoadStateView(
-                error: _error,
-                offline: _loadCopy?.connection ?? false,
-                title: _loadCopy?.title,
-                onRetry: _load,
-              ),
+          ? LoadStateView(
+              error: _error,
+              offline: _loadCopy?.connection ?? false,
+              title: _loadCopy?.title,
+              onRetry: _load,
             )
           // The whole page is built at once (about 15 rows). A lazy list
           // threw the sections away when they scrolled out of view, and each
           // one fetched itself again and popped in on the way back.
-          : DsBody(
-              child: SingleChildScrollView(
+          : SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                  AppSpace.gutter, AppSpace.s10, AppSpace.gutter, dsPageBottom(context, AppSpace.xxl)),
+              child: DsRowScope(
+                inset: DsRowScope.insetFor(context),
+                gapped: true,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
+                  children: dsSpaced(<Widget>[
+                    const SettingsNotice('SOS and help alerts always come through.'),
                     const DsSectionHeader('Places & check-ins'),
-                    for (final _Pref p in _places) _row(p),
-                    const QuietHoursSection(),
+                    DsRowGroup(children: <Widget>[
+                      for (final _Pref p in _places) _row(p),
+                      const QuietHoursSection(),
+                    ]),
                     const DsSectionHeader('Member notifications'),
-                    for (final _Pref p in _members) _row(p),
+                    DsRowGroup(children: <Widget>[for (final _Pref p in _members) _row(p)]),
+                    // These two bring the space above them, so nothing is left behind while they are hidden.
+                    const DsGap(0),
                     const _Reveal(child: SilenceAlertsSection()),
+                    const DsGap(0),
                     const _Reveal(child: ArrivalWatchSection()),
                     const DsSectionHeader('Privacy'),
-                    _row(_showNames),
-                    Padding(
-                      padding: const EdgeInsets.all(AppSpace.lg),
-                      child: Text(
-                        'SOS and help alerts always come through.',
-                        style: AppType.secondary.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
+                    DsRowGroup(children: <Widget>[_row(_showNames)]),
+                    const DsFootnote(
+                      'Turning names on sends them through the push provider (Google, Apple or your ntfy server). '
+                      'Leave this off for maximum privacy.',
                     ),
-                  ],
+                  ], AppSpace.s10),
                 ),
               ),
             ),

@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../services/api_client.dart';
@@ -6,7 +7,8 @@ import '../services/security_api.dart';
 import '../services/security_format.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
-import 'security_widgets.dart';
+import '../widgets/settings_parts.dart';
+import 'security_widgets.dart' show errorText;
 import 'welcome_screen.dart';
 
 /// Permanent account deletion with step-up (password, plus a code when
@@ -33,6 +35,8 @@ class DeleteAccountScreen extends StatefulWidget {
 class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
   final TextEditingController _password = TextEditingController();
   final TextEditingController _code = TextEditingController();
+  late final TapGestureRecognizer _toSecurity = TapGestureRecognizer()
+    ..onTap = () => Navigator.of(context).maybePop();
   bool _understood = false;
   bool _busy = false;
   String? _error;
@@ -41,6 +45,7 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
   void dispose() {
     _password.dispose();
     _code.dispose();
+    _toSecurity.dispose();
     super.dispose();
   }
 
@@ -99,90 +104,153 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return SecurityPage(
+    final DsColors c = DsColors.of(context);
+    return DsScreen(
       title: 'Delete account',
-      heading: 'Delete your account',
-      subtitle: 'This is permanent. Read what goes with it before you '
-          'continue.',
+      backSize: 46,
       actions: <Widget>[
-        BusyButton(
+        DsBusyButton(
           label: 'Delete my account',
-          icon: Icons.delete_forever,
-          danger: true,
+          style: DsPillStyle.danger,
+          height: 56,
           busy: _busy,
           onPressed: _understood ? _submit : null,
         ),
       ],
       children: <Widget>[
-        const Callout(
-          icon: Icons.delete_forever,
-          danger: true,
-          text: 'Deleting your account is permanent and cannot be undone.',
+        const SettingsNotice(
+          'Deleting your account is permanent and cannot be undone.',
+          tone: DsNoticeTone.danger,
+          icon: OrbIcons.warningPlain,
         ),
-        const SizedBox(height: AppSpace.xl),
-        const DsSectionHeader(
-          'What gets deleted',
-          padding: EdgeInsets.only(bottom: AppSpace.xs),
-        ),
-        const _Bullet('Your profile, photo and sign-in details'),
-        const _Bullet('Your devices and every stored location point'),
-        const _Bullet('Your emergency contacts and active sessions'),
-        const _Bullet('Your circle too, if you are its only member'),
-        const SizedBox(height: AppSpace.md),
-        Text(
-          'If you are the last admin of a circle that still has other '
-          'people, promote someone else first. Want a copy of your data? '
-          'Download it from Security before deleting.',
-          style: AppType.secondary.copyWith(
-            color: cs.onSurfaceVariant,
-            height: 1.4,
+        const DsSectionHeader('What gets deleted'),
+        const DsCard(
+          padding: EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.s14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              _Lost('Your profile, photo and sign-in details'),
+              SizedBox(height: AppSpace.sm),
+              _Lost('Your devices and every stored location point'),
+              SizedBox(height: AppSpace.sm),
+              _Lost('Your emergency contacts and active sessions'),
+              SizedBox(height: AppSpace.sm),
+              _Lost('Your circle too, if you are its only member'),
+            ],
           ),
         ),
-        const SizedBox(height: AppSpace.xl),
-        SecurePasswordField(
+        Text.rich(
+          TextSpan(
+            children: <InlineSpan>[
+              const TextSpan(
+                text: 'If you are the last admin of a circle that still has other people, promote someone else '
+                    'first. Want a copy of your data? ',
+              ),
+              // This page is only opened from Security, so the way there is back.
+              TextSpan(
+                text: 'Download it from Security',
+                style: TextStyle(
+                  color: c.accentInk,
+                  decoration: TextDecoration.underline,
+                  decorationColor: c.accentInk,
+                ),
+                recognizer: _toSecurity,
+              ),
+              const TextSpan(text: ' before deleting.'),
+            ],
+          ),
+          style: AppType.secondary.copyWith(height: 1.5, color: c.muted),
+        ),
+        DsTextField(
           controller: _password,
           label: 'Password',
+          hint: 'Your password',
+          obscure: true,
           enabled: !_busy,
         ),
-        if (widget.totpEnabled) ...<Widget>[
-          const SizedBox(height: AppSpace.lg),
-          CodeField(controller: _code, enabled: !_busy),
-        ],
-        const SizedBox(height: AppSpace.sm),
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          controlAffinity: ListTileControlAffinity.leading,
+        if (widget.totpEnabled) SettingsCodeField(controller: _code, enabled: !_busy),
+        _Understand(
           value: _understood,
-          onChanged: _busy
-              ? null
-              : (bool? v) => setState(() => _understood = v ?? false),
-          title: const Text('I understand this is permanent'),
+          onChanged: _busy ? null : (bool v) => setState(() => _understood = v),
         ),
-        if (_error != null) ErrorText(_error!),
+        if (_error != null) DsMessage(_error!, topGap: 0),
       ],
     );
   }
 }
 
-class _Bullet extends StatelessWidget {
-  const _Bullet(this.text);
+/// One thing that goes with the account: a red cross and the words.
+class _Lost extends StatelessWidget {
+  const _Lost(this.text);
   final String text;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
+    final DsColors c = DsColors.of(context);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 24),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          const Padding(
-            padding: EdgeInsets.only(top: AppSpace.xs),
-            child: Icon(Icons.close_rounded, size: 16),
+          Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: Icon(OrbIcons.close, size: 14, color: c.dangerAccent),
           ),
-          const SizedBox(width: AppSpace.sm),
-          Expanded(child: Text(text, style: AppType.body)),
+          const SizedBox(width: AppSpace.s10),
+          Expanded(child: Text(text, style: AppType.text.copyWith(color: c.text))),
         ],
+      ),
+    );
+  }
+}
+
+/// The check box that unlocks the delete button. The whole line toggles.
+class _Understand extends StatelessWidget {
+  const _Understand({required this.value, required this.onChanged});
+
+  final bool value;
+
+  /// Null disables it.
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
+    final ValueChanged<bool>? cb = onChanged;
+    return DsTapTarget(
+      child: Semantics(
+        checked: value,
+        enabled: cb != null,
+        child: InkWell(
+          key: const Key('delete-understand'),
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+          onTap: cb == null ? null : () => cb(!value),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Row(
+              children: <Widget>[
+                if (value)
+                  const DsCheckMark(checked: true)
+                else
+                  Container(
+                    width: 22,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: c.muted, width: 2),
+                    ),
+                  ),
+                const SizedBox(width: AppSpace.md),
+                Expanded(
+                  child: Text(
+                    'I understand this is permanent',
+                    style: AppType.text.copyWith(fontWeight: FontWeight.w600, color: c.text),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -87,31 +87,24 @@ class PrivacyPolicyScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return DsPage(
+    final DsColors c = DsColors.of(context);
+    return DsScreen(
       title: 'Privacy policy',
+      backSize: 46,
       maxWidth: 640,
-      children: [
-        const DsHeading(
-          'Orbitly privacy policy',
-          subtitle: 'Updated October 17, 2026',
-        ),
-        for (final section in sections) ...[
-          Semantics(
-            header: true,
-            child: Text(section.$1, style: AppType.headline),
+      gap: AppSpace.lg,
+      topGap: AppSpace.lg,
+      children: <Widget>[
+        const DsFootnote('Orbitly privacy policy · Updated October 17, 2026'),
+        for (final (String title, String text) in sections)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Semantics(header: true, child: Text(title, style: AppType.body.copyWith(color: c.text))),
+              const SizedBox(height: 6),
+              SelectableText(text, style: AppType.secondary.copyWith(height: 1.55, color: c.textSecondary)),
+            ],
           ),
-          const SizedBox(height: AppSpace.sm),
-          SelectableText(
-            section.$2,
-            style: AppType.body.copyWith(
-              fontWeight: FontWeight.w500,
-              height: 1.5,
-              color: cs.onSurface,
-            ),
-          ),
-          const SizedBox(height: AppSpace.xxl),
-        ],
       ],
     );
   }

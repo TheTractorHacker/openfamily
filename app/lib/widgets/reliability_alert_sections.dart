@@ -5,7 +5,8 @@ import '../screens/security_widgets.dart' show errorText;
 import '../services/api_client.dart';
 import '../services/circle_service.dart';
 import '../theme/app_theme.dart';
-import '../widgets/ds/ds.dart';
+import 'ds/ds.dart';
+import 'settings_parts.dart';
 
 /// "Phone went silent" alerts. A circle admin picks how many quiet hours
 /// trigger an alert (off by default); every member can snooze or switch off
@@ -73,55 +74,68 @@ class _SilenceAlertsSectionState extends State<SilenceAlertsSection> {
 
   @override
   Widget build(BuildContext context) {
-    if (_error != null) {
-      return Padding(padding: const EdgeInsets.all(AppSpace.lg), child: Text(_error!));
-    }
-    final List<_SilenceRow>? rows = _rows;
-    if (rows == null || rows.isEmpty) return const SizedBox.shrink();
+    if (_error != null) return DsMessage(_error!, topGap: AppSpace.s10);
+    final List<_SilenceRow> rows = <_SilenceRow>[
+      // A member sees a circle only once an admin picked a time for it.
+      for (final _SilenceRow r in _rows ?? const <_SilenceRow>[])
+        if (r.hours > 0 || r.circle.role == 'admin') r,
+    ];
+    if (rows.isEmpty) return const SizedBox.shrink();
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const DsSectionHeader('Silent phone alerts', trailing: InfoHint(
-          title: 'Silent phone alerts',
-          body: 'Tells circle admins, and the person themselves, when a phone has not '
+        const SettingsInfoHeader(
+          'When a phone goes quiet',
+          infoTitle: 'Silent phone alerts',
+          info: 'Tells circle admins, and the person themselves, when a phone has not '
               'reported for a long time during hours it normally does. Uses only '
               'when the phone last reported, never where it is, so it also works for Private circles. '
               'Off until an admin picks a time.',
-        )),
-        for (final _SilenceRow r in rows) ...<Widget>[
-          if (r.circle.role == 'admin')
-            ListTile(
-              title: Text(r.circle.name),
-              subtitle: const Text('Alert after a phone is quiet for'),
-              trailing: DropdownButton<int>(
-                value: _hourChoices.contains(r.hours) ? r.hours : 8,
-                items: <DropdownMenuItem<int>>[
-                  for (final int h in _hourChoices)
-                    DropdownMenuItem<int>(value: h, child: Text(h == 0 ? 'Off' : '$h hours')),
-                ],
-                onChanged: (int? v) {
-                  if (v == null) return;
-                  setState(() => r.hours = v);
-                  _put('/circles/${r.circle.id}/silence-alerts', <String, Object?>{'hours': v});
+        ),
+        DsRowGroup(
+          children: <Widget>[
+            for (final _SilenceRow r in rows) ...<Widget>[
+              if (r.circle.role == 'admin')
+                SettingsSelectRow(
+                  title: r.circle.name,
+                  subtitle: 'Alert after a phone is quiet for',
+                  value: _hoursLabel(r.hours),
+                  semanticLabel: '${r.circle.name}, alert after a phone is quiet for',
+                  minHeight: 64,
+                  onTap: () => _pickHours(r),
+                ),
+              DsToggleRow(
+                title: 'Don\'t alert about my phone in ${r.circle.name}',
+                subtitle: r.snoozedUntil != null && r.snoozedUntil!.isAfter(DateTime.now())
+                    ? 'Snoozed until ${MaterialLocalizations.of(context).formatShortDate(r.snoozedUntil!)}'
+                    : 'For a phone you often switch off',
+                minHeight: 74,
+                value: r.disabled,
+                onChanged: (bool v) {
+                  setState(() => r.disabled = v);
+                  _put('/circles/${r.circle.id}/silence-alerts/me', <String, Object?>{'disabled': v, 'snooze_hours': 0});
                 },
               ),
-            ),
-          if (r.hours > 0 || r.circle.role == 'admin')
-            DsToggleRow(
-              icon: Icons.notifications_paused_outlined,
-              title: 'Don\'t alert about my phone in ${r.circle.name}',
-              subtitle: r.snoozedUntil != null && r.snoozedUntil!.isAfter(DateTime.now())
-                  ? 'Snoozed until ${MaterialLocalizations.of(context).formatShortDate(r.snoozedUntil!)}'
-                  : 'For a phone you often switch off',
-              value: r.disabled,
-              onChanged: (bool v) {
-                setState(() => r.disabled = v);
-                _put('/circles/${r.circle.id}/silence-alerts/me', <String, Object?>{'disabled': v, 'snooze_hours': 0});
-              },
-            ),
-        ],
+            ],
+          ],
+        ),
       ],
     );
+  }
+
+  static String _hoursLabel(int h) => h == 0 ? 'Off' : '$h hours';
+
+  Future<void> _pickHours(_SilenceRow r) async {
+    final int? v = await showDsPicker<int>(
+      context,
+      title: 'Alert after a phone is quiet for',
+      subtitle: r.circle.name,
+      options: <int, String>{for (final int h in _hourChoices) h: _hoursLabel(h)},
+      selected: r.hours,
+    );
+    if (v == null || !mounted) return;
+    setState(() => r.hours = v);
+    await _put('/circles/${r.circle.id}/silence-alerts', <String, Object?>{'hours': v});
   }
 }
 
@@ -187,22 +201,26 @@ class _ArrivalWatchSectionState extends State<ArrivalWatchSection> {
     final List<Map<String, String>>? places = _places;
     if (_error != null || places == null || places.isEmpty) return const SizedBox.shrink();
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const DsSectionHeader('Late-arrival alerts', trailing: InfoHint(
-          title: 'Late-arrival alerts',
-          body: 'Opt in per place to let your circle know when you are later than you usually are. '
+        const SettingsInfoHeader(
+          'Late-arrival alerts',
+          infoTitle: 'Late-arrival alerts',
+          info: 'Opt in per place to let your circle know when you are later than you usually are. '
               'It needs a few weeks of regular arrivals first, sends at most two alerts a day, '
               'and only works in circles where the server can see positions (not Private circles).',
-        )),
-        for (final Map<String, String> p in places)
-          DsToggleRow(
-            icon: Icons.schedule_outlined,
-            title: p['name']!,
-            subtitle: 'Alert if I am late here',
-            value: _watched.contains(p['id']),
-            onChanged: (bool v) => _set(p['id']!, v),
-          ),
+        ),
+        DsRowGroup(
+          children: <Widget>[
+            for (final Map<String, String> p in places)
+              DsToggleRow(
+                title: p['name']!,
+                subtitle: 'Alert if I am late here',
+                value: _watched.contains(p['id']),
+                onChanged: (bool v) => _set(p['id']!, v),
+              ),
+          ],
+        ),
       ],
     );
   }

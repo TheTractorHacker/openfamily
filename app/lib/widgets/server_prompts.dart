@@ -8,6 +8,8 @@ import '../services/e2ee/e2ee_app.dart';
 import '../services/e2ee/e2ee_models.dart' show ServerJoinInfo;
 import '../services/e2ee/lanes_store.dart' show AutoApplyRecord;
 import '../services/e2ee/private_runtime.dart' show PrivateRuntime;
+import '../theme/app_theme.dart';
+import 'settings_parts.dart';
 
 // Server by default (docs/design/PRIVACY_PROCESSING.md section 22). The questions themselves are
 // items of the attention center (services/attention_service.dart); this file keeps their rules and
@@ -326,17 +328,13 @@ class UpdateCard extends StatelessWidget {
       valueListenable: AppCompat.state,
       builder: (BuildContext context, CompatState st, _) {
         if (st.status != CompatStatus.recommended) return const SizedBox.shrink();
-        final ColorScheme cs = Theme.of(context).colorScheme;
-        return Card(
+        return Padding(
           key: const Key('update-card'),
-          color: cs.secondaryContainer,
-          margin: const EdgeInsets.all(12),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Text(
-              'Update available${st.latest.isEmpty ? '' : ' (${st.latest})'}. Update Orbitly in the Play Store, or, if you installed it from your server, download it again at ${serverHost.isEmpty ? 'your server' : serverHost}/app.apk. Your current version keeps working.',
-              style: TextStyle(color: cs.onSecondaryContainer),
-            ),
+          padding: const EdgeInsets.only(bottom: AppSpace.s10),
+          child: SettingsNotice(
+            'Update Orbitly in the Play Store, or, if you installed it from your server, download it again at '
+            '${serverHost.isEmpty ? 'your server' : settingsHost(serverHost)}/app.apk. Your current version keeps working.',
+            title: 'Update available${st.latest.isEmpty ? '' : ' (${st.latest})'}',
           ),
         );
       },

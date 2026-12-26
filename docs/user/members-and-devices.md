@@ -44,12 +44,13 @@ the screen says so; then the way out is **Set this phone up again** (the old key
 | Circle | Circles, Family & friends, Location sharing |
 | Notifications | Push notifications on or off, Notification settings (places, drives, quiet hours, names in notifications) |
 | Privacy and security | Security (password, two-factor, sessions, data export), Biometric unlock and lock delay, Server processing, Privacy policy |
-| Devices | Link another phone, Watch, Home screen widget, Driving detection, Background updates |
-| About | About Orbitly, Replay walkthrough, the version (seven quick taps open the hidden Performance screen) |
+| Devices | Link another phone, Watch, Home screen widget, Driving detection, Keep tracking alive |
+| About | About Orbitly, Replay walkthrough |
 
-**Advanced** (last, folded) holds what most people never need: Diagnostics, Server address, Map style, Accent colour,
+**Advanced** (under More, folded) holds what most people never need: Diagnostics, Server address, Map style, Accent colour,
 Distance and speed units, Delete account. The search box at the top finds every setting, Advanced ones included; type
-several words to narrow it down.
+several words to narrow it down. The version stands under the last card; seven quick taps on it open the hidden
+Performance screen.
 
 On a narrow screen (such as a folded phone's cover display) or at large text the little icons in front of the rows
 are left out so the words fit; on wide screens the settings sit in a centred column.

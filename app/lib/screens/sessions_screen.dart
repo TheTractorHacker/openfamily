@@ -7,7 +7,8 @@ import '../services/security_api.dart';
 import '../services/security_format.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
-import 'security_widgets.dart';
+import '../widgets/settings_parts.dart';
+import 'security_widgets.dart' show LoadStateView, errorText;
 import 'welcome_screen.dart';
 import '../services/error_copy.dart';
 
@@ -127,23 +128,37 @@ class _SessionsScreenState extends State<SessionsScreen> {
         (u.contains('windows') || u.contains('mac') || u.contains('linux') || u.contains('chrome') || u.contains('firefox') || u.contains('safari'));
   }
 
-  Widget _row(SessionInfo s) {
+  /// "Used 3 h ago · signed in 12 d ago"; this device says so first.
+  String _when(SessionInfo s) {
     final bool me = s.id == _currentId;
+    final String used = s.lastUsedAt == null ? 'last use unknown' : 'used ${relativeTime(s.lastUsedAt)}';
+    if (me) return 'This device · $used';
+    final String line = s.createdAt == null ? used : '$used · signed in ${relativeTime(s.createdAt)}';
+    return '${line[0].toUpperCase()}${line.substring(1)}';
+  }
+
+  Widget _row(SessionInfo s) {
+    final DsColors c = DsColors.of(context);
+    final bool me = s.id == _currentId;
+    final String device = describeUserAgent(s.userAgent);
     return DsListRow(
       key: Key('session-${s.id}'),
-      leading: DsListRow.iconTile(context, _isBrowser(s.userAgent) ? Icons.desktop_windows_outlined : Icons.smartphone),
-      title: describeUserAgent(s.userAgent),
-      subtitle: 'Last used ${relativeTime(s.lastUsedAt)}',
-      info: 'Signed in ${relativeTime(s.createdAt)}. Signing a device out ends its access and its location reports at once; it needs the password typed in to come back. If a phone was stolen, change your password too.',
-      infoTitle: describeUserAgent(s.userAgent),
+      leading: DsIconTile(_isBrowser(s.userAgent) ? OrbIcons.monitor : OrbIcons.phone, size: 40, color: c.text),
+      title: device,
+      subtitle: _when(s),
+      subtitleColor: me ? c.accentInk : null,
+      minHeight: me ? 68 : 70,
       trailing: me
-          ? const DsStatusChip(label: 'This device', icon: Icons.check_circle_outline, color: AppColors.accentInk)
+          ? null
           : _revoking.contains(s.id)
-              ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
-              : IconButton(
-                  tooltip: 'Sign out ${describeUserAgent(s.userAgent)}',
-                  constraints: const BoxConstraints(minWidth: kMinTarget, minHeight: kMinTarget),
-                  icon: const Icon(Icons.logout),
+              ? const SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: Center(child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))),
+                )
+              : DsIconButton(
+                  icon: OrbIcons.logoutLeft,
+                  tooltip: 'Sign out $device',
                   onPressed: () => _revoke(s),
                 ),
     );
@@ -189,67 +204,65 @@ class _SessionsScreenState extends State<SessionsScreen> {
   Widget build(BuildContext context) {
     final List<SessionInfo>? sessions = _sessions;
     if (sessions == null) {
-      return SecurityPage(
+      return DsScreen(
         title: 'Active sessions',
+        backSize: 46,
         children: <Widget>[
           LoadStateView(error: _loadError, offline: _loadCopy?.connection ?? false, title: _loadCopy?.title, onRetry: _load),
         ],
       );
     }
     final DateTime now = DateTime.now();
-    final List<SessionInfo> recent = sessions.where((SessionInfo x) => x.id == _currentId || _isRecent(x, now)).toList();
+    final List<SessionInfo> recent = <SessionInfo>[
+      ...sessions.where((SessionInfo x) => x.id == _currentId),
+      ...sessions.where((SessionInfo x) => x.id != _currentId && _isRecent(x, now)),
+    ];
     final List<SessionInfo> older = sessions.where((SessionInfo x) => !recent.contains(x)).toList();
-    return SecurityPage(
+    return DsScreen(
       title: 'Active sessions',
-      heading: 'Where you are signed in',
-      subtitle: 'Devices signed in to your account.',
-      appBarActions: <Widget>[
-        IconButton(
-          tooltip: 'Refresh sessions',
-          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-          icon: const Icon(Icons.refresh),
-          onPressed: _load,
-        ),
+      backSize: 46,
+      trailing: <Widget>[
+        DsIconButton(icon: OrbIcons.refreshLoop, tooltip: 'Refresh sessions', onPressed: _load),
       ],
       actions: <Widget>[
         if (_currentId != null && sessions.any((SessionInfo x) => x.id != _currentId))
-          BusyButton(
+          DsBusyButton(
             label: 'Sign out other sessions',
-            icon: Icons.devices_other_outlined,
+            height: 56,
             onPressed: _signOutOthers,
             busy: _signingOutOthers,
           ),
-        BusyButton(
+        DsBusyButton(
           label: 'Log out everywhere',
-          icon: Icons.logout,
+          style: DsPillStyle.softDanger,
           onPressed: _logoutAll,
           busy: _loggingOut,
-          danger: true,
         ),
       ],
       children: <Widget>[
-        if (_loadError != null) ErrorText(_loadError!),
+        const SettingsIntro('Devices signed in to your account.'),
+        if (_loadError != null) DsMessage(_loadError!, topGap: 0),
         if (sessions.isEmpty)
-          const DsEmptyState(
-            icon: Icons.devices_outlined,
-            title: 'No active sessions',
-          )
+          const DsEmptyState(icon: OrbIcons.phone, title: 'No active sessions')
         else ...<Widget>[
-          DsRowGroup(children: <Widget>[for (final SessionInfo s in recent) _row(s)]),
-          if (older.isNotEmpty) ...<Widget>[
-            const SizedBox(height: AppSpace.lg),
-            DsRowGroup(children: <Widget>[
-              Theme(
-                data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-                child: ExpansionTile(
+          if (recent.isNotEmpty) DsRowGroup(children: <Widget>[for (final SessionInfo s in recent) _row(s)]),
+          if (older.isNotEmpty)
+            DsRowGroup(
+              children: <Widget>[
+                SettingsExpandRow(
                   key: const Key('older-sessions'),
-                  title: Text('Older sessions (${older.length})', style: AppType.body),
-                  subtitle: const Text('Not used for over a week', style: AppType.secondary),
+                  title: 'Older sessions (${older.length})',
+                  subtitle: 'Not used for over a week',
+                  minHeight: 64,
+                  dividers: true,
                   children: <Widget>[for (final SessionInfo s in older) _row(s)],
                 ),
-              ),
-            ]),
-          ],
+              ],
+            ),
+          const SettingsNotice(
+            'Signing a device out ends its access and its location reports at once; it needs the password typed in '
+            'to come back. If a phone was stolen, change your password too.',
+          ),
         ],
       ],
     );
