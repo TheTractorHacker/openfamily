@@ -229,7 +229,7 @@ void main() {
         home: ViewerApprovalScreen(
             circle: const Circle(id: cid, name: 'Family', role: 'admin', sharingEnabled: true, memberCount: 2), service: alice)));
     await settle(t);
-    expect(find.text("OTHER MEMBERS' VIEWERS"), findsOneWidget);
+    expect(find.text("Other members' viewers"), findsOneWidget);
     expect(find.textContaining('Bob laptop (Bob)'), findsOneWidget);
     expect(find.byKey(Key('revoke-${v.deviceId}')), findsNothing);
     expect(find.byKey(Key('connected-${v.deviceId}')), findsNothing);

@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
-import '../onboarding_step_indicator.dart';
+import 'list_row.dart';
+import 'notice.dart';
 import 'pill_button.dart';
+import 'screen.dart';
+import 'surface.dart';
 
-/// Standard page for forms and onboarding steps: app bar (optionally with the
-/// onboarding step indicator), a scrolling body capped to a readable width,
-/// and an optional pinned action area that stays above the keyboard and never
-/// overlaps text at large font sizes.
+/// The older form page: a [DsScreen] whose children bring their own spacing ([gap] 0).
+/// New and restyled screens use [DsScreen] directly.
 class DsPage extends StatelessWidget {
   const DsPage({
     super.key,
@@ -19,7 +20,8 @@ class DsPage extends StatelessWidget {
     this.showBack = true,
     this.appBarActions,
     this.maxWidth = 600,
-    this.gutter = AppSpace.xxl,
+    this.gutter = AppSpace.gutter,
+    this.gap = 0,
   });
 
   final String title;
@@ -31,115 +33,76 @@ class DsPage extends StatelessWidget {
   /// Onboarding step number; null outside onboarding.
   final int? step;
   final int? totalSteps;
+
+  /// False never shows a back button; true shows it when there is a page to go back to.
   final bool showBack;
   final List<Widget>? appBarActions;
   final double maxWidth;
 
-  /// Left and right space of the body and the pinned actions. 24 dp for form and onboarding
-  /// pages; a settings-style flow passes the 16 dp page gutter so it shares one left edge
-  /// with the lists around it.
+  /// Left and right space of the page.
   final double gutter;
+  final double gap;
 
   @override
-  Widget build(BuildContext context) {
-    // With very large text the pinned action area would eat the screen, so
-    // the actions scroll with the content instead.
-    final bool inline = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.4;
-    final Widget actionColumn = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        for (int i = 0; i < actions.length; i++) ...<Widget>[
-          if (i > 0) const SizedBox(height: AppSpace.sm),
-          actions[i],
-        ],
-      ],
-    );
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(title),
-        automaticallyImplyLeading: showBack,
-        actions: appBarActions,
-        bottom: step == null
-            ? null
-            : OnboardingStepIndicator(
-                currentStep: step!,
-                totalSteps: totalSteps,
-              ),
-      ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: maxWidth),
-            child: Column(
-              children: <Widget>[
-                Expanded(
-                  child: ListView(
-                    padding: EdgeInsets.fromLTRB(gutter, AppSpace.lg, gutter, AppSpace.lg),
-                    children: <Widget>[
-                      ...children,
-                      if (inline && actions.isNotEmpty) ...<Widget>[
-                        const SizedBox(height: AppSpace.xl),
-                        actionColumn,
-                      ],
-                    ],
-                  ),
-                ),
-                if (!inline && actions.isNotEmpty)
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(gutter, AppSpace.sm, gutter, AppSpace.lg),
-                    child: actionColumn,
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => DsScreen(
+        title: title,
+        actions: actions,
+        step: step,
+        totalSteps: totalSteps,
+        showBack: showBack ? null : false,
+        trailing: appBarActions ?? const <Widget>[],
+        maxWidth: maxWidth,
+        gutter: gutter,
+        gap: gap,
+        topGap: step == null ? AppSpace.md : AppSpace.xxl,
+        children: children,
+      );
 }
 
-/// Big friendly heading with a calmer supporting line.
+/// Heading of a page's content: 24 / 700 over a calmer 14 / 1.5 line. [compact] is the 20 / 700
+/// heading of a settings-style flow.
 class DsHeading extends StatelessWidget {
-  const DsHeading(this.title, {super.key, this.subtitle, this.center = false, this.compact = false});
+  const DsHeading(
+    this.title, {
+    super.key,
+    this.subtitle,
+    this.center = false,
+    this.compact = false,
+    this.padding,
+    this.style,
+  });
 
   final String title;
   final String? subtitle;
   final bool center;
-
-  /// The step heading of a settings-style flow: the shared headline size (17) instead of the
-  /// big 26 of onboarding, and less space under it.
   final bool compact;
+
+  /// Space around it: 16 to 20 dp under it by default, none inside a [DsScreen].
+  final EdgeInsetsGeometry? padding;
+
+  /// Overrides the title style (the 22 dp and 28 dp headings).
+  final TextStyle? style;
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     final TextAlign align = center ? TextAlign.center : TextAlign.start;
     return Padding(
-      padding: EdgeInsets.only(bottom: compact ? AppSpace.lg : AppSpace.xl),
+      padding: padding ?? EdgeInsets.only(bottom: compact ? AppSpace.lg : AppSpace.xl),
       child: Column(
-        crossAxisAlignment:
-            center ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+        crossAxisAlignment: center ? CrossAxisAlignment.center : CrossAxisAlignment.start,
         children: <Widget>[
           Semantics(
             header: true,
             child: Text(
               title,
               textAlign: align,
-              style: compact ? AppType.headline : AppType.title.copyWith(fontSize: 26),
+              style: (style ?? (compact ? AppType.title : AppType.pageTitle.copyWith(height: 1.3))).copyWith(color: c.text),
             ),
           ),
           if (subtitle != null) ...<Widget>[
-            const SizedBox(height: AppSpace.sm),
-            Text(
-              subtitle!,
-              textAlign: align,
-              style: AppType.body.copyWith(
-                fontWeight: FontWeight.w500,
-                color: cs.onSurfaceVariant,
-                height: 1.4,
-              ),
-            ),
+            SizedBox(height: compact ? 6 : AppSpace.md),
+            Text(subtitle!, textAlign: align, style: AppType.text.copyWith(color: c.textSecondary)),
           ],
         ],
       ),
@@ -149,21 +112,23 @@ class DsHeading extends StatelessWidget {
 
 enum DsTone { error, success, info }
 
-/// Inline message with an icon AND words, so status never relies on colour.
-/// Announced to screen readers when it appears.
+/// Inline result of an action ("Wrong code"): a [DsNotice] that brings 12 dp of space above
+/// and is announced to screen readers when it appears, with the kind of message first.
 class DsMessage extends StatelessWidget {
-  const DsMessage(this.text, {super.key, this.tone = DsTone.error});
+  const DsMessage(this.text, {super.key, this.tone = DsTone.error, this.topGap = AppSpace.md});
 
   final String text;
   final DsTone tone;
 
+  /// 0 inside a [DsScreen] with gaps.
+  final double topGap;
+
   @override
   Widget build(BuildContext context) {
-    final BrandTheme brand = BrandTheme.of(context);
-    final (IconData icon, Color color, String prefix) = switch (tone) {
-      DsTone.error => (Icons.error_outline, AppColors.sosRed, 'Error'),
-      DsTone.success => (Icons.check_circle_outline, brand.accentInk, 'Done'),
-      DsTone.info => (Icons.info_outline, Theme.of(context).colorScheme.secondary, 'Note'),
+    final (DsNoticeTone kind, String prefix) = switch (tone) {
+      DsTone.error => (DsNoticeTone.danger, 'Error'),
+      DsTone.success => (DsNoticeTone.success, 'Done'),
+      DsTone.info => (DsNoticeTone.info, 'Note'),
     };
     return Semantics(
       liveRegion: true,
@@ -171,36 +136,15 @@ class DsMessage extends StatelessWidget {
       label: '$prefix: $text',
       excludeSemantics: true,
       child: Padding(
-        padding: const EdgeInsets.only(top: AppSpace.md),
-        child: Container(
-          padding: const EdgeInsets.all(AppSpace.md),
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(AppRadius.md),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Icon(icon, color: color, size: 20),
-              const SizedBox(width: AppSpace.sm),
-              Expanded(
-                child: Text(
-                  text,
-                  style: AppType.secondary.copyWith(
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+        padding: EdgeInsets.only(top: topGap),
+        child: DsNotice(tone: kind, message: text),
       ),
     );
   }
 }
 
-/// Tappable card option (create / join, etc.). Minimum 72dp, wraps at large
-/// text, and is one semantic button.
+/// Tappable card option (create / join, etc.): radius 20, at least 88 dp, a 48 dp tile that is
+/// lime for the [primary] option and grey otherwise. One semantic button.
 class DsOptionCard extends StatelessWidget {
   const DsOptionCard({
     super.key,
@@ -208,58 +152,58 @@ class DsOptionCard extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.onTap,
+    this.primary = true,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
+  final bool primary;
 
   @override
   Widget build(BuildContext context) {
-    final BrandTheme brand = BrandTheme.of(context);
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
+    final BorderRadius r = BorderRadius.circular(AppRadius.card);
     return Semantics(
       button: true,
       label: '$title. $subtitle',
       excludeSemantics: true,
       onTap: onTap,
       child: Material(
-        color: brand.sheet,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
+        color: DsSurface.controlFill(context),
+        shape: RoundedRectangleBorder(borderRadius: r, side: BorderSide(color: c.border)),
         child: InkWell(
-          borderRadius: BorderRadius.circular(AppRadius.lg),
+          borderRadius: r,
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpace.lg),
-            child: Row(
-              children: <Widget>[
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: brand.accent,
-                    borderRadius: BorderRadius.circular(AppRadius.md),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 88),
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpace.lg + 1),
+              child: Row(
+                children: <Widget>[
+                  DsIconTile(
+                    icon,
+                    size: 48,
+                    iconSize: 24,
+                    fill: primary ? c.accent : c.raised,
+                    color: primary ? c.onAccent : c.text,
                   ),
-                  child: Icon(icon, color: brand.onAccent, size: 26),
-                ),
-                const SizedBox(width: AppSpace.lg),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(title, style: AppType.headline),
-                      const SizedBox(height: AppSpace.xxs),
-                      Text(
-                        subtitle,
-                        style: AppType.secondary
-                            .copyWith(color: cs.onSurfaceVariant),
-                      ),
-                    ],
+                  const SizedBox(width: AppSpace.s14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(title, style: AppType.headline.copyWith(color: c.text)),
+                        const SizedBox(height: AppSpace.xxs),
+                        Text(subtitle, style: AppType.secondary.copyWith(height: 1.5, color: c.muted)),
+                      ],
+                    ),
                   ),
-                ),
-                Icon(Icons.chevron_right, color: cs.onSurfaceVariant),
-              ],
+                  const SizedBox(width: AppSpace.s14),
+                  Icon(OrbIcons.chevronRight, size: 16, color: c.faint),
+                ],
+              ),
             ),
           ),
         ),
@@ -278,8 +222,10 @@ class DsBusyButton extends StatelessWidget {
     this.busy = false,
     this.style = DsPillStyle.filled,
     this.icon,
+    this.height,
   });
 
+  final double? height;
   final String label;
   final VoidCallback? onPressed;
   final bool busy;
@@ -294,6 +240,7 @@ class DsBusyButton extends StatelessWidget {
         onPressed: onPressed,
         style: style,
         icon: icon,
+        height: height,
       );
     }
     return Semantics(
@@ -303,6 +250,7 @@ class DsBusyButton extends StatelessWidget {
         label: 'Please wait',
         onPressed: null,
         style: style,
+        height: height,
         iconWidget: const _SpinningHourglass(),
       ),
     );
@@ -336,7 +284,7 @@ class _SpinningHourglassState extends State<_SpinningHourglass>
         child: RotationTransition(
           turns: CurvedAnimation(parent: _c, curve: Curves.easeInOutCubic)
               .drive(Tween<double>(begin: 0, end: 0.5)),
-          child: const Icon(Icons.hourglass_top, size: 20),
+          child: const Icon(OrbIcons.hourglass, size: 20),
         ),
       );
 }
@@ -380,7 +328,7 @@ class _DsSkeletonState extends State<DsSkeleton>
 
   @override
   Widget build(BuildContext context) {
-    final Color base = Theme.of(context).colorScheme.onSurface;
+    final Color base = DsColors.of(context).text;
     return ExcludeSemantics(
       child: AnimatedBuilder(
         animation: _c,
@@ -411,7 +359,7 @@ class DsSkeletonList extends StatelessWidget {
       liveRegion: true,
       child: Padding(
         padding: const EdgeInsets.symmetric(
-          horizontal: AppSpace.xl,
+          horizontal: AppSpace.lg,
           vertical: AppSpace.md,
         ),
         child: Column(

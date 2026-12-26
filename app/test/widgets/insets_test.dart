@@ -43,22 +43,22 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
 
   group('system bar insets', () {
-    testWidgets('bottom NavigationBar clears the gesture bar', (t) async {
+    testWidgets('bottom tab bar clears the gesture bar', (t) async {
       await pumpOnDevice(t, _shell(), spec: kS26, chrome: false);
-      final Rect bar = t.getRect(find.byType(NavigationBar));
+      final Rect bar = t.getRect(find.byType(DsTabBar));
       // Bar grows by the gesture inset and sits flush with the screen bottom.
       expect(bar.bottom, kS26.size.height);
-      expect(bar.height, 68 + kS26.padding.bottom);
+      expect(bar.height, 73 + kS26.padding.bottom);
       // Its labels stay above the gesture area.
       expect(
-        t.getRect(find.text('Location')).bottom,
+        t.getRect(find.text('Map')).bottom,
         lessThanOrEqualTo(kS26.size.height - kS26.padding.bottom),
       );
     });
 
     testWidgets('bottom bar is not drawn on wide screens', (t) async {
       await pumpOnDevice(t, _shell(), spec: kWide840L, chrome: false);
-      expect(find.byType(NavigationBar), findsNothing);
+      expect(find.byType(DsTabBar), findsNothing);
       expect(find.byType(NavigationRail), findsOneWidget);
       // The rail stays right of the display cutout and inside the bars.
       final Rect rail = t.getRect(find.byType(NavigationRail));
@@ -80,7 +80,7 @@ void main() {
         greaterThanOrEqualTo(kS26.padding.top),
       );
       // Locate button is above the bottom bar.
-      final double bar = kS26.size.height - (68 + kS26.padding.bottom);
+      final double bar = kS26.size.height - (73 + kS26.padding.bottom);
       expect(t.getRect(find.byTooltip('Center on my location')).bottom,
           lessThanOrEqualTo(bar));
       expect(t.getRect(find.text('SOS')).bottom, lessThanOrEqualTo(bar));
@@ -109,7 +109,7 @@ void main() {
     testWidgets('phone portrait keeps the bottom sheet', (t) async {
       await pumpOnDevice(t, _shell(), spec: kPhone360, chrome: false);
       expect(find.byType(DraggableScrollableSheet), findsOneWidget);
-      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.byType(DsTabBar), findsOneWidget);
     });
 
     testWidgets('app bar title is below the status bar', (t) async {
@@ -202,8 +202,8 @@ void main() {
         spec: kFold600,
         chrome: false,
       );
-      // 600 minus 2 x 24 dp gutter.
-      expect(t.getRect(find.byKey(const Key('f'))).width, 600 - 48);
+      // 600 minus 2 x 16 dp gutter.
+      expect(t.getRect(find.byKey(const Key('f'))).width, 600 - 32);
     });
 
     test('rail breakpoint', () {

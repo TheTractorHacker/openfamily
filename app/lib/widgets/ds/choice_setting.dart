@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
 import 'list_row.dart';
+import 'segmented_tabs.dart';
 
 /// One option of a [DsChoiceSetting].
 class DsChoice<T> {
@@ -36,16 +37,16 @@ class DsChoiceSetting<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     final bool large = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.3;
     // Narrow screens (a folded phone's cover display) keep the words and drop
     // the little icons, so three options still fit side by side.
     final bool narrow = MediaQuery.sizeOf(context).width < 400;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
-        AppSpace.xl,
+        AppSpace.lg,
         AppSpace.sm,
-        AppSpace.xl,
+        AppSpace.lg,
         AppSpace.lg,
       ),
       child: Column(
@@ -56,7 +57,7 @@ class DsChoiceSetting<T> extends StatelessWidget {
             const SizedBox(height: AppSpace.xs),
             Text(
               description!,
-              style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
+              style: AppType.secondary.copyWith(color: c.muted),
             ),
           ],
           const SizedBox(height: AppSpace.md),
@@ -71,31 +72,24 @@ class DsChoiceSetting<T> extends StatelessWidget {
                         ? null
                         : DsListRow.iconTile(context, o.icon!),
                     trailing: o.value == selected
-                        ? const Icon(Icons.check, semanticLabel: 'Selected')
+                        ? Icon(OrbIcons.check, size: 20, color: c.accentInk, semanticLabel: 'Selected')
                         : null,
                     onTap: () => onChanged(o.value),
                   ),
               ],
             )
           else
-            SizedBox(
-              width: double.infinity,
-              child: SegmentedButton<T>(
-                showSelectedIcon: false,
-                segments: <ButtonSegment<T>>[
-                  for (final DsChoice<T> o in options)
-                    ButtonSegment<T>(
-                      value: o.value,
-                      label: Text(o.label),
-                      icon: o.icon == null || narrow ? null : Icon(o.icon, size: 18),
-                    ),
-                ],
-                selected: <T>{selected},
-                onSelectionChanged: (Set<T> next) {
-                  if (next.isEmpty) return;
-                  onChanged(next.first);
-                },
-              ),
+            DsSegmented<T>(
+              height: 44,
+              options: <T, String>{for (final DsChoice<T> o in options) o.value: o.label},
+              icons: narrow
+                  ? null
+                  : <T, IconData>{
+                      for (final DsChoice<T> o in options)
+                        if (o.icon != null) o.value: o.icon!,
+                    },
+              selected: selected,
+              onChanged: onChanged,
             ),
         ],
       ),

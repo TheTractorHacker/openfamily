@@ -14,6 +14,7 @@ import 'package:openfamily/services/e2ee/e2ee_vault.dart';
 import 'package:openfamily/services/native_uri_opener.dart';
 import 'package:openfamily/services/permission_service.dart';
 import 'package:openfamily/services/platform_features.dart';
+import 'package:openfamily/widgets/ds/ds.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Stand-in for SecureKeyChannel.swift (and KeystoreChannel.kt): same channel
@@ -331,6 +332,7 @@ void main() {
       expect(find.byKey(const Key('driving-unavailable')), findsOneWidget);
       expect(find.text('Not available on iPhone yet'), findsOneWidget);
       expect(find.byType(Switch), findsNothing);
+      expect(find.byType(DsToggle), findsNothing);
     });
 
     testWidgets('driving detection screen keeps its switches on Android', (WidgetTester t) async {

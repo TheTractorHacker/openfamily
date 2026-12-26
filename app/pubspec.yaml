@@ -99,3 +99,22 @@ flutter:
   uses-material-design: true
   assets:
     - assets/branding/
+    # Licence of the bundled Inter font, shown on the licences page.
+    - assets/fonts/Inter-OFL.txt
+  fonts:
+    # Inter 4.1, unmodified from https://github.com/rsms/inter/releases/tag/v4.1.
+    # Bundled: the app never downloads fonts at run time.
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700
+    # The mockups' stroke icons; built by tool/icons/build_icons.py.
+    - family: OrbitlyIcons
+      fonts:
+        - asset: assets/fonts/OrbitlyIcons.ttf

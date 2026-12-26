@@ -166,7 +166,7 @@ void main() {
     expect(find.text('Sam'), findsWidgets);
     expect(find.text('Driving · 42 mph'), findsOneWidget);
     expect(find.text('Battery 15%'), findsOneWidget);
-    expect(find.text('Today'.toUpperCase()), findsOneWidget);
+    expect(find.text('Today'), findsOneWidget);
     expect(find.text('Hard braking ×2'), findsOneWidget);
     expect(find.text('Speeding'), findsOneWidget);
     expect(find.text('10 mi'), findsOneWidget);

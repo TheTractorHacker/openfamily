@@ -10,6 +10,7 @@ import '../services/member_avatar_cache.dart';
 import '../services/member_motion_hub.dart';
 import '../theme/app_theme.dart';
 import '../services/speed_units.dart';
+import 'ds/avatar.dart';
 import 'live_speed.dart';
 import 'movement_icon.dart';
 
@@ -164,10 +165,28 @@ class MemberAvatarBubble extends StatelessWidget {
 /// The red "location error" state additionally shows a red exclamation-mark
 /// badge (not a filled disc) so the error is unmistakable.
 class StatusAvatar extends StatefulWidget {
-  const StatusAvatar({super.key, required this.member, this.size = 44});
+  const StatusAvatar({
+    super.key,
+    required this.member,
+    this.size = 44,
+    this.plain = false,
+    this.ring = 0,
+    this.ringColor,
+    this.fontSize,
+  });
 
   final Member member;
   final double size;
+
+  /// The mockup avatar: photo or one dark letter on the person's colour (you: the accent),
+  /// with no status ring, badge or glow. Use it wherever the status is said in words next to
+  /// the avatar, and give it a [ring] (3 dp, #fafafa) on a map.
+  final bool plain;
+  final double ring;
+  final Color? ringColor;
+
+  /// Letter size of a [plain] avatar.
+  final double? fontSize;
 
   @override
   State<StatusAvatar> createState() => _StatusAvatarState();
@@ -241,6 +260,7 @@ class _StatusAvatarState extends State<StatusAvatar> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.plain) return _plain();
     final Color statusColor = widget.member.status.color;
     final bool isError = widget.member.status == MemberStatus.error;
     final double ringWidth = _ringWidth(widget.size);
@@ -297,6 +317,21 @@ class _StatusAvatarState extends State<StatusAvatar> {
     );
   }
 
+  /// A colour set for this person wins over the shared palette.
+  Color? get _ownColor => widget.member.avatarColor == AppColors.purple ? null : widget.member.avatarColor;
+
+  Widget _plain() => DsAvatar(
+        name: widget.member.name,
+        id: widget.member.id,
+        you: widget.member.isSelf,
+        color: _ownColor,
+        size: widget.size,
+        fontSize: widget.fontSize,
+        ring: widget.ring,
+        ringColor: widget.ringColor,
+        child: _avatarFuture == null ? null : SizedBox.square(dimension: widget.size, child: _avatarOrInitials()),
+      );
+
   /// Loads only authenticated image bytes. Until that request completes (or
   /// if it fails), preserve the familiar initials fallback.
   Widget _avatarOrInitials() {
@@ -321,6 +356,16 @@ class _StatusAvatarState extends State<StatusAvatar> {
   }
 
   Widget _initials() {
+    if (widget.plain) {
+      return DsAvatar(
+        name: widget.member.name,
+        id: widget.member.id,
+        you: widget.member.isSelf,
+        color: _ownColor,
+        size: widget.size,
+        fontSize: widget.fontSize,
+      );
+    }
     return Center(
       child: Text(
         widget.member.initials,

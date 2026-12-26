@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openfamily/theme/app_theme.dart';
 import 'package:openfamily/widgets/map_bottom_bar.dart';
 
 /// Wraps [MapBottomBar] with every action captured by a spy so the wiring of
@@ -37,12 +38,12 @@ void main() {
     await tester.pumpWidget(_bar(spies));
 
     // The People control is present (icon + tooltip) alongside the others.
-    expect(find.byIcon(Icons.people_alt_outlined), findsOneWidget);
+    expect(find.byIcon(OrbIcons.people), findsOneWidget);
     expect(find.byTooltip('People'), findsOneWidget);
-    expect(find.byIcon(Icons.place_outlined), findsOneWidget);
-    expect(find.byIcon(Icons.key_outlined), findsNothing);
-    expect(find.byIcon(Icons.shield_outlined), findsOneWidget);
-    expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
+    expect(find.byIcon(OrbIcons.pin), findsOneWidget);
+    expect(find.byIcon(OrbIcons.key), findsNothing);
+    expect(find.byIcon(OrbIcons.shield), findsOneWidget);
+    expect(find.byIcon(OrbIcons.gear), findsOneWidget);
     expect(find.text('SOS'), findsOneWidget);
 
     // Tapping it fires the wired callback.
@@ -83,9 +84,9 @@ void main() {
       ),
     );
 
-    expect(find.byIcon(Icons.shield_outlined), findsNothing);
-    expect(find.byIcon(Icons.people_alt_outlined), findsOneWidget);
-    expect(find.byIcon(Icons.place_outlined), findsOneWidget);
+    expect(find.byIcon(OrbIcons.shield), findsNothing);
+    expect(find.byIcon(OrbIcons.people), findsOneWidget);
+    expect(find.byIcon(OrbIcons.pin), findsOneWidget);
     expect(find.text('SOS'), findsOneWidget);
   });
 }

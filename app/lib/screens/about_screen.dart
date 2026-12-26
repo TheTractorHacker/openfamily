@@ -31,6 +31,10 @@ Corresponding Source of the version that server runs from that address.
 
 Includes a modified copy of background_locator_2 (MIT; Copyright 2020 REKAB,
 Copyright 2022 Yukams).''');
+      yield LicenseEntryWithLineBreaks(
+        const <String>['Inter'],
+        await rootBundle.loadString('assets/fonts/Inter-OFL.txt', cache: false),
+      );
     });
   }
 

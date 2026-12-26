@@ -54,7 +54,7 @@ void main() {
       final DsPillButton confirm =
           tester.widget(find.widgetWithText(DsPillButton, 'Delete'));
       expect(confirm.style, DsPillStyle.danger);
-      expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
+      expect(find.byIcon(OrbIcons.warning), findsOneWidget);
       expect(find.text('This cannot be undone.'), findsOneWidget);
     });
 
@@ -130,7 +130,7 @@ void main() {
     testWidgets('segmented at normal text', (tester) async {
       int? picked;
       await tester.pumpWidget(build(1, (int v) => picked = v));
-      expect(find.byType(SegmentedButton<int>), findsOneWidget);
+      expect(find.byType(DsSegmented<int>), findsOneWidget);
       await tester.tap(find.text('Dark'));
       expect(picked, 2);
     });
@@ -138,8 +138,8 @@ void main() {
     testWidgets('rows with a check and words at large text', (tester) async {
       int? picked;
       await tester.pumpWidget(build(2, (int v) => picked = v));
-      expect(find.byType(SegmentedButton<int>), findsNothing);
-      expect(find.byIcon(Icons.check), findsOneWidget);
+      expect(find.byType(DsSegmented<int>), findsNothing);
+      expect(find.byIcon(OrbIcons.check), findsOneWidget);
       await tester.tap(find.text('Dark'));
       expect(picked, 2);
       expect(tester.takeException(), isNull);

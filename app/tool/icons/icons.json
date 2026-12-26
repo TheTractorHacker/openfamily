@@ -1,0 +1,1099 @@
+[
+ {
+  "name": "back",
+  "svg": "<path d=\"m15 5-7 7 7 7\"/>",
+  "widths": [
+   2.0,
+   1.8
+  ]
+ },
+ {
+  "name": "chevronRight",
+  "svg": "<path d=\"m9 5 7 7-7 7\"/>",
+  "widths": [
+   2.0,
+   1.8
+  ]
+ },
+ {
+  "name": "pin",
+  "svg": "<path d=\"M12 21s7-6 7-11a7 7 0 1 0-14 0c0 5 7 11 7 11Z\"/><circle cx=\"12\" cy=\"10\" r=\"2.5\"/>",
+  "aliases": [
+   "<path d=\"M12 21s7-6 7-11a7 7 0 1 0-14 0c0 5 7 11 7 11ZM12 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5Z\"/>"
+  ],
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "chevronDown",
+  "svg": "<path d=\"m6 9 6 6 6-6\"/>",
+  "widths": [
+   1.8,
+   2.0
+  ]
+ },
+ {
+  "name": "check",
+  "svg": "<path d=\"m5 12 5 5 9-10\"/>",
+  "widths": [
+   1.8,
+   2.0,
+   3.0,
+   2.4,
+   2.2
+  ]
+ },
+ {
+  "name": "warning",
+  "svg": "<path d=\"M12 4 2 20h20ZM12 10v4M12 17v.5\"/>",
+  "widths": [
+   1.8,
+   2.0,
+   2.2
+  ]
+ },
+ {
+  "name": "people",
+  "svg": "<circle cx=\"9\" cy=\"9\" r=\"3.5\"/><path d=\"M3 19c0-3.5 2.6-5 6-5s6 1.5 6 5M16 6a3 3 0 0 1 0 6M18 14.5c2 .7 3 2.2 3 4.5\"/>",
+  "aliases": [
+   "<circle cx=\"9\" cy=\"9\" r=\"3.5\"/><path d=\"M3 19c0-3.5 2.6-5 6-5s6 1.500 6 5M16 6a3 3 0 0 1 0 6M18 14.5c2 .7 3 2.200 3 4.500\"/>"
+  ],
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "car",
+  "svg": "<path d=\"M5 16V11l2-5h10l2 5v5ZM5 11h14M7 16v3M17 16v3\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "info",
+  "svg": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 11v5M12 8v.01\"/>",
+  "aliases": [
+   "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 11v5M12 8h.01\"/>"
+  ],
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "phone",
+  "svg": "<rect x=\"7\" y=\"3\" width=\"10\" height=\"18\" rx=\"2\"/><path d=\"M11 18h2\"/>",
+  "widths": [
+   1.8,
+   2.0
+  ]
+ },
+ {
+  "name": "checkMark",
+  "svg": "<path d=\"m5 12 4.5 4.5L19 7\"/>",
+  "widths": [
+   2.4,
+   2.5
+  ]
+ },
+ {
+  "name": "shield",
+  "svg": "<path d=\"M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6Z\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "warningSlim",
+  "svg": "<path d=\"M12 4 2.5 20h19ZM12 10v5M12 17.5v.5\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "briefcase",
+  "svg": "<rect x=\"3\" y=\"8\" width=\"18\" height=\"12\" rx=\"2\"/><path d=\"M9 8V5h6v3M3 13h18\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "pauseCircle",
+  "svg": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M10 9v6M14 9v6\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "checkCircle",
+  "svg": "<path d=\"M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM8 12l3 3 5-6\"/>",
+  "aliases": [
+   "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"m8 12 3 3 5-6\"/>"
+  ],
+  "widths": [
+   1.8,
+   2.0
+  ]
+ },
+ {
+  "name": "warningPlain",
+  "svg": "<path d=\"M12 4 2.5 20h19ZM12 10v4M12 17h.01\"/>",
+  "aliases": [
+   "<path d=\"M12 4 2.5 20h19ZM12 10v4M12 17v.01\"/>"
+  ],
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "clock",
+  "svg": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v5l3 2\"/>",
+  "aliases": [
+   "<path d=\"M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 7v5l3 2\"/>"
+  ],
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "call",
+  "svg": "<path d=\"M5 4h4l2 5-3 2c1 3 3 5 6 6l2-3 5 2v4c-9 1-18-8-16-16Z\"/>",
+  "widths": [
+   1.8,
+   2.0
+  ]
+ },
+ {
+  "name": "lock",
+  "svg": "<rect x=\"5\" y=\"11\" width=\"14\" height=\"9\" rx=\"2\"/><path d=\"M8 11V8a4 4 0 0 1 8 0v3\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "chevronUp",
+  "svg": "<path d=\"m6 15 6-6 6 6\"/>",
+  "widths": [
+   2.0,
+   1.8
+  ]
+ },
+ {
+  "name": "gauge",
+  "svg": "<path d=\"M4 17a8 8 0 1 1 16 0M12 17l4-5\"/>",
+  "widths": [
+   2.0,
+   1.8
+  ]
+ },
+ {
+  "name": "eye",
+  "svg": "<path d=\"M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "bell",
+  "svg": "<path d=\"M6 16V11a6 6 0 0 1 12 0v5l2 2H4ZM10 21h4\"/>",
+  "aliases": [
+   "<path d=\"M6 16v-5a6 6 0 0 1 12 0v5l2 2H4ZM10 21h4\"/>"
+  ],
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "plus",
+  "svg": "<path d=\"M12 5v14M5 12h14\"/>",
+  "widths": [
+   1.8,
+   2.0
+  ]
+ },
+ {
+  "name": "megaphone",
+  "svg": "<path d=\"M4 10v4h4l8 5V5l-8 5ZM19 9v6\"/>",
+  "widths": [
+   1.8,
+   2.0
+  ]
+ },
+ {
+  "name": "person",
+  "svg": "<path d=\"M12 5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM5 20c0-4 3-5.5 7-5.5s7 1.5 7 5.5\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "server",
+  "svg": "<rect x=\"4\" y=\"4\" width=\"16\" height=\"7\" rx=\"2\"/><rect x=\"4\" y=\"13\" width=\"16\" height=\"7\" rx=\"2\"/><path d=\"M8 7.500h.01M8 16.500h.01\"/>",
+  "aliases": [
+   "<rect x=\"4\" y=\"4\" width=\"16\" height=\"7\" rx=\"2\"/><rect x=\"4\" y=\"13\" width=\"16\" height=\"7\" rx=\"2\"/><path d=\"M8 7.5h.01M8 16.5h.01\"/>"
+  ],
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "shieldCheck",
+  "svg": "<path d=\"M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6Z\"/><path d=\"m9 12 2 2 4-4\"/>",
+  "aliases": [
+   "<path d=\"M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6ZM9 12l2 2 4-4\"/>"
+  ],
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "infoDot",
+  "svg": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 11v6M12 7.5v.5\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "send",
+  "svg": "<path d=\"m4 12 16-8-5 16-3-7Z\"/>",
+  "widths": [
+   2.0,
+   1.8
+  ]
+ },
+ {
+  "name": "trash",
+  "svg": "<path d=\"M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "home",
+  "svg": "<path d=\"m4 11 8-7 8 7v9H4ZM10 20v-6h4v6\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "infoDotShort",
+  "svg": "<path d=\"M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 11v5M12 7.5v.5\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "eyeSmall",
+  "svg": "<path d=\"M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z\"/><circle cx=\"12\" cy=\"12\" r=\"2.5\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "image",
+  "svg": "<path d=\"M4 5h16v14H4ZM4 16l5-5 4 4 3-3 4 4M15 9h.5\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "pencil",
+  "svg": "<path d=\"M4 20h4L19 9l-4-4L4 16ZM13 7l4 4\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "trashWide",
+  "svg": "<path d=\"M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "key",
+  "svg": "<circle cx=\"8\" cy=\"15\" r=\"4\"/><path d=\"m11 12 9-9M16 7l3 3\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "personAdd",
+  "svg": "<circle cx=\"10\" cy=\"8\" r=\"4\"/><path d=\"M3 20c0-4 3-6 7-6s7 2 7 6M19 6v6M16 9h6\"/>",
+  "widths": [
+   1.8,
+   2.0
+  ]
+ },
+ {
+  "name": "close",
+  "svg": "<path d=\"M6 6l12 12M18 6 6 18\"/>",
+  "widths": [
+   2.2,
+   2.0,
+   1.8
+  ]
+ },
+ {
+  "name": "mail",
+  "svg": "<rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/><path d=\"m3 7 9 7 9-7\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "calendar",
+  "svg": "<rect x=\"4\" y=\"5\" width=\"16\" height=\"16\" rx=\"2\"/><path d=\"M4 10h16M8 3v4M16 3v4\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "locate",
+  "svg": "<circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v3M12 19v3M2 12h3M19 12h3\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "copyBack",
+  "svg": "<rect x=\"8\" y=\"8\" width=\"12\" height=\"12\" rx=\"2\"/><path d=\"M16 8V4H4v12h4\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "lockTall",
+  "svg": "<rect x=\"5\" y=\"11\" width=\"14\" height=\"10\" rx=\"2\"/><path d=\"M8 11V8a4 4 0 0 1 8 0v3\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "copy",
+  "svg": "<rect x=\"9\" y=\"9\" width=\"11\" height=\"11\" rx=\"2\"/><path d=\"M5 15V5a1 1 0 0 1 1-1h9\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "lockSmall",
+  "svg": "<path d=\"M6 11h12v9H6ZM8.5 11V8a3.5 3.5 0 0 1 7 0v3\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "globe",
+  "svg": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "route",
+  "svg": "<circle cx=\"6\" cy=\"18\" r=\"2\"/><circle cx=\"18\" cy=\"6\" r=\"2\"/><path d=\"M8 18h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "pinAdd",
+  "svg": "<path d=\"M13 21s-7-6-7-11a7 7 0 0 1 8-6.9M13 21c2-1.7 4.5-4.5 5.500-7.500M18 3v6M15 6h6\"/><circle cx=\"12.5\" cy=\"10\" r=\"2\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "bolt",
+  "svg": "<path d=\"M13 3 5 13h5l-1 8 8-11h-5Z\"/>",
+  "widths": [
+   2.0
+  ]
+ },
+ {
+  "name": "octagonAlert",
+  "svg": "<path d=\"M8 3h8l5 5v8l-5 5H8l-5-5V8ZM12 8v5M12 16v.5\"/>",
+  "widths": [
+   2.0
+  ]
+ },
+ {
+  "name": "devices",
+  "svg": "<rect x=\"3\" y=\"5\" width=\"13\" height=\"10\" rx=\"2\"/><rect x=\"15\" y=\"9\" width=\"6\" height=\"11\" rx=\"1.5\"/><path d=\"M6 19h6\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "history",
+  "svg": "<path d=\"M4 12a8 8 0 1 0 3-6.200M4 4v4h4\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "pinBrand",
+  "svg": "<path d=\"M12 21s7-6 7-11a7 7 0 1 0-14 0c0 5 7 11 7 11Z\"/><circle cx=\"12\" cy=\"10\" r=\"3\"/>",
+  "widths": [
+   2.0
+  ]
+ },
+ {
+  "name": "hourglass",
+  "svg": "<path d=\"M6 3h12M6 21h12M7 3c0 6 5 6 5 9s-5 3-5 9M17 3c0 6-5 6-5 9s5 3 5 9\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "school",
+  "svg": "<path d=\"m2 9 10-5 10 5-10 5ZM6 11v5c3 3 9 3 12 0v-5M22 9v6\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "bubblesSmall",
+  "svg": "<path d=\"M9 5a5 5 0 1 0 0 10A5 5 0 0 0 9 5ZM17 13a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "chat",
+  "svg": "<path d=\"M4 5h16v11H9l-5 4Z\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "more",
+  "svg": "<path d=\"M5 12h.01M12 12h.01M19 12h.01\" stroke-width=\"3\" stroke-linecap=\"round\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "copySquare",
+  "svg": "<rect x=\"9\" y=\"9\" width=\"11\" height=\"11\" rx=\"2\"/><path d=\"M5 15H4V4h11v1\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "personAddLow",
+  "svg": "<circle cx=\"10\" cy=\"8\" r=\"4\"/><path d=\"M3 20c0-4 3-6 7-6 2 0 3.5.5 4.6 1.300M18 14v6M15 17h6\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "help",
+  "svg": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M9.5 9.500a2.5 2.5 0 1 1 3.5 2.300c-.7.4-1 .8-1 1.700M12 16.500h.01\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "logout",
+  "svg": "<path d=\"M10 4H5v16h5M14 8l4 4-4 4M18 12H9\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "gear",
+  "svg": "<circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.600l2.1 2.100M16.3 16.300l2.1 2.100M18.4 5.600l-2.1 2.100M7.7 16.300l-2.1 2.1\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "refreshLoop",
+  "svg": "<path d=\"M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "chart",
+  "svg": "<path d=\"M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "wrench",
+  "svg": "<path d=\"M14 6a4 4 0 0 1 5-2l-2.5 2.5 1 2 2 1L22 7a4 4 0 0 1-5.5 5L9 19.5 4.5 15 12 7.500Z\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "sliders",
+  "svg": "<path d=\"M4 7h10M18 7h2M4 17h4M12 17h8\"/><circle cx=\"16\" cy=\"7\" r=\"2\"/><circle cx=\"10\" cy=\"17\" r=\"2\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "layers",
+  "svg": "<path d=\"m12 3 9 5-9 5-9-5ZM3 13l9 5 9-5\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "refresh",
+  "svg": "<path d=\"M20 11a8 8 0 1 0-2 6M20 4v7h-7\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "compare",
+  "svg": "<path d=\"M4 8h13l-3-3M20 16H7l3 3\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "logoutLeft",
+  "svg": "<path d=\"M14 4h5v16h-5M10 8l-4 4 4 4M6 12h9\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "personLarge",
+  "svg": "<circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M5 20c0-4 3-6 7-6s7 2 7 6\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "database",
+  "svg": "<ellipse cx=\"12\" cy=\"6\" rx=\"7\" ry=\"3\"/><path d=\"M5 6v12c0 1.7 3 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3 3 7 3s7-1.3 7-3\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "undo",
+  "svg": "<path d=\"M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "orbit",
+  "svg": "<circle cx=\"12\" cy=\"12\" r=\"3.5\"/><ellipse cx=\"12\" cy=\"12\" rx=\"10\" ry=\"5\" transform=\"rotate(-30 12 12)\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "gym",
+  "svg": "<path d=\"M7 7v10M4 9v6M17 7v10M20 9v6M7 12h10\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "linkOff",
+  "svg": "<path d=\"M9 15l6-6M10 6l2-2a4 4 0 0 1 6 6l-2 2M14 18l-2 2a4 4 0 0 1-6-6l2-2M4 4l16 16\"/>",
+  "widths": [
+   2.0
+  ]
+ },
+ {
+  "name": "chevronUpWide",
+  "svg": "<path d=\"m5 15 7-7 7 7\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "eyeRound",
+  "svg": "<path d=\"M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "pencilPlain",
+  "svg": "<path d=\"M4 20h4L19 9l-4-4L4 16Z\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "camera",
+  "svg": "<path d=\"M4 8h4l2-3h4l2 3h4v11H4ZM12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "homeDoor",
+  "svg": "<path d=\"M4 11l8-7 8 7v9h-5v-6H9v6H4Z\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "homeRoof",
+  "svg": "<path d=\"M3 11 12 4l9 7M5 10v10h14V10M10 20v-6h4v6\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "friends",
+  "svg": "<circle cx=\"8\" cy=\"8\" r=\"3\"/><circle cx=\"16\" cy=\"8\" r=\"3\"/><path d=\"M3 19c0-3 2-5 5-5s5 2 5 5M13 15c1-1 2-1 3-1 3 0 5 2 5 5\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "ball",
+  "svg": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"m12 8 4 3-1.5 4.5h-5L8 11ZM12 3v5M16 11l4.5-1.5M14.5 15.5 17 20M9.5 15.5 7 20M8 11 3.5 9.5\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "backpack",
+  "svg": "<path d=\"M6 21V10a6 6 0 0 1 12 0v11ZM9 4.8V3h6v1.8M9 21v-6h6v6\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "paw",
+  "svg": "<circle cx=\"6\" cy=\"10\" r=\"2\"/><circle cx=\"10\" cy=\"6\" r=\"2\"/><circle cx=\"14\" cy=\"6\" r=\"2\"/><circle cx=\"18\" cy=\"10\" r=\"2\"/><path d=\"M12 12c-3 0-5 4-4 6s3 1 4 1 3 1 4-1-1-6-4-6Z\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "tree",
+  "svg": "<path d=\"M12 3 6 11h3l-4 6h14l-4-6h3ZM12 17v4\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "plane",
+  "svg": "<path d=\"m3 13 18-8-6 16-3-6Z M12 15l9-10\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "party",
+  "svg": "<path d=\"m4 20 5-13 8 8ZM14 7l2-2M17 11l3-1M12 5V3\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "heart",
+  "svg": "<path d=\"M12 20S4 15 4 9a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 6-8 11-8 11Z\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "share",
+  "svg": "<path d=\"M12 15V4M8 8l4-4 4 4M5 13v7h14v-7\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "stopCircle",
+  "svg": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><rect x=\"9\" y=\"9\" width=\"6\" height=\"6\" rx=\"1\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "play",
+  "svg": "<path d=\"M8 5v14l11-7Z\"/>",
+  "filled": true
+ },
+ {
+  "name": "errorCircle",
+  "svg": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"m9 9 6 6M15 9l-6 6\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "list",
+  "svg": "<path d=\"M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "battery",
+  "svg": "<rect x=\"3\" y=\"8\" width=\"16\" height=\"9\" rx=\"2\"/><path d=\"M22 11v3M6 11v3M9 11v3\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "bubbles",
+  "svg": "<circle cx=\"9\" cy=\"14\" r=\"6\"/><circle cx=\"17\" cy=\"7\" r=\"4\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "gaugeWide",
+  "svg": "<path d=\"M4 18a9 9 0 1 1 16 0M12 14l4-5\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "qr",
+  "svg": "<path d=\"M4 4h6v6H4ZM14 4h6v6h-6ZM4 14h6v6H4ZM14 14h3v3h-3ZM20 14v6h-6\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "directions",
+  "svg": "<path d=\"m3 11 18-8-8 18-2-8Z\"/>",
+  "widths": [
+   2.0
+  ]
+ },
+ {
+  "name": "search",
+  "svg": "<circle cx=\"11\" cy=\"11\" r=\"7\"/><path d=\"m16 16 5 5\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "contactCard",
+  "svg": "<rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/><circle cx=\"9\" cy=\"11\" r=\"2\"/><path d=\"M6 16c.5-2 5.5-2 6 0M14 10h4M14 14h4\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "chatAlert",
+  "svg": "<path d=\"M4 5h16v11H9l-5 4ZM12 8v3M12 13v.5\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "playOutline",
+  "svg": "<path d=\"M7 5l12 7-12 7Z\"/>",
+  "widths": [
+   2.0
+  ]
+ },
+ {
+  "name": "monitor",
+  "svg": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"12\" rx=\"2\"/><path d=\"M9 20h6M12 16v4\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "searchSmall",
+  "svg": "<circle cx=\"11\" cy=\"11\" r=\"6.5\"/><path d=\"m16 16 4 4\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "link",
+  "svg": "<path d=\"M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "checkHeavy",
+  "svg": "<path d=\"m5 12 4 4L19 6\"/>",
+  "widths": [
+   3.0
+  ]
+ },
+ {
+  "name": "walk",
+  "svg": "<circle cx=\"13\" cy=\"4\" r=\"2\"/><path d=\"m9 21 3-6-1-6 4 3 3 1M11 9 8 11v3M12 15l3 3v3\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "power",
+  "svg": "<path d=\"M12 3v8M7 6a8 8 0 1 0 10 0\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "openExternal",
+  "svg": "<path d=\"M14 4h6v6M20 4l-9 9M18 14v6H4V6h6\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "shareBox",
+  "svg": "<path d=\"M12 15V3M8 7l4-4 4 4M6 12v8h12v-8\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "watch",
+  "svg": "<rect x=\"6\" y=\"6\" width=\"12\" height=\"12\" rx=\"3\"/><path d=\"M9 6l1-3h4l1 3M9 18l1 3h4l1-3\"/>",
+  "widths": [
+   1.8
+  ]
+ },
+ {
+  "name": "cloudOff",
+  "svg": "<path d=\"M9 6.500A6 6 0 0 1 18 10a4 4 0 0 1 2.500 6.800M6.500 9.500A4.500 4.500 0 0 0 7 18.500h9.500M4 4l16 16\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "sync",
+  "svg": "<path d=\"M5 11a7 7 0 0 1 12.500-3.500L20 10M20 5v5h-5M19 13a7 7 0 0 1-12.500 3.500L4 14M4 19v-5h5\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "eyeOff",
+  "svg": "<path d=\"M5 8.500C3 10.300 2 12 2 12s3.500 6 10 6c1.500 0 2.800-.3 4-.8M9.500 6.300C10.300 6.100 11.100 6 12 6c6.500 0 10 6 10 6s-.9 1.500-2.600 3.100M4 4l16 16\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "bellOff",
+  "svg": "<path d=\"M6.500 9A6 6 0 0 0 6 11v5l-2 2h13M9 5.800A6 6 0 0 1 18 11v3M10 21h4M4 4l16 16\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "pinOff",
+  "svg": "<path d=\"M6 6.500A7 7 0 0 0 5 10c0 5 7 11 7 11s2.300-2 4.300-4.700M8.500 4A7 7 0 0 1 19 10c0 1-.3 2.100-.8 3.100M4 4l16 16\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "minus",
+  "svg": "<path d=\"M5 12h14\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "arrowRight",
+  "svg": "<path d=\"M4 12h16M14 6l6 6-6 6\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "arrowLeft",
+  "svg": "<path d=\"M20 12H4M10 6l-6 6 6 6\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "arrowUp",
+  "svg": "<path d=\"M12 20V4M6 10l6-6 6 6\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "arrowDown",
+  "svg": "<path d=\"M12 4v16M6 14l6 6 6-6\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "moon",
+  "svg": "<path d=\"M20 14.500A8.500 8.500 0 0 1 9.500 4 8.500 8.500 0 1 0 20 14.500Z\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "sun",
+  "svg": "<circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.400 1.400M18.400 5.600 17 7M7 17l-1.400 1.400\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "bike",
+  "svg": "<circle cx=\"6\" cy=\"16\" r=\"3.500\"/><circle cx=\"18\" cy=\"16\" r=\"3.500\"/><path d=\"M6 16l4-7h5l3 7M10 9l3.500 7M8.500 7h3M15 9l-1-3h2.500\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "boat",
+  "svg": "<path d=\"M4 14h16l-3 6H7ZM12 3v11M12 4l6 7h-6\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "download",
+  "svg": "<path d=\"M12 4v11M8 11l4 4 4-4M5 16v4h14v-4\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "batteryLow",
+  "svg": "<rect x=\"3\" y=\"8\" width=\"16\" height=\"9\" rx=\"2\"/><path d=\"M22 11v3M6 11v3\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "batteryFull",
+  "svg": "<rect x=\"3\" y=\"8\" width=\"16\" height=\"9\" rx=\"2\"/><path d=\"M22 11v3M6 11v3M9 11v3M12 11v3M15 11v3\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "batteryCharging",
+  "svg": "<path d=\"M8 8H5a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h2M14 8h3a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-4M22 11v3M12 6l-4 7h5l-3 6\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "star",
+  "svg": "<path d=\"m12 3 2.700 5.700 6.300.8-4.600 4.300 1.200 6.200-5.600-3-5.600 3 1.200-6.200L3 9.500l6.300-.8Z\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "flag",
+  "svg": "<path d=\"M6 21V4h12l-3 4 3 4H6\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "map",
+  "svg": "<path d=\"m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2ZM9 4v14M15 6v14\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "lockOpen",
+  "svg": "<rect x=\"5\" y=\"11\" width=\"14\" height=\"9\" rx=\"2\"/><path d=\"M8 11V8a4 4 0 0 1 7.700-1.500\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "block",
+  "svg": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"m5.700 5.700 12.600 12.600\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "paste",
+  "svg": "<path d=\"M9 5H5v16h14V5h-4M9 3h6v4H9ZM9 12h6M9 16h4\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "timer",
+  "svg": "<circle cx=\"12\" cy=\"13\" r=\"8\"/><path d=\"M12 9v4l2.500 2M9.500 2h5\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "fingerprint",
+  "svg": "<path d=\"M5 9a8 8 0 0 1 14 0M4 14c.7-4.500 3.700-7 8-7s7.300 3 7.500 7.500M7.500 18c.6-1.500.8-3 .8-4a3.700 3.700 0 0 1 7.400 0c0 2-.2 4-.8 6M12 14c0 3-.6 5-1.500 7\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "code",
+  "svg": "<path d=\"m8 7-5 5 5 5M16 7l5 5-5 5M13.500 5l-3 14\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "doc",
+  "svg": "<path d=\"M6 3h8l4 4v14H6ZM14 3v4h4M9 12h6M9 16h6\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ },
+ {
+  "name": "plug",
+  "svg": "<path d=\"M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0ZM12 17v4\"/>",
+  "widths": [
+   1.8
+  ],
+  "extra": true
+ }
+]

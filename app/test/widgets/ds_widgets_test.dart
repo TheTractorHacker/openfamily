@@ -52,7 +52,12 @@ void main() {
         ),
       ),
     );
-    expect(tester.getSize(find.byType(DsMapButton)).width, 48);
+    // Drawn 44 dp like the mockups; the area screen readers and the accessibility scanner see
+    // is still 48.
+    expect(tester.getSize(find.byType(DsMapButton)).width, 44);
+    final Rect area = tester.getSemantics(find.byType(DsMapButton)).rect;
+    expect(area.width, greaterThanOrEqualTo(48));
+    expect(area.height, greaterThanOrEqualTo(48));
     await tester.tap(find.byType(DsMapButton));
     expect(taps, 1);
     expect(find.bySemanticsLabel('Layers'), findsOneWidget);
@@ -75,7 +80,7 @@ void main() {
     await tester.tap(find.text('Location sharing'));
     await tester.pump();
     expect(value, isTrue);
-    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    expect(tester.widget<DsToggle>(find.byType(DsToggle)).value, isTrue);
   });
 
   testWidgets('segmented tabs report the tapped index', (tester) async {

@@ -50,7 +50,7 @@ void main() {
       final FakeProcessingController c = FakeProcessingController(FakeProcessingController.snapshot(
           lanes: const <String, int>{pA: E2ee.lineServer, pB: E2ee.linePhone}, unverified: const <String>{pB}));
       await pumpScreen(t, ProcessingScreen(circle: adminCircle, controller: c), size: const Size(390, 6000));
-      expect(txt('MEMBERS NOT YET ON THE SERVER'), findsOneWidget);
+      expect(txt('Members not yet on the server'), findsOneWidget);
       expect(find.byKey(Key('not-on-server-$pB')), findsOneWidget);
       expect(find.byKey(Key('not-on-server-$pA')), findsNothing);
       expect(txt('Uses the phone (has not chosen)'), findsWidgets);
@@ -66,7 +66,7 @@ void main() {
     testWidgets('ordinary members do not get the list', (t) async {
       final FakeProcessingController c = FakeProcessingController(FakeProcessingController.snapshot(me: pB, admin: false), me: pB);
       await pumpScreen(t, ProcessingScreen(circle: memberCircle, controller: c));
-      expect(txt('MEMBERS NOT YET ON THE SERVER'), findsNothing);
+      expect(txt('Members not yet on the server'), findsNothing);
     });
   });
 
@@ -79,7 +79,7 @@ void main() {
       expect(find.byKey(const Key('delete-all')), findsNothing, reason: 'whole-circle deletion is for admins');
       expect(find.byKey(const Key('delete-mine')), findsOneWidget);
       expect(find.byKey(const Key('proc-phone-note')), findsOneWidget);
-      final Switch sw = t.widget<Switch>(find.descendant(of: find.byKey(const Key('my-lane-switch')), matching: find.byType(Switch)));
+      final DsToggle sw = t.widget<DsToggle>(find.descendant(of: find.byKey(const Key('my-lane-switch')), matching: find.byType(DsToggle)));
       expect(sw.onChanged, isNotNull);
       expect(sw.value, isFalse);
     });
@@ -90,7 +90,7 @@ void main() {
       await pumpScreen(t, ProcessingScreen(circle: memberCircle, controller: c));
       expect(find.byKey(const Key('delete-all')), findsNothing);
       await t.ensureVisible(find.byKey(const Key('my-lane-switch')));
-      await t.tap(find.descendant(of: find.byKey(const Key('my-lane-switch')), matching: find.byType(Switch)));
+      await t.tap(find.descendant(of: find.byKey(const Key('my-lane-switch')), matching: find.byType(DsToggle)));
       await t.pumpAndSettle();
       expect(find.text('Keep your data on your phone only?'), findsOneWidget);
       expect(txt('may use more battery'), findsOneWidget);
@@ -105,7 +105,7 @@ void main() {
       await t.tap(find.text('Cancel'));
       await t.pumpAndSettle();
       expect(c.calls.where((String x) => x.startsWith('lane')), isEmpty);
-      await t.tap(find.descendant(of: find.byKey(const Key('my-lane-switch')), matching: find.byType(Switch)));
+      await t.tap(find.descendant(of: find.byKey(const Key('my-lane-switch')), matching: find.byType(DsToggle)));
       await t.pumpAndSettle();
       await t.tap(find.byKey(const Key('optout-delete-copies')));
       await t.pumpAndSettle();
@@ -118,7 +118,7 @@ void main() {
       final FakeProcessingController c = FakeProcessingController(FakeProcessingController.snapshot(me: pB, admin: false), me: pB);
       await pumpScreen(t, ProcessingScreen(circle: memberCircle, controller: c));
       await t.ensureVisible(find.byKey(const Key('my-lane-switch')));
-      await t.tap(find.descendant(of: find.byKey(const Key('my-lane-switch')), matching: find.byType(Switch)));
+      await t.tap(find.descendant(of: find.byKey(const Key('my-lane-switch')), matching: find.byType(DsToggle)));
       await t.pumpAndSettle();
       expect(find.text('Let the server process your data?'), findsOneWidget);
       expect(txt('Anyone who runs or backs up this server can read'), findsWidgets);
@@ -126,7 +126,7 @@ void main() {
       await t.tap(find.text('Cancel'));
       await t.pumpAndSettle();
       expect(c.calls.where((String x) => x.startsWith('lane')), isEmpty);
-      await t.tap(find.descendant(of: find.byKey(const Key('my-lane-switch')), matching: find.byType(Switch)));
+      await t.tap(find.descendant(of: find.byKey(const Key('my-lane-switch')), matching: find.byType(DsToggle)));
       await t.pumpAndSettle();
       await t.tap(find.text('Allow'));
       await t.pumpAndSettle();
@@ -185,7 +185,7 @@ void main() {
       final FakeProcessingController c = FakeProcessingController(FakeProcessingController.snapshot(me: pB, admin: false, assist: false), me: pB);
       await pumpScreen(t, ProcessingScreen(circle: memberCircle, controller: c));
       expect(txt('Server processing is off for this circle'), findsWidgets);
-      final Switch sw = t.widget<Switch>(find.descendant(of: find.byKey(const Key('my-lane-switch')), matching: find.byType(Switch)));
+      final DsToggle sw = t.widget<DsToggle>(find.descendant(of: find.byKey(const Key('my-lane-switch')), matching: find.byType(DsToggle)));
       expect(sw.onChanged, isNull);
       expect(find.text('Phones only'), findsOneWidget);
     });
@@ -256,7 +256,7 @@ void main() {
       await pumpScreen(t, ProcessingScreen(circle: adminCircle, controller: c));
       expect(find.byKey(const Key('legacy-open-upgrade')), findsOneWidget);
       expect(find.byKey(const Key('proc-admin-only')), findsNothing);
-      final Switch sw = t.widget<Switch>(find.descendant(of: find.byKey(const Key('my-lane-switch')), matching: find.byType(Switch)));
+      final DsToggle sw = t.widget<DsToggle>(find.descendant(of: find.byKey(const Key('my-lane-switch')), matching: find.byType(DsToggle)));
       expect(sw.onChanged, isNull, reason: 'a legacy circle uses the old settings until upgraded');
     });
 
@@ -275,7 +275,7 @@ void main() {
       final FakeProcessingController c = FakeProcessingController(FakeProcessingController.snapshot(me: pB, admin: false), me: pB);
       await pumpScreen(t, ProcessingPolicyScreen(circle: memberCircle, controller: c));
       expect(find.byKey(const Key('policy-readonly')), findsOneWidget);
-      final Switch sw = t.widget<Switch>(find.descendant(of: find.byKey(const Key('policy-assist-switch')), matching: find.byType(Switch)));
+      final DsToggle sw = t.widget<DsToggle>(find.descendant(of: find.byKey(const Key('policy-assist-switch')), matching: find.byType(DsToggle)));
       expect(sw.onChanged, isNull);
       expect(sw.value, isTrue);
       await t.tap(find.byKey(const Key('opt-required')));
@@ -288,7 +288,7 @@ void main() {
     testWidgets('admin turns it on after the full disclosure; server is the default for members (section 24)', (t) async {
       final FakeProcessingController c = FakeProcessingController(FakeProcessingController.snapshot(assist: false));
       await pumpScreen(t, ProcessingPolicyScreen(circle: adminCircle, controller: c));
-      await t.tap(find.descendant(of: find.byKey(const Key('policy-assist-switch')), matching: find.byType(Switch)));
+      await t.tap(find.descendant(of: find.byKey(const Key('policy-assist-switch')), matching: find.byType(DsToggle)));
       await t.pumpAndSettle();
       expect(find.text('Turn on server processing for this circle?'), findsOneWidget);
       expect(txt('Each member decides for themselves'), findsOneWidget);
@@ -297,7 +297,7 @@ void main() {
       await t.tap(find.text('Cancel'));
       await t.pumpAndSettle();
       expect(c.calls.where((String x) => x.startsWith('policy')), isEmpty);
-      await t.tap(find.descendant(of: find.byKey(const Key('policy-assist-switch')), matching: find.byType(Switch)));
+      await t.tap(find.descendant(of: find.byKey(const Key('policy-assist-switch')), matching: find.byType(DsToggle)));
       await t.pumpAndSettle();
       await t.tap(find.text('Turn on'));
       await t.pumpAndSettle();
@@ -309,7 +309,7 @@ void main() {
       await pumpScreen(t, ProcessingPolicyScreen(circle: adminCircle, controller: c));
       expect(find.byKey(const Key('policy-blocked')), findsOneWidget);
       expect(txt('Sam\'s app is out of date and cannot use this yet.'), findsOneWidget);
-      final Switch sw = t.widget<Switch>(find.descendant(of: find.byKey(const Key('policy-assist-switch')), matching: find.byType(Switch)));
+      final DsToggle sw = t.widget<DsToggle>(find.descendant(of: find.byKey(const Key('policy-assist-switch')), matching: find.byType(DsToggle)));
       expect(sw.onChanged, isNull);
     });
 
@@ -347,7 +347,7 @@ void main() {
     testWidgets('turning it off warns that copies stay and is not destructive-styled as consent', (t) async {
       final FakeProcessingController c = FakeProcessingController(FakeProcessingController.snapshot());
       await pumpScreen(t, ProcessingPolicyScreen(circle: adminCircle, controller: c));
-      await t.tap(find.descendant(of: find.byKey(const Key('policy-assist-switch')), matching: find.byType(Switch)));
+      await t.tap(find.descendant(of: find.byKey(const Key('policy-assist-switch')), matching: find.byType(DsToggle)));
       await t.pumpAndSettle();
       expect(find.text('Turn off server processing?'), findsOneWidget);
       expect(txt('not deleted automatically'), findsOneWidget);
@@ -359,7 +359,7 @@ void main() {
     testWidgets('legacy circle: editing is blocked until upgraded', (t) async {
       final FakeProcessingController c = FakeProcessingController(FakeProcessingController.snapshot(legacy: true, assist: false));
       await pumpScreen(t, ProcessingPolicyScreen(circle: adminCircle, controller: c));
-      final Switch sw = t.widget<Switch>(find.descendant(of: find.byKey(const Key('policy-assist-switch')), matching: find.byType(Switch)));
+      final DsToggle sw = t.widget<DsToggle>(find.descendant(of: find.byKey(const Key('policy-assist-switch')), matching: find.byType(DsToggle)));
       expect(sw.onChanged, isNull);
       expect(txt('Upgrade it first'), findsOneWidget);
     });

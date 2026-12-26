@@ -3,14 +3,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'accent.dart';
+import 'ds_colors.dart';
+import 'orb_icons.dart';
 import 'tokens.dart';
 export 'accent.dart';
+export 'ds_colors.dart';
+export 'orb_icons.dart';
 export 'tokens.dart';
 
 /// Brand tokens for Orbitly.
 ///
-/// Light is Ice (lime on blue-grey paper). Dark is Night (brighter lime on
-/// charcoal). Lime is the action color — buttons and pins — not a wash.
+/// Dark is the approved mockup palette (near-black page, #171717 cards, bright lime);
+/// light keeps the same roles on near-white paper. Lime is the action color, buttons
+/// and pins, not a wash. New code takes its colours from [DsColors]; the constants here
+/// serve map drawing, watch / widget snapshots and older call sites.
 abstract final class AppColors {
   /// Ice / light lime fill.
   static const Color accent = Color(0xFF8FD400);
@@ -22,7 +28,7 @@ abstract final class AppColors {
   static const Color accentPressed = Color(0xFF78B400);
 
   /// Ink on a lime fill. White on lime fails AA.
-  static const Color onAccent = Color(0xFF111827);
+  static const Color onAccent = Color(0xFF0A0A0A);
 
   /// Lime dark enough to use as a glyph or label on Ice paper (AA).
   static const Color accentInk = Color(0xFF3F6212);
@@ -44,7 +50,7 @@ abstract final class AppColors {
   static const Color accuracyBlue = Color(0xFF3B82F6);
   static const Color statusGrey = Color(0xFF8E8E93);
   static const Color statusRed = Color(0xFFFF3B30);
-  static const Color sosRed = Color(0xFFE53935);
+  static const Color sosRed = Color(0xFFDC2626);
   static const Color sosIntenseRed = Color(0xFFD50000);
   static const Color starYellow = Color(0xFFFFC107);
 
@@ -56,18 +62,18 @@ abstract final class AppColors {
   /// over a white casing for busy urban tiles.
   static const Color historyTrail = Color(0xFF7C3AED);
 
-  static const Color icePaper = Color(0xFFEEF2F6);
-  static const Color iceSurface = Color(0xFFF8FAFC);
-  static const Color iceInk = Color(0xFF111827);
-  static const Color iceMuted = Color(0xFF3F5560);
-  static const Color iceBorder = Color(0xFFC9D4DF);
+  static const Color icePaper = Color(0xFFF4F4F5);
+  static const Color iceSurface = Color(0xFFFFFFFF);
+  static const Color iceInk = Color(0xFF0A0A0A);
+  static const Color iceMuted = Color(0xFF525252);
+  static const Color iceBorder = Color(0xFFE4E4E7);
   static const Color iceDot = Color(0x1F0F172A);
 
-  static const Color nightPaper = Color(0xFF1C1E22);
-  static const Color nightSurface = Color(0xFF2A2D33);
-  static const Color nightInk = Color(0xFFF4F5F7);
-  static const Color nightMuted = Color(0xFFC0C6CF);
-  static const Color nightBorder = Color(0xFF3F444C);
+  static const Color nightPaper = Color(0xFF0A0A0A);
+  static const Color nightSurface = Color(0xFF171717);
+  static const Color nightInk = Color(0xFFFAFAFA);
+  static const Color nightMuted = Color(0xFFA3A3A3);
+  static const Color nightBorder = Color(0xFF2E2E2E);
   static const Color nightDot = Color(0x29FFFFFF);
 
   /// Light-only fallbacks for older hardcoded surfaces.
@@ -215,54 +221,97 @@ ThemeData buildAppTheme() => buildLightTheme();
 ThemeData buildLightTheme({Color? accent}) {
   final BrandTheme brand = iceBrandFor(accent);
   return _buildTheme(
-    brightness: Brightness.light,
     brand: brand,
-    primary: brand.accent,
+    colors: DsColors.light.withAccent(accent: brand.accent, ink: brand.accentInk, onAccent: brand.onAccent),
     seed: accent ?? AppColors.accent,
-    surface: AppColors.iceSurface,
-    paper: AppColors.icePaper,
-    onSurface: AppColors.iceInk,
-    muted: AppColors.iceMuted,
-    overlay: systemOverlayFor(Brightness.light),
   );
 }
 
 ThemeData buildDarkTheme({Color? accent}) {
   final BrandTheme brand = nightBrandFor(accent);
   return _buildTheme(
-    brightness: Brightness.dark,
     brand: brand,
-    primary: brand.accent,
+    colors: DsColors.dark.withAccent(accent: brand.accent, ink: brand.accentInk, onAccent: brand.onAccent),
     seed: accent ?? AppColors.accent,
-    surface: AppColors.nightSurface,
-    paper: AppColors.nightPaper,
-    onSurface: AppColors.nightInk,
-    muted: AppColors.nightMuted,
-    overlay: systemOverlayFor(Brightness.dark),
+  );
+}
+
+/// Every Material text role in Inter without letter spacing, so a plain [Text] or a
+/// stock Material widget reads like the mockups.
+TextTheme _textTheme(DsColors c) {
+  TextStyle t(double size, FontWeight w, double line, [Color? color]) => TextStyle(
+        fontFamily: AppType.family,
+        fontSize: size,
+        fontWeight: w,
+        height: line / size,
+        letterSpacing: 0,
+        leadingDistribution: TextLeadingDistribution.even,
+        color: color ?? c.text,
+      );
+  return TextTheme(
+    displayLarge: t(52, FontWeight.w700, 60),
+    displayMedium: t(36, FontWeight.w700, 44),
+    displaySmall: t(28, FontWeight.w700, 34),
+    headlineLarge: t(28, FontWeight.w700, 34),
+    headlineMedium: t(24, FontWeight.w700, 30),
+    headlineSmall: t(20, FontWeight.w700, 26),
+    titleLarge: t(20, FontWeight.w700, 26),
+    titleMedium: t(16, FontWeight.w600, 20),
+    titleSmall: t(14, FontWeight.w600, 20),
+    bodyLarge: t(15, FontWeight.w400, 20),
+    bodyMedium: t(14, FontWeight.w400, 20),
+    bodySmall: t(12, FontWeight.w400, 16, c.muted),
+    labelLarge: t(15, FontWeight.w600, 20),
+    labelMedium: t(12, FontWeight.w600, 16),
+    labelSmall: t(11, FontWeight.w500, 14),
   );
 }
 
 ThemeData _buildTheme({
-  required Brightness brightness,
   required BrandTheme brand,
-  required Color primary,
+  required DsColors colors,
   required Color seed,
-  required Color surface,
-  required Color paper,
-  required Color onSurface,
-  required Color muted,
-  required SystemUiOverlayStyle overlay,
 }) {
+  final DsColors c = colors;
+  final SystemUiOverlayStyle overlay = systemOverlayFor(c.brightness);
+  final TextTheme text = _textTheme(c);
   final ColorScheme scheme = ColorScheme.fromSeed(
     seedColor: seed,
-    brightness: brightness,
-    primary: primary,
-    onPrimary: brand.onAccent,
-    secondary: AppColors.sky,
-    surface: surface,
-    onSurface: onSurface,
-    onSurfaceVariant: muted,
+    brightness: c.brightness,
+    primary: c.accent,
+    onPrimary: c.onAccent,
+    primaryContainer: c.selected,
+    onPrimaryContainer: c.text,
+    secondary: c.isDark ? c.infoAccent : AppColors.sky,
+    secondaryContainer: c.selected,
+    onSecondaryContainer: c.text,
+    error: c.isDark ? c.dangerAccent : c.danger,
+    onError: c.isDark ? c.onAccent : Colors.white,
+    errorContainer: c.dangerSoft,
+    onErrorContainer: c.dangerText,
+    surface: c.card,
+    onSurface: c.text,
+    onSurfaceVariant: c.muted,
+    surfaceTint: Colors.transparent,
+    surfaceContainerLowest: c.page,
+    surfaceContainerLow: c.card,
+    surfaceContainer: c.card,
+    surfaceContainerHigh: c.raised,
+    surfaceContainerHighest: c.selected,
+    outline: c.faint,
+    outlineVariant: c.borderStrong,
+    inverseSurface: c.isDark ? c.raised : c.text,
+    onInverseSurface: const Color(0xFFFAFAFA),
+    scrim: Colors.black,
   );
+
+  OutlineInputBorder field(Color color, [double width = 1]) => OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        borderSide: BorderSide(color: color, width: width),
+      );
+  final RoundedRectangleBorder buttonShape =
+      RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.button));
+  final BorderSide outline = BorderSide(color: c.borderStrong);
 
   return ThemeData(
     // One calm transition everywhere (the same fade-and-slide on every platform), so settings screens feel alike.
@@ -274,154 +323,312 @@ ThemeData _buildTheme({
       TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
     }),
     useMaterial3: true,
-    brightness: brightness,
+    brightness: c.brightness,
+    fontFamily: AppType.family,
+    textTheme: text,
     colorScheme: scheme,
-    scaffoldBackgroundColor: paper,
-    extensions: <ThemeExtension<dynamic>>[brand],
+    scaffoldBackgroundColor: c.page,
+    canvasColor: c.card,
+    dividerColor: c.divider,
+    extensions: <ThemeExtension<dynamic>>[brand, c],
+    // Screens that still use a stock AppBar (and package pages such as the licence
+    // list) get the mockup header: square back button, 24 / 700 title, page colour.
     appBarTheme: AppBarTheme(
-      backgroundColor: paper,
-      foregroundColor: onSurface,
+      backgroundColor: c.page,
+      foregroundColor: c.text,
+      surfaceTintColor: Colors.transparent,
       elevation: 0,
+      scrolledUnderElevation: 0,
+      centerTitle: false,
+      toolbarHeight: 60,
+      titleSpacing: AppSpace.md,
+      titleTextStyle: AppType.pageTitle.copyWith(color: c.text),
       systemOverlayStyle: overlay,
     ),
+    actionIconTheme: ActionIconThemeData(
+      backButtonIconBuilder: (BuildContext context) => Container(
+        width: 40,
+        height: 40,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: c.card,
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          border: Border.all(color: c.border),
+        ),
+        child: const Icon(OrbIcons.back, size: 20),
+      ),
+      closeButtonIconBuilder: (BuildContext context) => const Icon(OrbIcons.closeW20, size: 20),
+    ),
+    iconTheme: IconThemeData(color: c.text, size: 20),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: brand.sheet,
-      contentPadding: const EdgeInsets.symmetric(
-        horizontal: AppSpace.lg,
-        vertical: AppSpace.lg,
-      ),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        borderSide: BorderSide(color: muted.withValues(alpha: 0.45)),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        borderSide: BorderSide(color: muted.withValues(alpha: 0.45)),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        borderSide: BorderSide(color: brand.accentInk, width: 2),
-      ),
-      errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        borderSide: const BorderSide(color: AppColors.sosRed, width: 1.5),
-      ),
-      focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        borderSide: const BorderSide(color: AppColors.sosRed, width: 2),
-      ),
-      floatingLabelStyle: TextStyle(
-        color: brand.accentInk,
-        fontWeight: FontWeight.w700,
-      ),
+      fillColor: c.card,
+      isDense: true,
+      // 52 dp tall at normal text size (20 dp line), growing with the text.
+      // Material adds 4 dp of its own at each side: 11 + 4 = the mockups' 14 plus border.
+      contentPadding: const EdgeInsets.symmetric(horizontal: 11, vertical: AppSpace.lg),
+      hintStyle: text.bodyLarge!.copyWith(color: c.faint),
+      labelStyle: text.bodyLarge!.copyWith(color: c.muted),
+      helperStyle: AppType.helper.copyWith(color: c.muted),
+      helperMaxLines: 4,
+      errorStyle: AppType.helper.copyWith(color: c.dangerLink),
+      errorMaxLines: 4,
+      prefixIconColor: c.muted,
+      suffixIconColor: c.muted,
+      border: field(c.borderStrong),
+      enabledBorder: field(c.borderStrong),
+      disabledBorder: field(c.border),
+      focusedBorder: field(c.accentInk),
+      errorBorder: field(c.dangerAccent),
+      focusedErrorBorder: field(c.dangerAccent, 1.5),
+      floatingLabelStyle: AppType.label.copyWith(color: c.accentInk),
+    ),
+    textSelectionTheme: TextSelectionThemeData(
+      cursorColor: c.accentInk,
+      selectionColor: c.accent.withValues(alpha: 0.3),
+      selectionHandleColor: c.accent,
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
         minimumSize: const Size(kMinTarget, kMinTarget),
-        foregroundColor: brand.accentInk,
+        foregroundColor: c.accentInk,
+        textStyle: text.titleSmall,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.md)),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: primary,
-        foregroundColor: brand.onAccent,
+        backgroundColor: c.accent,
+        foregroundColor: c.onAccent,
+        disabledBackgroundColor: c.selected,
+        disabledForegroundColor: c.faint,
         minimumSize: const Size(64, kMinTarget),
-        shape: const StadiumBorder(),
+        textStyle: text.labelLarge!.copyWith(fontWeight: FontWeight.w700),
+        shape: buttonShape,
       ),
     ),
-    cardTheme: CardThemeData(
-      color: brand.sheet,
-      elevation: 0,
-      surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        side: BorderSide(color: muted.withValues(alpha: 0.3)),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: c.card,
+        foregroundColor: c.text,
+        elevation: 0,
+        minimumSize: const Size(64, kMinTarget),
+        textStyle: text.labelLarge,
+        shape: buttonShape.copyWith(side: outline),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        foregroundColor: brand.accentInk,
+        foregroundColor: c.text,
         minimumSize: const Size(64, kMinTarget),
-        shape: const StadiumBorder(),
-        side: BorderSide(color: muted.withValues(alpha: 0.5)),
+        textStyle: text.labelLarge,
+        shape: buttonShape,
+        side: outline,
       ),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        textStyle: const WidgetStatePropertyAll<TextStyle>(AppType.label),
+        side: WidgetStatePropertyAll<BorderSide>(BorderSide(color: c.border)),
+        shape: WidgetStatePropertyAll<OutlinedBorder>(
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.md))),
+        backgroundColor: WidgetStateProperty.resolveWith((Set<WidgetState> s) =>
+            s.contains(WidgetState.selected) ? c.selected : c.inset),
+        foregroundColor: WidgetStateProperty.resolveWith((Set<WidgetState> s) =>
+            s.contains(WidgetState.selected) ? c.text : c.muted),
+      ),
+    ),
+    cardTheme: CardThemeData(
+      color: c.card,
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        side: BorderSide(color: c.border),
+      ),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: c.card,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      barrierColor: DsColors.scrim,
+      insetPadding: const EdgeInsets.all(AppSpace.xxl),
+      titleTextStyle: AppType.title.copyWith(color: c.text),
+      contentTextStyle: AppType.text.copyWith(color: c.textSecondary),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        side: BorderSide(color: c.border),
+      ),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: c.card,
+      modalBackgroundColor: c.card,
+      modalBarrierColor: DsColors.scrim,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      modalElevation: 0,
+      dragHandleColor: c.handle,
+      dragHandleSize: const Size(36, 4),
+      shape: const RoundedRectangleBorder(borderRadius: AppRadius.sheet),
+      clipBehavior: Clip.antiAlias,
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: c.raised,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      textStyle: text.bodyLarge,
+      labelTextStyle: WidgetStatePropertyAll<TextStyle?>(text.bodyLarge),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.button), side: outline),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: c.isDark ? c.raised : c.text,
+      contentTextStyle: AppType.text.copyWith(color: const Color(0xFFFAFAFA)),
+      actionTextColor: c.isDark ? c.accentInk : const Color(0xFFBEF264),
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.button), side: outline),
+    ),
+    tooltipTheme: TooltipThemeData(
+      textStyle: AppType.helper.copyWith(color: const Color(0xFFFAFAFA)),
+      decoration: BoxDecoration(
+        color: const Color(0xFF2A2A2D),
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+      ),
+    ),
+    dividerTheme: DividerThemeData(color: c.divider, thickness: 1, space: 1),
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      color: c.accentInk,
+      linearTrackColor: c.selected,
+      linearMinHeight: 6,
+      borderRadius: BorderRadius.circular(AppRadius.pill),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: brand.sheet,
+      backgroundColor: c.nav,
       surfaceTintColor: Colors.transparent,
-      indicatorColor: primary.withValues(alpha: 0.28),
-      height: 68,
-      iconTheme: WidgetStateProperty.resolveWith((states) {
-        return IconThemeData(
-          size: 26,
-          color: states.contains(WidgetState.selected) ? onSurface : muted,
-        );
-      }),
-      labelTextStyle: WidgetStateProperty.resolveWith((states) {
-        return TextStyle(
-          fontSize: 12,
-          fontWeight: states.contains(WidgetState.selected)
-              ? FontWeight.w800
-              : FontWeight.w600,
-          color: states.contains(WidgetState.selected) ? onSurface : muted,
-        );
-      }),
+      indicatorColor: Colors.transparent,
+      height: 72,
+      iconTheme: WidgetStateProperty.resolveWith((Set<WidgetState> s) =>
+          IconThemeData(size: 22, color: s.contains(WidgetState.selected) ? c.accentInk : c.muted)),
+      labelTextStyle: WidgetStateProperty.resolveWith((Set<WidgetState> s) => AppType.caption.copyWith(
+            fontWeight: s.contains(WidgetState.selected) ? FontWeight.w600 : FontWeight.w400,
+            color: s.contains(WidgetState.selected) ? c.accentInk : c.muted,
+          )),
     ),
     navigationRailTheme: NavigationRailThemeData(
-      backgroundColor: brand.sheet,
-      indicatorColor: primary.withValues(alpha: 0.28),
-      selectedIconTheme: IconThemeData(size: 26, color: onSurface),
-      unselectedIconTheme: IconThemeData(size: 26, color: muted),
-      selectedLabelTextStyle: TextStyle(
-        fontSize: 12,
-        fontWeight: FontWeight.w800,
-        color: onSurface,
-      ),
-      unselectedLabelTextStyle: TextStyle(
-        fontSize: 12,
-        fontWeight: FontWeight.w600,
-        color: muted,
-      ),
+      backgroundColor: c.nav,
+      indicatorColor: Colors.transparent,
+      selectedIconTheme: IconThemeData(size: 22, color: c.accentInk),
+      unselectedIconTheme: IconThemeData(size: 22, color: c.muted),
+      selectedLabelTextStyle: AppType.caption.copyWith(fontWeight: FontWeight.w600, color: c.accentInk),
+      unselectedLabelTextStyle: AppType.caption.copyWith(color: c.muted),
     ),
-    // Material 3 draws a level-3 black shadow under every FAB. On Night
-    // charcoal that shadow reads as a thick black ring around the lime
-    // button, so the FAB stays flat: lime on paper already has the contrast.
+    // Material 3 draws a level-3 black shadow under every FAB; on the near-black page
+    // it reads as a ring around the lime button, so the FAB stays flat.
     floatingActionButtonTheme: FloatingActionButtonThemeData(
-      backgroundColor: primary,
-      foregroundColor: brand.onAccent,
+      backgroundColor: c.accent,
+      foregroundColor: c.onAccent,
       elevation: 0,
       focusElevation: 0,
       hoverElevation: 0,
       highlightElevation: 0,
       disabledElevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-      ),
+      extendedTextStyle: text.labelLarge!.copyWith(fontWeight: FontWeight.w700),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.lg)),
     ),
     listTileTheme: ListTileThemeData(
-      iconColor: brand.accentInk,
-      textColor: onSurface,
-      titleTextStyle: TextStyle(
-        color: onSurface,
-        fontSize: 16,
-        fontWeight: FontWeight.w600,
-      ),
-      subtitleTextStyle: TextStyle(color: muted, fontSize: 14),
+      iconColor: c.muted,
+      textColor: c.text,
+      titleTextStyle: AppType.body.copyWith(color: c.text),
+      subtitleTextStyle: AppType.helper.copyWith(color: c.muted),
     ),
     switchTheme: SwitchThemeData(
-      thumbColor: WidgetStateProperty.resolveWith((states) {
-        return states.contains(WidgetState.selected)
-            ? brand.onAccent
-            : null;
-      }),
-      trackColor: WidgetStateProperty.resolveWith((states) {
-        return states.contains(WidgetState.selected) ? primary : null;
-      }),
+      thumbColor: WidgetStateProperty.resolveWith((Set<WidgetState> s) =>
+          s.contains(WidgetState.selected) ? c.onAccent : c.muted),
+      trackColor: WidgetStateProperty.resolveWith((Set<WidgetState> s) =>
+          s.contains(WidgetState.selected) ? c.accent : c.selected),
+      trackOutlineColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
+    ),
+    checkboxTheme: CheckboxThemeData(
+      fillColor: WidgetStateProperty.resolveWith((Set<WidgetState> s) =>
+          s.contains(WidgetState.selected) ? c.accent : Colors.transparent),
+      checkColor: WidgetStatePropertyAll<Color>(c.onAccent),
+      side: BorderSide(color: c.faint, width: 2),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+    ),
+    radioTheme: RadioThemeData(
+      fillColor: WidgetStateProperty.resolveWith((Set<WidgetState> s) =>
+          s.contains(WidgetState.selected) ? c.accentInk : c.faint),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: c.card,
+      selectedColor: c.accentSoft,
+      side: outline,
+      labelStyle: AppType.label.copyWith(color: c.text),
+      showCheckmark: false,
+      shape: const StadiumBorder(),
+    ),
+    sliderTheme: SliderThemeData(
+      trackHeight: 4,
+      activeTrackColor: c.accent,
+      inactiveTrackColor: c.selected,
+      thumbColor: c.isDark ? const Color(0xFFFAFAFA) : c.text,
+      overlayColor: c.accent.withValues(alpha: 0.14),
+      activeTickMarkColor: Colors.transparent,
+      inactiveTickMarkColor: Colors.transparent,
+      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 11, elevation: 0, pressedElevation: 0),
+      trackShape: const DsSliderTrackShape(),
+      valueIndicatorColor: c.raised,
+      valueIndicatorTextStyle: AppType.label.copyWith(color: c.text),
     ),
   );
 }
 
+/// 4 dp rounded track that runs the full width of the slider (the Material one insets
+/// both ends by the overlay radius) and has the same height on both sides of the thumb.
+class DsSliderTrackShape extends RoundedRectSliderTrackShape {
+  const DsSliderTrackShape();
+
+  @override
+  Rect getPreferredRect({
+    required RenderBox parentBox,
+    Offset offset = Offset.zero,
+    required SliderThemeData sliderTheme,
+    bool isEnabled = false,
+    bool isDiscrete = false,
+  }) {
+    final double h = sliderTheme.trackHeight ?? 4;
+    return Rect.fromLTWH(offset.dx, offset.dy + (parentBox.size.height - h) / 2, parentBox.size.width, h);
+  }
+
+  @override
+  void paint(
+    PaintingContext context,
+    Offset offset, {
+    required RenderBox parentBox,
+    required SliderThemeData sliderTheme,
+    required Animation<double> enableAnimation,
+    required TextDirection textDirection,
+    required Offset thumbCenter,
+    Offset? secondaryOffset,
+    bool isDiscrete = false,
+    bool isEnabled = false,
+    double additionalActiveTrackHeight = 0,
+  }) =>
+      super.paint(
+        context,
+        offset,
+        parentBox: parentBox,
+        sliderTheme: sliderTheme,
+        enableAnimation: enableAnimation,
+        textDirection: textDirection,
+        thumbCenter: thumbCenter,
+        secondaryOffset: secondaryOffset,
+        isDiscrete: isDiscrete,
+        isEnabled: isEnabled,
+        additionalActiveTrackHeight: 0,
+      );
+}
 
 double _luminance(Color c) => c.computeLuminance();
 

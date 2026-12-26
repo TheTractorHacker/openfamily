@@ -7,6 +7,7 @@ import '../models/member.dart';
 import '../services/driving/crash_watcher.dart';
 import '../services/perf/perf_monitor.dart';
 import '../theme/app_theme.dart';
+import '../widgets/ds/tab_bar.dart';
 import 'circle_tab_screen.dart';
 import 'driving_tab_screen.dart';
 import 'map_screen.dart';
@@ -16,11 +17,11 @@ import 'safety_hub_screen.dart';
 /// The four top-level destinations.
 enum AppTab { location, driving, safety, circle }
 
-/// The main app scaffold: a bottom [NavigationBar] over four tabs.
+/// The main app scaffold: a bottom [DsTabBar] over four tabs.
 ///
 /// * Tabs are built lazily on first visit and then kept alive (the map keeps
 ///   its camera, WebSocket and reporter while you look at another tab).
-/// * Back from any other tab returns to Location first; back on Location
+/// * Back from any other tab returns to the Map first; back on the Map
 ///   leaves the app as before.
 /// * Anything that needs to switch tabs (a push notification route, the alert
 ///   router) calls [AppShell.requestTab]; screens pushed on the root
@@ -167,12 +168,12 @@ class _AppShellState extends State<AppShell> {
     }
   }
 
-  static const List<(IconData, IconData, String)> _items =
-      <(IconData, IconData, String)>[
-    (Icons.place_outlined, Icons.place, 'Location'),
-    (Icons.directions_car_outlined, Icons.directions_car, 'Driving'),
-    (Icons.shield_outlined, Icons.shield, 'Safety'),
-    (Icons.groups_outlined, Icons.groups, 'Circle'),
+  /// The Circle tab carries the unread family-chat count.
+  static final List<DsTab> _items = <DsTab>[
+    const DsTab(icon: OrbIcons.pin, label: 'Map'),
+    const DsTab(icon: OrbIcons.car, label: 'Driving'),
+    const DsTab(icon: OrbIcons.shield, label: 'Safety'),
+    DsTab(icon: OrbIcons.people, label: 'Circle', badge: ChatEvents.unreadTotal),
   ];
 
   @override
@@ -206,7 +207,7 @@ class _AppShellState extends State<AppShell> {
                   // The rail keeps clear of the cutout and system bars; the
                   // body then no longer needs the leading inset.
                   ColoredBox(
-                    color: BrandTheme.of(context).sheet,
+                    color: DsColors.of(context).nav,
                     child: SafeArea(
                     right: false,
                     child: NavigationRail(
@@ -215,17 +216,10 @@ class _AppShellState extends State<AppShell> {
                           _select(AppTab.values[i]),
                       labelType: NavigationRailLabelType.all,
                       destinations: <NavigationRailDestination>[
-                        for (final (IconData, IconData, String) it in _items)
+                        for (final DsTab t in _items)
                           NavigationRailDestination(
-                            icon: _badged(it.$3, Icon(it.$1)),
-                            selectedIcon: _badged(
-                              it.$3,
-                              Icon(
-                                it.$2,
-                                color: BrandTheme.of(context).accentInk,
-                              ),
-                            ),
-                            label: Text(it.$3),
+                            icon: t.iconWidget(context),
+                            label: Text(t.label),
                           ),
                       ],
                     ),
@@ -243,41 +237,12 @@ class _AppShellState extends State<AppShell> {
             : stack,
         bottomNavigationBar: rail
             ? null
-            : NavigationBar(
+            : DsTabBar(
+                tabs: _items,
                 selectedIndex: _tab.index,
-                onDestinationSelected: (int i) => _select(AppTab.values[i]),
-                labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-                destinations: <Widget>[
-                  for (final (IconData, IconData, String) it in _items)
-                    _dest(it.$1, it.$2, it.$3),
-                ],
+                onSelected: (int i) => _select(AppTab.values[i]),
               ),
       ),
-    );
-  }
-
-  NavigationDestination _dest(IconData icon, IconData selected, String label) {
-    return NavigationDestination(
-      icon: _badged(label, Icon(icon)),
-      selectedIcon: _badged(
-        label,
-        Icon(selected, color: BrandTheme.of(context).accentInk),
-      ),
-      label: label,
-    );
-  }
-
-  /// The Circle tab carries the unread family-chat count.
-  Widget _badged(String label, Widget icon) {
-    if (label != 'Circle') return icon;
-    return ValueListenableBuilder<int>(
-      valueListenable: ChatEvents.unreadTotal,
-      builder: (BuildContext context, int n, Widget? child) => Badge(
-        isLabelVisible: n > 0,
-        label: Text(n > 99 ? '99+' : '$n'),
-        child: child,
-      ),
-      child: icon,
     );
   }
 }

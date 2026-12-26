@@ -26,14 +26,14 @@ void main() {
       }),
     ));
     await tester.pump();
-    for (final String l in ['Driving', 'Safety', 'Circle', 'Location']) {
+    for (final String l in ['Driving', 'Safety', 'Circle', 'Map']) {
       await tester.tap(find.text(l));
       await tester.pump();
     }
     final int afterVisit = builds.values.fold(0, (a, b) => a + b);
 
     for (int i = 0; i < 5; i++) {
-      for (final String l in ['Driving', 'Safety', 'Circle', 'Location']) {
+      for (final String l in ['Driving', 'Safety', 'Circle', 'Map']) {
         await tester.tap(find.text(l));
         await tester.pump();
       }

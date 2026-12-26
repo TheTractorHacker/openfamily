@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openfamily/theme/app_theme.dart';
 import 'package:openfamily/widgets/ds/ds.dart';
-import 'package:openfamily/widgets/onboarding_step_indicator.dart';
 
 Widget _app(Widget home, {double scale = 1, bool reduceMotion = false}) =>
     MaterialApp(

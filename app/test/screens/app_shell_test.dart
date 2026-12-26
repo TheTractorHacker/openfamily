@@ -4,6 +4,7 @@ import 'package:openfamily/screens/app_shell.dart';
 import 'package:openfamily/services/app_compat.dart';
 import 'package:openfamily/theme/app_theme.dart';
 import 'package:openfamily/widgets/attention_center.dart';
+import 'package:openfamily/widgets/ds/ds.dart';
 
 class _Counter extends StatefulWidget {
   const _Counter(this.label);
@@ -51,12 +52,12 @@ Future<void> _pumpShell(WidgetTester tester, Widget w) {
 }
 
 void main() {
-  testWidgets('shows four labelled destinations, Location first', (
+  testWidgets('shows four labelled destinations, Map first', (
     tester,
   ) async {
     await _pumpShell(tester, _shell());
     await tester.pump();
-    for (final l in ['Location', 'Driving', 'Safety', 'Circle']) {
+    for (final l in ['Map', 'Driving', 'Safety', 'Circle']) {
       expect(find.text(l), findsOneWidget);
     }
     expect(find.text('loc 0'), findsOneWidget);
@@ -83,7 +84,7 @@ void main() {
     await tester.pump();
     expect(find.text('cir 0'), findsOneWidget);
 
-    await tester.tap(find.text('Location'));
+    await tester.tap(find.text('Map'));
     await tester.pump();
     expect(find.text('loc 1'), findsOneWidget, reason: 'state kept');
     await tester.tap(find.text('Driving'));
@@ -91,7 +92,7 @@ void main() {
     expect(find.text('drv 2'), findsOneWidget, reason: 'state kept');
   });
 
-  testWidgets('back from another tab returns to Location, then exits', (
+  testWidgets('back from another tab returns to the Map, then exits', (
     tester,
   ) async {
     await _pumpShell(tester, _shell());
@@ -104,7 +105,7 @@ void main() {
     await tester.pump();
     expect(find.text('loc 0'), findsOneWidget);
     expect(
-      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      tester.widget<DsTabBar>(find.byType(DsTabBar)).selectedIndex,
       AppTab.location.index,
     );
     // On Location the shell no longer intercepts back.

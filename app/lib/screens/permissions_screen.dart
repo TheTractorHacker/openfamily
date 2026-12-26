@@ -7,7 +7,6 @@ import '../services/family_service.dart';
 import '../services/permission_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
-import '../widgets/onboarding_step_indicator.dart';
 import 'create_or_join_circle_screen.dart';
 import 'app_shell.dart';
 

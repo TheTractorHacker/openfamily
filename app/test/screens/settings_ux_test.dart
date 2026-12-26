@@ -85,6 +85,8 @@ void main() {
       expect(find.byIcon(Icons.desktop_windows_outlined), findsOneWidget); // the recent browser
       expect(find.byKey(const Key('session-c')), findsNothing, reason: 'older sessions are collapsed');
       expect(find.text('Older sessions (2)'), findsOneWidget);
+      await t.ensureVisible(find.text('Older sessions (2)'));
+      await t.pumpAndSettle();
       await t.tap(find.text('Older sessions (2)'));
       await t.pumpAndSettle();
       expect(find.byKey(const Key('session-c')), findsOneWidget);
@@ -127,7 +129,7 @@ void main() {
       await t.pumpWidget(_wrap(const SettingsScreen(), scale: 1.5));
       await t.pump(const Duration(milliseconds: 300));
       for (final String h in <String>['Account', 'Circle', 'Notifications', 'Privacy and security', 'Devices', 'About']) {
-        expect(find.text(h.toUpperCase()), findsOneWidget, reason: h);
+        expect(find.text(h), findsOneWidget, reason: h);
       }
       // Nothing is lost: rare settings are one tap away under Advanced.
       expect(find.byKey(const Key('settings-advanced')), findsOneWidget);
@@ -147,7 +149,7 @@ void main() {
       await t.pump();
       expect(find.text('Driving detection'), findsOneWidget);
       expect(find.text('Profile'), findsNothing);
-      expect(find.text('ACCOUNT'), findsNothing);
+      expect(find.text('Account'), findsNothing);
     });
 
     testWidgets('search finds rows inside Advanced and matches every word typed', (t) async {
@@ -157,7 +159,7 @@ void main() {
       await t.enterText(find.byKey(const Key('settings-search')), 'delete');
       await t.pump();
       expect(find.text('Delete account'), findsOneWidget);
-      expect(find.text('ADVANCED'), findsOneWidget);
+      expect(find.text('Advanced'), findsOneWidget);
       await t.enterText(find.byKey(const Key('settings-search')), 'server address');
       await t.pump();
       expect(find.text('Server address'), findsOneWidget);

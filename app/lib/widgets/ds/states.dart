@@ -1,9 +1,42 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import 'notice.dart';
 import 'pill_button.dart';
 
-/// Centered illustration-free message with optional action.
+/// The big rounded or round tile at the top of an empty, success or permission page.
+class DsHeroIcon extends StatelessWidget {
+  const DsHeroIcon(this.icon, {super.key, this.size = 88, this.iconSize, this.color, this.fill, this.round = true});
+
+  final IconData icon;
+
+  /// 88 (round, empty states), 96 (radius 24, permission pages), 72 (radius 20).
+  final double size;
+  final double? iconSize;
+  final Color? color;
+  final Color? fill;
+  final bool round;
+
+  @override
+  Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
+    return ExcludeSemantics(
+      child: Container(
+        width: size,
+        height: size,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: fill ?? c.card,
+          shape: round ? BoxShape.circle : BoxShape.rectangle,
+          borderRadius: round ? null : BorderRadius.circular(size >= 88 ? AppRadius.xl : AppRadius.card),
+          border: Border.all(color: c.border),
+        ),
+        child: Icon(icon, size: iconSize ?? size * 0.45, color: color ?? c.accentInk),
+      ),
+    );
+  }
+}
+
 class _StateBody extends StatelessWidget {
   const _StateBody({
     required this.icon,
@@ -23,28 +56,26 @@ class _StateBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     return Semantics(
       container: true,
       child: Center(
-        child: Padding(
+        // Scrolls only when the space is shorter than the words.
+        child: SingleChildScrollView(
+          primary: false,
           padding: const EdgeInsets.all(AppSpace.xxl),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Icon(icon, size: 44, color: iconColor ?? cs.onSurfaceVariant),
-              const SizedBox(height: AppSpace.md),
-              Text(title, textAlign: TextAlign.center, style: AppType.headline),
+              DsHeroIcon(icon, size: 72, iconSize: 32, color: iconColor ?? c.muted),
+              const SizedBox(height: AppSpace.lg),
+              Text(title, textAlign: TextAlign.center, style: AppType.title.copyWith(color: c.text)),
               if (message != null) ...<Widget>[
-                const SizedBox(height: AppSpace.xs),
-                Text(
-                  message!,
-                  textAlign: TextAlign.center,
-                  style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
-                ),
+                const SizedBox(height: AppSpace.sm),
+                Text(message!, textAlign: TextAlign.center, style: AppType.text.copyWith(color: c.textSecondary)),
               ],
               if (actionLabel != null && onAction != null) ...<Widget>[
-                const SizedBox(height: AppSpace.lg),
+                const SizedBox(height: AppSpace.xl),
                 DsPillButton(label: actionLabel!, onPressed: onAction),
               ],
             ],
@@ -55,12 +86,13 @@ class _StateBody extends StatelessWidget {
   }
 }
 
+/// "Nothing here yet", centred.
 class DsEmptyState extends StatelessWidget {
   const DsEmptyState({
     super.key,
     required this.title,
     this.message,
-    this.icon = Icons.inbox_outlined,
+    this.icon = OrbIcons.mail,
     this.actionLabel,
     this.onAction,
   });
@@ -86,7 +118,7 @@ class DsErrorState extends StatelessWidget {
     super.key,
     required this.message,
     this.title = 'Something went wrong',
-    this.icon = Icons.error_outline,
+    this.icon = OrbIcons.errorCircle,
     this.onRetry,
   });
 
@@ -98,7 +130,7 @@ class DsErrorState extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _StateBody(
     icon: icon,
-    iconColor: AppColors.statusOrange,
+    iconColor: DsColors.of(context).warningAccent,
     title: title,
     message: message,
     actionLabel: onRetry == null ? null : 'Try again',
@@ -106,7 +138,7 @@ class DsErrorState extends StatelessWidget {
   );
 }
 
-/// Full-width banner shown when the device cannot reach the server.
+/// Amber strip shown when the device cannot reach the server.
 class DsOfflineBanner extends StatelessWidget {
   const DsOfflineBanner({
     super.key,
@@ -118,31 +150,9 @@ class DsOfflineBanner extends StatelessWidget {
   final VoidCallback? onRetry;
 
   @override
-  Widget build(BuildContext context) {
-    final BrandTheme brand = BrandTheme.of(context);
-    return Semantics(
-      liveRegion: true,
-      container: true,
-      child: Material(
-        color: brand.sheet,
-        elevation: 3,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpace.lg,
-            vertical: AppSpace.sm,
-          ),
-          child: Row(
-            children: <Widget>[
-              const Icon(Icons.cloud_off, color: AppColors.statusOrange),
-              const SizedBox(width: AppSpace.md),
-              Expanded(child: Text(message, style: AppType.secondary)),
-              if (onRetry != null)
-                TextButton(onPressed: onRetry, child: const Text('Retry')),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => DsStrip(
+        message: message,
+        actionLabel: onRetry == null ? null : 'Retry',
+        onAction: onRetry,
+      );
 }

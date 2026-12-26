@@ -99,11 +99,11 @@ void main() {
     addTearDown(tester.view.reset);
     final FakeCircleService svc = FakeCircleService();
     await tester.pumpWidget(_app(CircleCreateScreen(service: svc)));
-    expect(find.text('LASTS FOR'), findsNothing);
+    expect(find.text('Lasts for'), findsNothing);
     await tester.enterText(find.byType(TextField), 'Beach week');
     await tester.tap(find.text('Temporary'));
     await tester.pumpAndSettle();
-    expect(find.text('LASTS FOR'), findsOneWidget);
+    expect(find.text('Lasts for'), findsOneWidget);
     await tester.tap(find.text('3 days'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Create circle'));

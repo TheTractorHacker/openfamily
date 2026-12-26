@@ -356,7 +356,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(prefs.on, isFalse);
       expect(store.data, isEmpty);
-      expect(tester.widget<Switch>(find.byType(Switch).last).value, isFalse);
+      expect(tester.widget<DsToggle>(find.byType(DsToggle).last).value, isFalse);
       await tester.runAsync(() async {
         await tester.tap(find.byKey(const Key('key-backup-switch')));
         await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -411,7 +411,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('The setting could not be turned on. Nothing was changed.'), findsOneWidget);
       expect(find.textContaining('could not be removed'), findsNothing);
-      expect(tester.widget<Switch>(find.byType(Switch).last).value, isFalse);
+      expect(tester.widget<DsToggle>(find.byType(DsToggle).last).value, isFalse);
     });
 
     testWidgets('large text scale does not overflow', (tester) async {

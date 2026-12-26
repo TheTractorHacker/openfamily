@@ -9,6 +9,7 @@ import 'package:openfamily/services/e2ee/processing_controller.dart';
 
 import '../support/fake_processing_controller.dart';
 import 'package:openfamily/theme/app_theme.dart';
+import 'package:openfamily/widgets/ds/ds.dart';
 
 class FakeCircleService implements CircleService {
   List<Circle> circles = <Circle>[
@@ -173,14 +174,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Sharing: members'), findsOneWidget);
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byType(DsToggle));
     await tester.pump();
     expect(find.textContaining('Paused: nobody'), findsOneWidget);
     await tester.pumpAndSettle();
     expect(svc.calls, contains('sharing:false'));
 
     svc.sharingError = const CircleException('nope', status: 500);
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byType(DsToggle));
     await tester.pumpAndSettle();
     // Server refused turning it back on; stays paused (reload returns the
     // server's view, which the fake still reports as sharing -> rolled back).
@@ -273,6 +274,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Delete circle'), 200,
         scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('Delete circle'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Delete circle'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Delete circle').last);
@@ -347,12 +350,12 @@ void main() {
       expect(find.text("Everyone's phone sends its location to your Orbitly server for processing. Members cannot turn it off."), findsOneWidget);
       await tester.tapAt(const Offset(5, 5));
       await tester.pumpAndSettle();
-      await tester.tap(find.descendant(of: find.byKey(const Key('circle-require-server')), matching: find.byType(Switch)));
+      await tester.tap(find.descendant(of: find.byKey(const Key('circle-require-server')), matching: find.byType(DsToggle)));
       await tester.pumpAndSettle();
       expect(c.calls, contains('require:true'));
-      final Switch sw = tester.widget<Switch>(find.descendant(of: find.byKey(const Key('circle-require-server')), matching: find.byType(Switch)));
+      final DsToggle sw = tester.widget<DsToggle>(find.descendant(of: find.byKey(const Key('circle-require-server')), matching: find.byType(DsToggle)));
       expect(sw.value, isTrue);
-      await tester.tap(find.descendant(of: find.byKey(const Key('circle-require-server')), matching: find.byType(Switch)));
+      await tester.tap(find.descendant(of: find.byKey(const Key('circle-require-server')), matching: find.byType(DsToggle)));
       await tester.pumpAndSettle();
       expect(c.calls, contains('require:false'));
     });
@@ -372,7 +375,7 @@ void main() {
     testWidgets('shown as on when the circle already requires it', (WidgetTester tester) async {
       final FakeCircleService svc = FakeCircleService();
       await pump(tester, svc, FakeProcessingController.snapshot(optOut: E2ee.optOutRequiredServer));
-      final Switch sw = tester.widget<Switch>(find.descendant(of: find.byKey(const Key('circle-require-server')), matching: find.byType(Switch)));
+      final DsToggle sw = tester.widget<DsToggle>(find.descendant(of: find.byKey(const Key('circle-require-server')), matching: find.byType(DsToggle)));
       expect(sw.value, isTrue);
     });
   });

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'ds/pill_button.dart';
 
 /// The fixed bottom control bar, pinned to the very bottom of the map screen.
 ///
@@ -9,7 +10,7 @@ import '../theme/app_theme.dart';
 /// * a large, prominent **SOS** button (emergency red but flat at rest,
 ///   escalating to intense red only during an active SOS countdown),
 /// * a **People** destination opening the full-screen family member roster,
-/// * **Places** and **Safety** as small circular icon buttons,
+/// * **Places** and **Safety** as small square icon buttons,
 /// * a **Settings** gear pinned to the bottom-right corner as a distinct
 ///   corner element.
 ///
@@ -72,14 +73,14 @@ class MapBottomBar extends StatelessWidget {
                   const SizedBox(width: 12),
                   // People — the dedicated family-member roster.
                   _FloatingIconButton(
-                    icon: Icons.people_alt_outlined,
+                    icon: OrbIcons.people,
                     label: 'People',
                     onTap: onPeople,
                   ),
                   const SizedBox(width: 6),
                   // Places.
                   _FloatingIconButton(
-                    icon: Icons.place_outlined,
+                    icon: OrbIcons.pin,
                     label: 'Places',
                     onTap: onPlaces,
                   ),
@@ -89,7 +90,7 @@ class MapBottomBar extends StatelessWidget {
                     // cannot send SMS, because those contacts would not
                     // be notified.
                     _FloatingIconButton(
-                      icon: Icons.shield_outlined,
+                      icon: OrbIcons.shield,
                       label: 'Emergency contacts',
                       onTap: onSafety,
                     ),
@@ -99,10 +100,10 @@ class MapBottomBar extends StatelessWidget {
             ),
           ),
           const Spacer(),
-          // Settings — a white circular icon button, pinned to the bottom-right
+          // Settings — a square icon button, pinned to the bottom-right
           // corner as a distinct corner element.
           _FloatingIconButton(
-            icon: Icons.settings_outlined,
+            icon: OrbIcons.gear,
             label: 'Settings',
             onTap: onSettings,
           ),
@@ -132,13 +133,13 @@ class _SosButton extends StatelessWidget {
       label: 'SOS — send emergency alert',
       child: Material(
         color: fill,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(AppRadius.button),
         // At rest: emergency red, flat (no glow/elevation) so it is prominent
         // yet not alarming. Intense: escalate to a deeper red with a red glow.
         elevation: intense ? 8 : 0,
         shadowColor: intense ? AppColors.sosIntenseRed : Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(AppRadius.button),
           onTap: onTap,
           child: Container(
             height: MapBottomBar.sosHeight,
@@ -148,8 +149,9 @@ class _SosButton extends StatelessWidget {
               'SOS',
               textAlign: TextAlign.center,
               style: TextStyle(
+                fontFamily: AppType.family,
                 color: Colors.white,
-                fontWeight: FontWeight.w900,
+                fontWeight: FontWeight.w700,
                 fontSize: 22,
                 height: 1,
               ),
@@ -161,9 +163,7 @@ class _SosButton extends StatelessWidget {
   }
 }
 
-/// A small circular icon button floating over the map (Places, Safety,
-/// Settings). A themed disc with a lime glyph and a soft shadow, which is how
-/// every secondary map control reads consistently.
+/// A square icon button floating over the map (People, Places, Safety, Settings).
 class _FloatingIconButton extends StatelessWidget {
   const _FloatingIconButton({
     required this.icon,
@@ -176,22 +176,6 @@ class _FloatingIconButton extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: label,
-      child: Material(
-        color: BrandTheme.of(context).sheet,
-        shape: const CircleBorder(),
-        elevation: 3,
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Icon(icon, color: BrandTheme.of(context).accentInk, size: 22),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      DsIconButton(icon: icon, tooltip: label, onPressed: onTap, size: 48, iconSize: 22, floating: true);
 }

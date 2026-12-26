@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openfamily/screens/app_shell.dart';
 import 'package:openfamily/theme/app_theme.dart';
 import 'package:openfamily/widgets/location_tab_view.dart';
+import 'package:openfamily/widgets/ds/ds.dart';
 
 import '../support/build_counter.dart';
 import '../support/location_fixtures.dart';
@@ -157,19 +158,19 @@ void main() {
       _size(tester, kCover);
       await tester.pumpWidget(shell());
       await tester.pump();
-      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.byType(DsTabBar), findsOneWidget);
       expect(find.byType(NavigationRail), findsNothing);
       expect(tabInits, 1);
 
       _size(tester, kInner);
       await tester.pump();
       expect(find.byType(NavigationRail), findsOneWidget);
-      expect(find.byType(NavigationBar), findsNothing);
+      expect(find.byType(DsTabBar), findsNothing);
       expect(tabInits, 1, reason: 'unfolding must not recreate the tabs');
 
       _size(tester, kHalfPortrait);
       await tester.pump();
-      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.byType(DsTabBar), findsOneWidget);
       _size(tester, kCover);
       await tester.pump();
       expect(tabInits, 1);

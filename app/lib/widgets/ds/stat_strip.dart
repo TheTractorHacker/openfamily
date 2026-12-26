@@ -26,7 +26,17 @@ class DsStat {
 ///    large text) a compact list: label on the left, value on the right, one per line.
 /// Each figure is one semantic node reading "label: value".
 class DsStatStrip extends StatelessWidget {
-  const DsStatStrip({super.key, required this.stats, this.minColumnWidth = 72});
+  const DsStatStrip({
+    super.key,
+    required this.stats,
+    this.minColumnWidth = 72,
+    this.valueStyle = AppType.headline,
+    this.labelStyle = AppType.helper,
+  });
+
+  /// 16 / 700 by default; trip cards use 14 with [AppType.caption] labels, reports 18.
+  final TextStyle valueStyle;
+  final TextStyle labelStyle;
 
   final List<DsStat> stats;
 
@@ -77,7 +87,7 @@ class DsStatStrip extends StatelessWidget {
   double _valueScale(BuildContext context, double columnWidth) {
     final TextScaler scaler = MediaQuery.textScalerOf(context);
     // The style the value really paints with (the ambient font plus the headline style).
-    final TextStyle style = DefaultTextStyle.of(context).style.merge(AppType.headline);
+    final TextStyle style = DefaultTextStyle.of(context).style.merge(valueStyle);
     double widest = 0;
     for (final DsStat s in stats) {
       final TextPainter tp = TextPainter(
@@ -94,7 +104,7 @@ class DsStatStrip extends StatelessWidget {
   }
 
   Widget _cell(BuildContext context, DsStat s, double scale) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     return Semantics(
       container: true,
       label: s.semanticLabel ?? '${s.label}: ${s.value}',
@@ -106,25 +116,25 @@ class DsStatStrip extends StatelessWidget {
           // The strip's values share one size ([_valueScale]); the fixed line height keeps every
           // label of a row on one baseline. FittedBox is only the last resort below 80%.
           SizedBox(
-            height: MediaQuery.textScalerOf(context).scale(AppType.headline.fontSize! * AppType.headline.height!) + 2,
+            height: MediaQuery.textScalerOf(context).scale(valueStyle.fontSize! * valueStyle.height!) + 2,
             child: FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.topLeft,
               child: Text(
                 s.value,
                 maxLines: 1,
-                style: scale == 1 ? AppType.headline : AppType.headline.copyWith(fontSize: AppType.headline.fontSize! * scale),
+                style: scale == 1 ? valueStyle : valueStyle.copyWith(fontSize: valueStyle.fontSize! * scale),
               ),
             ),
           ),
-          Text(s.label, style: AppType.secondary.copyWith(color: cs.onSurfaceVariant)),
+          Text(s.label, style: labelStyle.copyWith(color: c.muted)),
         ],
       ),
     );
   }
 
   Widget _stacked(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -140,10 +150,10 @@ class DsStatStrip extends StatelessWidget {
                 textBaseline: TextBaseline.alphabetic,
                 children: <Widget>[
                   Expanded(
-                    child: Text(stats[i].label, style: AppType.secondary.copyWith(color: cs.onSurfaceVariant)),
+                    child: Text(stats[i].label, style: labelStyle.copyWith(color: c.muted)),
                   ),
                   const SizedBox(width: AppSpace.sm),
-                  Text(stats[i].value, style: AppType.headline),
+                  Text(stats[i].value, style: valueStyle),
                 ],
               ),
             ),

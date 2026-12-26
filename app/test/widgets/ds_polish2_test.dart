@@ -133,14 +133,17 @@ void main() {
           ]),
           width: w,
         );
-        final double header = t.getTopLeft(find.text('MEMBERS')).dx;
+        final double header = t.getTopLeft(find.text('Members')).dx;
         final double caption = t.getTopLeft(find.text('Who may keep data on the phone')).dx;
         final double foot = t.getTopLeft(find.text('A quiet note.')).dx;
         final double tile = t.getTopLeft(find.byType(DsIconTile)).dx;
         expect(caption, header);
         expect(foot, header);
-        expect(tile, closeTo(header, 0.5), reason: 'icon tile starts where the header text starts');
         final double gutter = t.getTopLeft(find.byType(DsRowGroup)).dx;
+        expect(header, gutter, reason: 'labels and notes start on the edge of the card');
+        final double radio = t.getTopLeft(find.byType(DsRadioMark)).dx;
+        expect(tile, radio, reason: 'every row of the card starts on one inner edge');
+        expect(tile, gutter + 1 + (w < 360 ? AppSpace.md : AppSpace.lg));
         expect(gutter, w < 360 ? AppSpace.md : AppSpace.lg);
         expect(t.takeException(), isNull);
       });
@@ -205,7 +208,7 @@ void main() {
         ),
       );
       expect(t.getTopLeft(find.text('left header')).dx, 20);
-      expect(t.getTopLeft(find.text('Your circles')).dx, 20);
+      expect(t.getTopLeft(find.text('Your circles')).dx, 16);
     });
   });
 }

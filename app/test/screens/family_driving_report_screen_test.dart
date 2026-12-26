@@ -499,7 +499,7 @@ void main() {
         speedMps: 18.8, // 42 mph
       );
       await pumpRich(t, members: <Member>[driving, _brian]);
-      expect(find.text('DRIVING NOW'), findsOneWidget);
+      expect(find.text('Driving now'), findsOneWidget);
       expect(find.text('Driving 42 mph'), findsOneWidget);
       UnitPreferenceService.setForTest(UnitSystem.metric);
       await t.pump();
@@ -510,7 +510,7 @@ void main() {
     testWidgets('no Driving now strip when nobody is driving',
         (WidgetTester t) async {
       await pumpRich(t);
-      expect(find.text('DRIVING NOW'), findsNothing);
+      expect(find.text('Driving now'), findsNothing);
     });
 
     testWidgets('detection off shows the prompt with a button; on does not',
