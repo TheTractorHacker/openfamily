@@ -108,6 +108,7 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
     return DsScreen(
       title: 'Delete account',
       backSize: 46,
+      notice: _error == null ? null : DsMessage(_error!, topGap: 0),
       actions: <Widget>[
         DsBusyButton(
           label: 'Delete my account',
@@ -177,7 +178,6 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
           value: _understood,
           onChanged: _busy ? null : (bool v) => setState(() => _understood = v),
         ),
-        if (_error != null) DsMessage(_error!, topGap: 0),
       ],
     );
   }

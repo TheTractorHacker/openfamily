@@ -46,7 +46,10 @@ class _CrashCountdownScreenState extends State<CrashCountdownScreen> {
   /// "I need help" the moment the alert is out, maybe under a finger that is still tapping for
   /// help; a touch meant for the old button must not tell the circle that all is well.
   Timer? _closeGuard;
-  bool _wasSent = false;
+
+  /// Null until the crash is loaded. A page that opens on an alert already sent never showed
+  /// "I need help", so nothing has to be guarded there.
+  bool? _wasSent;
 
   int get _now => (widget.now ?? () => DateTime.now().millisecondsSinceEpoch)();
 
@@ -66,7 +69,7 @@ class _CrashCountdownScreenState extends State<CrashCountdownScreen> {
 
   void _show(CrashPending c) {
     final bool sent = c.phase(_now) == CrashPhase.sent;
-    if (sent && !_wasSent) _guardClose();
+    if (sent && _wasSent == false) _guardClose();
     _wasSent = sent;
     setState(() => _crash = c);
   }

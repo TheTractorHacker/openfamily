@@ -121,6 +121,25 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('opened on an alert already sent, closing works at once', (WidgetTester tester) async {
+    await seed();
+    await CrashPendingStore.markSent('id-9');
+    final List<String> statuses = <String>[];
+    await tester.pumpWidget(MaterialApp(
+      home: CrashCountdownScreen(
+        now: () => now,
+        haptics: false,
+        send: (_) async => 'id-9',
+        markStatus: (String id, String status) async => statuses.add(status),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.tap(find.byKey(const Key('crash-close')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(statuses, <String>['ok']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   for (final Size size in const <Size>[Size(360, 640), Size(390, 844), Size(412, 915)]) {
     testWidgets('a late tap on "I need help" never marks the person okay at $size', (WidgetTester tester) async {
       await seed();

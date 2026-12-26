@@ -142,6 +142,7 @@ class _InviteScreenState extends State<InviteScreen> {
       gap: AppSpace.lg,
       topGap: AppSpace.lg,
       backSize: 46,
+      notice: _error == null ? null : DsMessage(_error!, topGap: 0),
       actions: <Widget>[
         if (code == null)
           DsBusyButton(
@@ -176,7 +177,6 @@ class _InviteScreenState extends State<InviteScreen> {
           center: true,
           line: 19.5,
         ),
-        if (_error != null) DsMessage(_error!, topGap: 0),
       ],
     );
   }

@@ -9,8 +9,10 @@ import 'package:openfamily/models/circle.dart';
 import 'package:openfamily/models/place.dart';
 import 'package:openfamily/screens/alert_received_screen.dart';
 import 'package:openfamily/screens/alerts_history_screen.dart';
+import 'package:openfamily/screens/change_password_screen.dart';
 import 'package:openfamily/screens/check_in_screen.dart';
 import 'package:openfamily/screens/circles_screen.dart';
+import 'package:openfamily/screens/delete_account_screen.dart';
 import 'package:openfamily/screens/login_screen.dart';
 import 'package:openfamily/screens/place_picker_screen.dart';
 import 'package:openfamily/screens/reset_password_screen.dart';
@@ -150,6 +152,60 @@ void main() {
       await t.tap(find.widgetWithText(DsPillButton, 'Reset password'));
       await t.pumpAndSettle();
       _expectSeen(t, find.text('Enter your email and the reset code.'));
+    });
+
+    for (final (Size size, double keyboard) in const <(Size, double)>[
+      (Size(360, 640), 0),
+      (Size(360, 640), 290),
+      (Size(390, 844), 0),
+      (Size(390, 844), 336),
+    ]) {
+      testWidgets('change password at $size, keyboard $keyboard', (WidgetTester t) async {
+        await _show(t, const ChangePasswordScreen(totpEnabled: true), size: size, keyboard: keyboard);
+        final Finder button = find.widgetWithText(DsPillButton, 'Change password');
+        await _reach(t, button);
+        await t.tap(button);
+        await t.pumpAndSettle();
+        _expectSeen(t, find.text('Enter your current password.'));
+      });
+
+      testWidgets('delete account at $size, keyboard $keyboard', (WidgetTester t) async {
+        await _show(t, const DeleteAccountScreen(totpEnabled: true), size: size, keyboard: keyboard);
+        final Finder box = find.textContaining('I understand', findRichText: true);
+        await _reach(t, box);
+        await t.tap(box);
+        await t.pump();
+        final Finder button = find.widgetWithText(DsPillButton, 'Delete my account');
+        await _reach(t, button);
+        await t.tap(button);
+        await t.pumpAndSettle();
+        _expectSeen(t, find.text('Enter your password.'));
+      });
+    }
+
+    testWidgets('a second, different error is brought into view too', (WidgetTester t) async {
+      await _show(t, const ResetPasswordScreen(), size: const Size(360, 640), keyboard: 290);
+      Finder input(String label) => find.descendant(
+            of: find.widgetWithText(DsTextField, label, skipOffstage: false),
+            matching: find.byType(EditableText, skipOffstage: false),
+            skipOffstage: false,
+          );
+      await _reach(t, find.widgetWithText(DsPillButton, 'Reset password'));
+      await t.tap(find.widgetWithText(DsPillButton, 'Reset password'));
+      await t.pumpAndSettle();
+      for (final (String label, String text) in const <(String, String)>[
+        ('Email', 'a@b.c'),
+        ('Reset code', 'ABCD'),
+        ('Confirm new password', 'x'),
+      ]) {
+        await _reach(t, input(label));
+        await t.enterText(input(label), text);
+        await t.pumpAndSettle();
+      }
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pumpAndSettle();
+      expect(t.widget<DsMessage>(find.byType(DsMessage)).text, contains('at least 8'));
+      _expectSeen(t, find.byType(DsMessage));
     });
 
     testWidgets('reset password with room for the pinned button', (WidgetTester t) async {
@@ -294,6 +350,24 @@ void main() {
         isSemantics(label: 'Alerts\nsub', isToggled: true, isEnabled: true, hasTapAction: true),
       );
       expect(find.semantics.byFlag(SemanticsFlag.hasToggledState), findsOne);
+      h.dispose();
+    });
+
+    testWidgets('a screen reader reaches both the switch and its explanation', (WidgetTester t) async {
+      final SemanticsHandle h = t.ensureSemantics();
+      bool? set;
+      await _show(
+        t,
+        Scaffold(body: DsToggleRow(title: 'Alerts', info: 'Why', value: true, onChanged: (bool v) => set = v)),
+        size: const Size(390, 844),
+      );
+      t.semantics.tap(find.semantics.byFlag(SemanticsFlag.hasToggledState));
+      await t.pumpAndSettle();
+      expect(set, isFalse);
+      expect(find.text('Why'), findsNothing);
+      t.semantics.tap(find.semantics.byLabel('More about Alerts'));
+      await t.pumpAndSettle();
+      expect(find.text('Why'), findsOneWidget);
       h.dispose();
     });
 

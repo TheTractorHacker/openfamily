@@ -88,6 +88,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     return DsScreen(
       title: 'Change password',
       backSize: 46,
+      notice: _error == null ? null : DsMessage(_error!, topGap: 0),
       actions: <Widget>[
         DsBusyButton(label: 'Change password', height: 56, onPressed: _submit, busy: _busy),
       ],
@@ -122,7 +123,6 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
           const DsGap(AppSpace.s14),
           SettingsCodeField(controller: _code, enabled: !_busy, onSubmitted: _submit),
         ],
-        if (_error != null) DsMessage(_error!, topGap: 0),
       ],
     );
   }

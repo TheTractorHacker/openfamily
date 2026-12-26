@@ -78,6 +78,7 @@ class _MemberEditScreenState extends State<MemberEditScreen> {
       backSize: 46,
       gap: AppSpace.s14,
       topGap: AppSpace.s14,
+      notice: _error == null ? null : DsMessage(_error!, topGap: 0),
       actions: <Widget>[
         FormButton(label: 'Save', busy: _saving, onPressed: _save),
       ],
@@ -109,7 +110,6 @@ class _MemberEditScreenState extends State<MemberEditScreen> {
           helper: 'International format. Leave empty to remove.',
           errorText: _phoneError,
         ),
-        if (_error != null) DsMessage(_error!, topGap: 0),
       ],
     );
   }

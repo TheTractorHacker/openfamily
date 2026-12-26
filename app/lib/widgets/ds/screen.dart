@@ -6,6 +6,7 @@ import 'text.dart';
 import '../onboarding_step_indicator.dart';
 import 'body.dart';
 import 'list_row.dart';
+import 'page.dart' show DsMessage;
 import 'pill_button.dart';
 import 'sheet_scaffold.dart';
 
@@ -247,11 +248,14 @@ class _DsScreenState extends State<DsScreen> {
   /// Keeps the notice one widget while it moves between the pinned area and the list.
   final GlobalKey _notice = GlobalKey();
 
+  static String? _words(Widget? notice) => notice is DsMessage ? notice.text : null;
+
   @override
   void didUpdateWidget(DsScreen old) {
     super.didUpdateWidget(old);
-    // Only when it appears: later the page belongs to whoever is typing or scrolling.
-    if (old.notice == null && widget.notice != null) {
+    // Only when it appears or says something else: later the page belongs to whoever is typing or
+    // scrolling.
+    if (widget.notice != null && (old.notice == null || _words(old.notice) != _words(widget.notice))) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final BuildContext? c = _notice.currentContext;
         if (c == null || !c.mounted) return;
