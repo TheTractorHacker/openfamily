@@ -142,7 +142,7 @@ void main() {
     expect(find.textContaining('not available in Private'), findsNothing);
     expect(find.byKey(const Key('driving-lanes-failed')), findsNothing);
     expect(api.calls, 1);
-    expect(find.text('Weekly Driving Report'), findsOneWidget);
+    expect(find.widgetWithText(DrivingHeader, 'Driving'), findsOneWidget);
     // Header cards count both people: 2 server drives + 1 phone drive.
     expect(find.text('3'), findsWidgets, reason: 'total drives on the summary card');
     // Event chips include the phone member's braking (2 from the server + 3 on the phone).
@@ -202,7 +202,7 @@ void main() {
     expect(find.text('Your driving report is not switched on'), findsOneWidget);
     expect(find.byKey(const Key('use-the-server')), findsOneWidget);
     expect(find.byKey(const Key('compute-on-phone')), findsOneWidget);
-    expect(find.text('Weekly Driving Report'), findsOneWidget);
+    expect(find.widgetWithText(DrivingHeader, 'Driving'), findsOneWidget);
   });
 
   testWidgets('phone-only viewer with shared figures sees them in the dashboard header', (t) async {

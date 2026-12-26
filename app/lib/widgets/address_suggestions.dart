@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../services/address_suggester.dart';
 import '../services/geocoding_service.dart';
 import '../theme/app_theme.dart';
+import 'drive_kit.dart';
+import 'ds/ds.dart';
 
 /// Suggestion list shown under the address field: label + type, 48dp+ rows,
 /// friendly states for loading, empty, offline and rate limiting, and the
@@ -20,13 +22,13 @@ class AddressSuggestionList extends StatelessWidget {
   static IconData _icon(String type) {
     switch (type) {
       case 'house':
-        return Icons.home_outlined;
+        return OrbIcons.home;
       case 'street':
-        return Icons.add_road;
+        return OrbIcons.route;
       case 'city':
-        return Icons.location_city_outlined;
+        return OrbIcons.map;
       default:
-        return Icons.place_outlined;
+        return OrbIcons.pin;
     }
   }
 
@@ -36,11 +38,8 @@ class AddressSuggestionList extends StatelessWidget {
       listenable: suggester,
       builder: (BuildContext context, _) {
         if (!suggester.visible) return const SizedBox.shrink();
-        final ColorScheme cs = Theme.of(context).colorScheme;
-        final BrandTheme brand = BrandTheme.of(context);
-        final TextStyle muted = AppType.secondary.copyWith(
-          color: cs.onSurfaceVariant,
-        );
+        final DsColors c = DsColors.of(context);
+        final TextStyle muted = inter(12, line: 1.4, color: c.muted);
         Widget message(String text) => Semantics(
               liveRegion: true,
               child: Padding(
@@ -56,11 +55,8 @@ class AddressSuggestionList extends StatelessWidget {
               children: <Widget>[
                 message(text),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
-                  child: TextButton(
-                    onPressed: suggester.retry,
-                    child: const Text('Try again'),
-                  ),
+                  padding: const EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, AppSpace.sm),
+                  child: DsPillButton.small(label: 'Try again', onPressed: suggester.retry),
                 ),
               ],
             );
@@ -117,7 +113,7 @@ class AddressSuggestionList extends StatelessWidget {
                     ),
                     child: Row(
                       children: <Widget>[
-                        Icon(_icon(s.type), color: brand.accentInk),
+                        Icon(_icon(s.type), size: 20, color: c.accentInk),
                         const SizedBox(width: AppSpace.md),
                         Expanded(
                           child: Column(
@@ -126,7 +122,7 @@ class AddressSuggestionList extends StatelessWidget {
                             children: <Widget>[
                               Text(
                                 s.label,
-                                style: AppType.body,
+                                style: inter(15, weight: FontWeight.w600, color: c.text),
                                 maxLines: 3,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -159,9 +155,9 @@ class AddressSuggestionList extends StatelessWidget {
         return Container(
           margin: const EdgeInsets.only(top: AppSpace.xs),
           decoration: BoxDecoration(
-            color: brand.sheet,
+            color: c.card,
             borderRadius: BorderRadius.circular(AppRadius.md),
-            border: Border.all(color: cs.outlineVariant),
+            border: Border.all(color: c.borderStrong),
           ),
           clipBehavior: Clip.antiAlias,
           child: Column(

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:openfamily/theme/app_theme.dart';
 import 'package:openfamily/models/trip.dart';
 import 'package:openfamily/models/trip_report.dart';
 import 'package:openfamily/screens/trip_detail_screen.dart';
@@ -82,7 +83,7 @@ void main() {
     expect(find.textContaining('Hard braking'), findsOneWidget);
     expect(find.textContaining('Peak 84 mph'), findsOneWidget);
     expect(find.text('Estimated from GPS'), findsOneWidget);
-    expect(find.byIcon(Icons.car_crash_outlined), findsWidgets);
-    expect(find.byIcon(Icons.speed_rounded), findsWidgets);
+    expect(find.byIcon(OrbIcons.octagonAlert), findsWidgets);
+    expect(find.byIcon(OrbIcons.gauge), findsWidgets);
   });
 }

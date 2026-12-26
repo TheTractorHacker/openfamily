@@ -365,10 +365,10 @@ class _ReportPeriodViewState extends State<ReportPeriodView> {
           labelSize: 12,
           minColumnWidth: 110,
           stats: <DsStat>[
-            DsStat(label: 'Driving distance', value: u.formatDistance(d.distanceM)),
+            DsStat(label: 'Driving distance', value: tripDistance(u, d.distanceM, total: true)),
             DsStat(
               label: 'Drive time',
-              value: formatTripDuration(Duration(seconds: d.driveTimeS.round())),
+              value: shortDuration(Duration(seconds: d.driveTimeS.round())),
             ),
             DsStat(label: 'Driving trips', value: '${d.tripCount}'),
             DsStat(label: 'All trips', value: '${s.tripCount}'),
@@ -399,7 +399,7 @@ class _ReportPeriodViewState extends State<ReportPeriodView> {
                 title: '${tripClock(context, st.arrivedAt)} - ${tripClock(context, st.departedAt)}',
                 titleStyle: inter(14, color: c.text),
                 trailing: Text(
-                  formatTripDuration(Duration(seconds: st.durationS.round())),
+                  shortDuration(Duration(seconds: st.durationS.round())),
                   style: inter(14, weight: FontWeight.w600, color: c.text),
                 ),
                 semanticLabel: 'Stop for '

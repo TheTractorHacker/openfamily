@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openfamily/screens/place_picker_screen.dart';
+import 'package:openfamily/widgets/ds/ds.dart';
 
 Future<void> _pump(
   WidgetTester t, {
@@ -63,7 +64,7 @@ void main() {
       await _pump(t, textScale: scale);
       final double closedMap = t.getSize(find.byType(FlutterMap)).height;
       await _pump(t, keyboard: 280, textScale: scale);
-      final Finder name = find.widgetWithText(TextField, 'Name');
+      final Finder name = find.widgetWithText(DsTextField, 'Name');
       expect(name, findsOneWidget);
       final double openMap = t.getSize(find.byType(FlutterMap)).height;
       expect(openMap, lessThan(closedMap * 0.6));

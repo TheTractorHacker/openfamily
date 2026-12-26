@@ -8,6 +8,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:openfamily/models/member.dart';
 import 'package:openfamily/screens/daily_history_screen.dart';
 import 'package:openfamily/services/history_service.dart';
+import 'package:openfamily/widgets/ds/ds.dart';
 
 const Member _m = Member(
   id: 'm1',
@@ -59,7 +60,7 @@ void main() {
     expect(find.text('Today'), findsOneWidget);
     expect(find.text('No history for this day'), findsOneWidget);
     expect(
-        tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.chevron_right))
+        tester.widget<DsIconButton>(find.byWidgetPredicate((Widget w) => w is DsIconButton && w.tooltip == 'Next day'))
             .onPressed,
         isNull);
 
@@ -68,7 +69,7 @@ void main() {
     expect(find.text('Yesterday'), findsOneWidget);
     expect(asked.last, DateTime(2026, 10, 26));
     expect(
-        tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.chevron_right))
+        tester.widget<DsIconButton>(find.byWidgetPredicate((Widget w) => w is DsIconButton && w.tooltip == 'Next day'))
             .onPressed,
         isNotNull);
   });

@@ -354,12 +354,20 @@ void main() {
       await t.pump();
       await t.pump();
       expect(find.text('Home'), findsOneWidget);
-      expect(find.textContaining('alerts: on'), findsOneWidget);
-      expect(find.textContaining('alerts: off'), findsOneWidget);
-      expect(find.byTooltip('Alerts on'), findsOneWidget);
-      expect(find.byTooltip('Delete place'), findsNWidgets(2));
-      expect(find.text('Add a Place'), findsOneWidget);
-      final Size del = t.getSize(find.byTooltip('Delete place').first);
+      final SemanticsHandle h = t.ensureSemantics();
+      await t.pump();
+      expect(find.bySemanticsLabel(RegExp('^Home.*alerts on')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('alerts off')), findsOneWidget);
+      expect(find.text('Alerts are off'), findsOneWidget);
+      h.dispose();
+      expect(find.byTooltip('Edit place'), findsNWidgets(2));
+      expect(find.text('Add a place'), findsOneWidget);
+      // The switch and delete are one tap away, in the place's own sheet.
+      await t.tap(find.text('Home'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      expect(t.widget<DsToggleRow>(find.byType(DsToggleRow)).value, isTrue);
+      final Size del = t.getSize(find.widgetWithText(DsPillButton, 'Delete place'));
       expect(del.shortestSide, greaterThanOrEqualTo(48));
     });
 
@@ -372,11 +380,15 @@ void main() {
       await t.pump();
       await t.pump();
       expect(find.text('Home'), findsOneWidget);
-      expect(find.text('Add a Place'), findsNothing);
-      expect(find.byTooltip('Delete place'), findsNothing);
+      expect(find.text('Add a place'), findsNothing);
+      expect(find.byTooltip('Edit place'), findsNothing);
+      await t.tap(find.text('Home'));
+      await t.pump(const Duration(milliseconds: 400));
+      expect(find.text('Delete place'), findsNothing);
+      expect(find.byType(DsToggleRow), findsNothing);
     });
 
-    testWidgets('empty state offers Add a Place', (t) async {
+    testWidgets('empty state offers Add a place', (t) async {
       _phone(t);
       await t.pumpWidget(_app(PlacesScreen(
         loader: () async => const PlacesSnapshot(places: <Place>[]),
@@ -384,7 +396,7 @@ void main() {
       await t.pump();
       await t.pump();
       expect(find.text('No places yet'), findsOneWidget);
-      expect(find.text('Add a Place'), findsOneWidget);
+      expect(find.text('Add a place'), findsOneWidget);
     });
 
     testWidgets('error shows Try again and recovers', (t) async {

@@ -1,6 +1,9 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
+import '../models/member.dart';
+import '../services/speed_units.dart';
 import '../theme/app_theme.dart';
 import 'ds/ds.dart';
 
@@ -95,7 +98,7 @@ class RetryStrip extends StatelessWidget {
         ),
         child: Row(
           children: <Widget>[
-            Expanded(child: Text(message, style: inter(13, line: 1.4, color: c.warningText))),
+            Expanded(child: Para(message, style: inter(13, line: 1.4, color: c.warningText))),
             if (onRetry != null) ...<Widget>[
               const SizedBox(width: AppSpace.s10),
               DsPillButton(
@@ -136,7 +139,7 @@ class QuietEmpty extends StatelessWidget {
             Text(title, textAlign: TextAlign.center, style: inter(16, weight: FontWeight.w700, color: c.text)),
             if (message != null) ...<Widget>[
               const SizedBox(height: AppSpace.sm),
-              Text(message!, textAlign: TextAlign.center, style: inter(13, line: 1.5, color: c.muted)),
+              Para(message!, textAlign: TextAlign.center, style: inter(13, line: 1.5, color: c.muted)),
             ],
             if (action != null) ...<Widget>[const SizedBox(height: AppSpace.md), action!],
           ],
@@ -425,5 +428,142 @@ class PageNote extends StatelessWidget {
   final double size;
   final double line;
   @override
-  Widget build(BuildContext context) => Text(text, style: inter(size, line: line, color: DsColors.of(context).muted));
+  Widget build(BuildContext context) => Para(text, style: inter(size, line: line, color: DsColors.of(context).muted));
+}
+
+/// Behind a small map until its tiles are in.
+Color mapBackground(BuildContext context) =>
+    DsColors.of(context).isDark ? const Color(0xFF131316) : const Color(0xFFE9E9EC);
+
+/// The casing of a trail and of the pins on it, on light and dark tiles.
+const Color kMapPaper = Color(0xFFFAFAFA);
+
+/// The glyph of a saved place's type.
+IconData placeGlyph(String type) => switch (type) {
+      'home' => OrbIcons.home,
+      'work' => OrbIcons.briefcase,
+      'school' => OrbIcons.school,
+      'gym' => OrbIcons.gym,
+      _ => OrbIcons.pin,
+    };
+
+/// The glyph of what somebody is doing; null when there is nothing to show.
+IconData? movementGlyph(MovementType m) => switch (m) {
+      MovementType.car => OrbIcons.car,
+      MovementType.bike => OrbIcons.bike,
+      MovementType.boat => OrbIcons.boat,
+      MovementType.plane => OrbIcons.plane,
+      MovementType.home => OrbIcons.home,
+      MovementType.work => OrbIcons.briefcase,
+      MovementType.gym => OrbIcons.gym,
+      MovementType.star => OrbIcons.star,
+      MovementType.none => null,
+    };
+
+/// The primary button of a form at its mockup height, with the busy state of [DsBusyButton].
+class FormButton extends StatelessWidget {
+  const FormButton({super.key, required this.label, required this.onPressed, this.busy = false, this.height = 56, this.icon});
+
+  final String label;
+  final VoidCallback? onPressed;
+  final bool busy;
+  final double height;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) => busy
+      ? DsBusyButton(label: label, onPressed: null, busy: true, height: height)
+      : DsPillButton(label: label, onPressed: onPressed, height: height, fontSize: 15, icon: icon, iconSize: 20);
+}
+
+/// A 12 / 1.4 muted line under a field.
+class FieldNote extends StatelessWidget {
+  const FieldNote(this.text, {super.key});
+  final String text;
+  @override
+  Widget build(BuildContext context) => Para(text, style: inter(12, line: 1.4, color: DsColors.of(context).muted));
+}
+
+/// A distance as the driving pages write it: "9.1 mi", "14.6 mi", "61 mi", "0 mi". A [total]
+/// over several drives is a whole number from 10 up.
+String tripDistance(UnitSystem u, double meters, {bool total = false}) {
+  final double v = u.distanceFromMeters(meters);
+  if (meters > 0 && v < 0.1) return u.formatDistance(meters);
+  final String text = v.toStringAsFixed(v < (total ? 10 : 100) ? 1 : 0);
+  return '${text.endsWith('.0') ? text.substring(0, text.length - 2) : text} ${u.distanceLabel}';
+}
+
+/// "2h 10m", "34 min", "45 s", "0 min".
+String shortDuration(Duration d) {
+  if (d.inSeconds > 0 && d.inSeconds < 60) return '${d.inSeconds} s';
+  final int mins = (d.inSeconds / 60).round();
+  if (mins < 60) return '$mins min';
+  final int m = mins % 60;
+  return m == 0 ? '${mins ~/ 60}h' : '${mins ~/ 60}h ${m}m';
+}
+
+/// A paragraph as tall as its lines really are. Flutter rounds every line up to a whole pixel,
+/// so a 12 / 1.4 text (16.8 a line) grows by a pixel every few lines and pushes the page down;
+/// this takes the rounding back, off the empty space under the last line. [style] needs a
+/// font size and a height.
+class Para extends StatelessWidget {
+  const Para(String this.text, {super.key, required this.style, this.textAlign}) : span = null;
+  const Para.rich(InlineSpan this.span, {super.key, required this.style, this.textAlign}) : text = null;
+
+  final String? text;
+  final InlineSpan? span;
+  final TextStyle style;
+  final TextAlign? textAlign;
+
+  @override
+  Widget build(BuildContext context) => _TrueLines(
+        line: MediaQuery.textScalerOf(context).scale(style.fontSize!) * style.height!,
+        child: span == null
+            ? Text(text!, style: style, textAlign: textAlign)
+            : Text.rich(span!, style: style, textAlign: textAlign),
+      );
+}
+
+class _TrueLines extends SingleChildRenderObjectWidget {
+  const _TrueLines({required this.line, required Widget super.child});
+
+  final double line;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderTrueLines(line);
+
+  @override
+  void updateRenderObject(BuildContext context, covariant RenderObject renderObject) =>
+      (renderObject as _RenderTrueLines).line = line;
+}
+
+class _RenderTrueLines extends RenderProxyBox {
+  _RenderTrueLines(this._line);
+
+  double _line;
+  set line(double v) {
+    if (v == _line) return;
+    _line = v;
+    markNeedsLayout();
+  }
+
+  double _true(double h) => ((h / _line).round() * _line).roundToDouble();
+
+  @override
+  double computeMinIntrinsicHeight(double width) => _true(super.computeMinIntrinsicHeight(width));
+
+  @override
+  double computeMaxIntrinsicHeight(double width) => _true(super.computeMaxIntrinsicHeight(width));
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    final Size s = child!.getDryLayout(constraints.copyWith(minHeight: 0));
+    return constraints.constrain(Size(s.width, _true(s.height)));
+  }
+
+  @override
+  void performLayout() {
+    child!.layout(constraints.copyWith(minHeight: 0), parentUsesSize: true);
+    size = constraints.constrain(Size(child!.size.width, _true(child!.size.height)));
+  }
 }

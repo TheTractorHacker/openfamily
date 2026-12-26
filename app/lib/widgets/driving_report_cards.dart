@@ -173,7 +173,7 @@ class MemberDrivingCard extends StatelessWidget {
   String get _summary => report.drives == 0
       ? 'No drives yet'
       : '${report.drives} ${report.drives == 1 ? 'drive' : 'drives'}'
-          ' · ${units.formatDistance(report.distanceM)}';
+          ' · ${tripDistance(units, report.distanceM, total: true)}';
 
   @override
   Widget build(BuildContext context) {

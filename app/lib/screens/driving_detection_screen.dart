@@ -147,7 +147,7 @@ class _DrivingDetectionScreenState extends State<DrivingDetectionScreen> {
               large: true,
             ),
           ),
-          Text(
+          Para(
             'Hard-braking and acceleration detection, the phone-use '
             'estimate and crash detection need sensor access that only the '
             'Android app has today. Nothing is recorded or sent from this '
@@ -172,12 +172,19 @@ class _DrivingDetectionScreenState extends State<DrivingDetectionScreen> {
         else ...<Widget>[
           Align(
             alignment: Alignment.centerLeft,
-            child: DsBadge(
-              _sensor ? 'On: checking only while you drive' : 'Off: nothing is recorded',
-              icon: _sensor ? OrbIcons.checkCircle : OrbIcons.pauseCircle,
-              tone: _sensor ? DsBadgeTone.success : DsBadgeTone.neutral,
-              large: true,
-            ),
+            child: largeText(context)
+                ? TintPill(
+                    _sensor ? 'On: checking only while you drive' : 'Off: nothing is recorded',
+                    icon: _sensor ? OrbIcons.checkCircle : OrbIcons.pauseCircle,
+                    fill: _sensor ? const Color(0xFF22C55E).withValues(alpha: 0.14) : DsColors.of(context).raised,
+                    ink: _sensor ? DsColors.of(context).success : DsColors.of(context).textSecondary,
+                  )
+                : DsBadge(
+                    _sensor ? 'On: checking only while you drive' : 'Off: nothing is recorded',
+                    icon: _sensor ? OrbIcons.checkCircle : OrbIcons.pauseCircle,
+                    tone: _sensor ? DsBadgeTone.success : DsBadgeTone.neutral,
+                    large: true,
+                  ),
           ),
           _SwitchCard(
             icon: OrbIcons.gaugeW18,
@@ -198,7 +205,7 @@ class _DrivingDetectionScreenState extends State<DrivingDetectionScreen> {
                     children: <Widget>[
                       Icon(OrbIcons.errorCircle, size: 16, color: c.dangerLink),
                       const SizedBox(width: AppSpace.sm),
-                      Expanded(child: Text(_error!, style: inter(12, line: 1.4, color: c.dangerLink))),
+                      Expanded(child: Para(_error!, style: inter(12, line: 1.4, color: c.dangerLink))),
                     ],
                   ),
                 ),
@@ -269,7 +276,7 @@ class _DrivingDetectionScreenState extends State<DrivingDetectionScreen> {
                   borderRadius: BorderRadius.circular(AppRadius.md),
                   border: Border.all(color: c.warningBorder),
                 ),
-                child: Text(
+                child: Para(
                   'It can be wrong. Mark false alarms on the alert screen or in Safety > Crash reports. Not '
                   'certified crash detection; it never contacts emergency services. A phone destroyed or switched '
                   'off in a crash sends no alert.',
@@ -351,7 +358,7 @@ class _SwitchCard extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: <Widget>[
                                 Text(title, style: inter(15, weight: FontWeight.w600, color: cb == null ? c.muted : c.text)),
-                                Text(subtitle, style: inter(12, line: 1.4, color: c.muted)),
+                                Para(subtitle, style: inter(12, line: 1.4, color: c.muted)),
                               ],
                             ),
                           ),
@@ -388,7 +395,7 @@ class _Small extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final DsColors c = DsColors.of(context);
-    return Text.rich(
+    return Para.rich(
       TextSpan(
         children: <InlineSpan>[
           if (lead != null) TextSpan(text: lead, style: TextStyle(fontWeight: FontWeight.w700, color: c.textSecondary)),

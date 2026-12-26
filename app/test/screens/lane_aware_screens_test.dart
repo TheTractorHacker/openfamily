@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:openfamily/widgets/driving_page_widgets.dart';
 import 'package:openfamily/models/member.dart';
 import 'package:openfamily/models/trip.dart';
 import 'package:openfamily/screens/driving_report_screen.dart';
@@ -394,7 +395,7 @@ void main() {
       )));
       await t.pumpAndSettle();
       expect(api.calls, 1);
-      expect(find.text('Weekly Driving Report'), findsOneWidget);
+      expect(find.widgetWithText(DrivingHeader, 'Driving'), findsOneWidget);
       expect(find.text('Processed by server'), findsOneWidget);
       expect(find.byKey(const Key('phone-driving-Alex')), findsOneWidget);
       expect(find.byKey(const Key('driving-private-note')), findsOneWidget);

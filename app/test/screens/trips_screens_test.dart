@@ -5,6 +5,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:openfamily/theme/app_theme.dart';
 import 'package:openfamily/models/member.dart';
 import 'package:openfamily/models/trip.dart';
 import 'package:openfamily/screens/driving_report_screen.dart';
@@ -211,8 +212,8 @@ void main() {
     );
     expect(find.text('Driving trip'), findsOneWidget);
     expect(find.text('Average'), findsOneWidget);
-    expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.flag_rounded), findsOneWidget);
+    expect(find.byIcon(OrbIcons.playOutline), findsOneWidget);
+    expect(find.byIcon(OrbIcons.check), findsOneWidget);
   });
 
   testWidgets('trip detail handles 404', (t) async {
@@ -235,7 +236,8 @@ void main() {
     expect(find.text('60 mph'), findsWidgets);
     expect(find.textContaining('2 events'), findsOneWidget);
     expect(find.text('Stops'), findsWidgets);
-    expect(find.textContaining('Speed event threshold: 70 mph'), findsOneWidget);
+    expect(find.text('Speed event threshold'), findsOneWidget);
+    expect(find.text('70 mph'), findsOneWidget);
     expect(api.thresholds.first, closeTo(31.3, 0.01));
   });
 

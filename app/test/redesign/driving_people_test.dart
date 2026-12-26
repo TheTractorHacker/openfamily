@@ -1,8 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openfamily/models/member.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:latlong2/latlong.dart' hide Circle;
+import 'package:openfamily/models/circle.dart';
+import 'package:openfamily/models/place.dart';
 import 'package:openfamily/models/trip.dart';
 import 'package:openfamily/models/trip_report.dart';
 import 'package:openfamily/screens/driving_detection_screen.dart';
@@ -11,6 +15,21 @@ import 'package:openfamily/screens/family_driving_report_screen.dart';
 import 'package:openfamily/screens/trip_detail_screen.dart';
 import 'package:openfamily/screens/trips_screen.dart';
 import 'package:openfamily/screens/weekly_summary_screen.dart';
+import 'package:openfamily/screens/daily_history_screen.dart';
+import 'package:openfamily/screens/day_detail_screen.dart';
+import 'package:openfamily/screens/member_edit_screen.dart';
+import 'package:openfamily/screens/member_profile_screen.dart';
+import 'package:openfamily/screens/member_safety_screen.dart';
+import 'package:openfamily/screens/place_alert_rules_screen.dart';
+import 'package:openfamily/screens/place_picker_screen.dart';
+import 'package:openfamily/screens/places_screen.dart';
+import 'package:openfamily/services/e2ee/e2ee_models.dart';
+import 'package:openfamily/services/e2ee/e2ee_service.dart';
+import 'package:openfamily/services/e2ee/e2ee_trust.dart';
+import 'package:openfamily/services/history_service.dart';
+import 'package:openfamily/services/member_edit_service.dart';
+import 'package:openfamily/services/place_alert_rules_service.dart';
+import 'package:openfamily/services/server_features.dart';
 import 'package:openfamily/services/offline/offline_cache.dart' show Cached;
 import 'package:openfamily/services/platform_features.dart';
 import 'package:openfamily/services/speed_units.dart';
@@ -139,10 +158,10 @@ TripStop _stop(DateTime from, DateTime to) => TripStop(
       arrivedAt: from,
       departedAt: to,
       durationS: to.difference(from).inSeconds.toDouble(),
-      position: const LatLng(39.997, -74.09),
+      position: _at(64, 224),
     );
 
-TripSummary _summary() => TripSummary(
+TripSummary _summary({bool evening = true}) => TripSummary(
       from: DateTime(2026, 12, 21),
       to: DateTime(2026, 12, 28),
       tripCount: 8,
@@ -159,7 +178,7 @@ TripSummary _summary() => TripSummary(
       stops: <TripStop>[
         _stop(DateTime(2026, 12, 25, 9, 3), DateTime(2026, 12, 25, 12, 5)),
         _stop(DateTime(2026, 12, 25, 14), DateTime(2026, 12, 25, 17, 5)),
-        _stop(DateTime(2026, 12, 25, 17, 36), DateTime(2026, 12, 25, 18, 10)),
+        if (evening) _stop(DateTime(2026, 12, 25, 17, 36), DateTime(2026, 12, 25, 18, 10)),
         _stop(DateTime(2026, 12, 26, 10, 15), DateTime(2026, 12, 26, 10, 40)),
       ],
     );
@@ -302,6 +321,164 @@ Widget _driving({bool empty = false, DateTime? savedAt, bool sharing = true, boo
       ),
     );
 
+/// A point of a mockup map (x and y in its own pixels) near a made-up origin.
+LatLng _at(double x, double y) => LatLng(40 - y * 0.0001 * 0.766, -100 + x * 0.0001);
+
+DateTime _on26(int h, [int m = 0]) => DateTime(2026, 12, 26, h, m);
+
+HistoryVisit _visit(String name, String kind, String type, DateTime from, DateTime to, LatLng at) => HistoryVisit(
+      arrivedAt: from,
+      departedAt: to,
+      position: at,
+      placeName: name,
+      kind: kind,
+      placeType: type,
+    );
+
+MemberHistory _day() => MemberHistory(
+      userId: 'sam',
+      from: _on26(0),
+      to: _on26(24),
+      trail: <HistoryTrailPoint>[
+        for (final (int i, (double, double) p) in const <(double, double)>[
+          (50, 160), (80, 150), (105, 133), (130, 114), (155, 101), (180, 96), (200, 96), //
+          (230, 85), (262, 70), (290, 56), (310, 46),
+        ].indexed)
+          HistoryTrailPoint(position: _at(p.$1, p.$2), ts: _on26(8, 38 + i)),
+      ],
+      visits: <HistoryVisit>[
+        _visit('Home', 'place', 'home', _on26(0), _on26(8, 38), _at(50, 160)),
+        _visit('Driving', 'transit', 'driving', _on26(8, 38), _on26(9), _at(180, 96)),
+        _visit('Work', 'place', 'work', _on26(9), _on26(12, 5), _at(310, 46)),
+        _visit('Stopped', 'stop', '', _on26(12, 5), _on26(12, 17), _at(262, 70)),
+        _visit('Work', 'place', 'work', _on26(12, 17), _on26(14, 14), _at(310, 46)),
+      ],
+    );
+
+MemberHistory _replay() {
+  HistoryTrailPoint p(double x, double y, DateTime t, {double? mph}) => HistoryTrailPoint(
+        position: _at(x, y),
+        ts: t,
+        speedMps: mph == null ? null : mph * _mph,
+        batteryPct: 61,
+      );
+  return MemberHistory(
+    userId: 'sam',
+    from: _on26(0),
+    to: _on26(24),
+    trail: <HistoryTrailPoint>[
+      p(50, 560, _on26(0)),
+      p(50, 560, _on26(8, 38)),
+      p(75, 510, _on26(8, 40), mph: 30),
+      p(95, 455, _on26(8, 42), mph: 34),
+      p(125, 415, _on26(8, 44), mph: 34),
+      p(160, 400, _on26(8, 46), mph: 36),
+      p(210, 365, _on26(8, 48), mph: 36),
+      p(250, 310, _on26(8, 50), mph: 38),
+      p(262, 262, _on26(8, 51), mph: 38),
+      p(300, 215, _on26(8, 54), mph: 38),
+      p(326, 180, _on26(12, 5)),
+      p(326, 180, _on26(12, 17)),
+    ],
+    visits: const <HistoryVisit>[],
+  );
+}
+
+class _Admin implements MemberEditService {
+  @override
+  Future<MemberAdminView> loadAdminView(String memberId) async =>
+      const MemberAdminView(isAdmin: true, phone: '+1 555 010 0142');
+  @override
+  Future<MemberEditResult> save(String memberId, {required String name, required String phone}) async =>
+      MemberEditResult(name: name, phone: phone);
+}
+
+DeviceKey _key(String id, String kind, String short, String by) => DeviceKey(
+      deviceId: id,
+      userId: 'sam',
+      kind: kind,
+      edPub: Uint8List(32),
+      xPub: Uint8List(32),
+      fingerprint: id,
+      digits: '',
+      short: short,
+      registeredByDeviceId: by,
+      registeredByPub: Uint8List(32),
+      registrationAction: 0,
+      registrationSignature: Uint8List(64),
+      initial: by == id,
+      label: '',
+      createdAt: DateTime(2026, 10, 4, 12),
+    );
+
+class _Keys implements E2eeService {
+  _Keys(this.level);
+  final TrustLevel level;
+
+  @override
+  final TrustStore trust = TrustStore(MemoryTrustKv());
+
+  @override
+  Future<({String number, List<DeviceKey> theirs, TrustAssessment trust})> safetyWith(String userId) async => (
+        number: '48213 90574 16630 28845 71902 33418 65027 90163 24781 08356 57294 41608',
+        theirs: <DeviceKey>[
+          _key('d1', 'device', '9F3A 21C4', 'd1'),
+          _key('d2', 'recovery', '0B7E 55D2', 'd1'),
+        ],
+        trust: TrustAssessment(level),
+      );
+
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
+
+const Place _home = Place(
+  id: 'p1',
+  name: 'Home',
+  icon: Icons.home,
+  type: 'home',
+  address: '24 Maple St',
+  position: LatLng(40, -100),
+  radiusMeters: 152.4,
+  alertsOn: true,
+);
+const Place _work = Place(
+  id: 'p2',
+  name: 'Work',
+  icon: Icons.work,
+  type: 'work',
+  address: '500 Cedar Ave',
+  position: LatLng(40.02, -100.03),
+  radiusMeters: 3218.69,
+  alertsOn: true,
+);
+
+Member _in(Member m, Place p) => m.copyWith(
+      placePresence: PlacePresence(placeId: p.id, placeName: p.name, isAt: true, since: DateTime(2026, 12, 26, 9, 2)),
+    );
+
+class _Rules implements PlaceAlertRulesService {
+  @override
+  Future<List<Place>> places() async => <Place>[_home, _work];
+  @override
+  Future<Map<String, PlaceAlertMode>> rules(String memberId) async =>
+      <String, PlaceAlertMode>{'p2': PlaceAlertMode.arrivals};
+  @override
+  Future<void> setRule(String memberId, String placeId, PlaceAlertMode mode) async {}
+  @override
+  Future<QuietHours> quietHours() async => const QuietHours();
+  @override
+  Future<QuietHours> saveQuietHours(QuietHours q) async => q;
+}
+
+Widget _dayDetail() => DayDetailScreen(
+      member: sam,
+      today: _on26(14, 14),
+      tileProvider: _Tiles(),
+      loader: (String _, DateTime __) async => _day(),
+      canManageLoader: () async => true,
+    );
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{'driving_detection_disclosure_seen': true});
@@ -385,21 +562,22 @@ void main() {
         trip: _trips[2],
         tileProvider: _Tiles(),
         api: _TripsApi(
-          report: _summary(),
+          report: _summary(evening: false),
           detail: TripDetail(
             trip: _trips[2],
             route: <TripRoutePoint>[
-              for (final (double lat, double lon) in const <(double, double)>[
-                (40.000, -74.100),
-                (40.004, -74.082),
-                (40.018, -74.068),
-                (40.032, -74.055),
-                (40.038, -74.045),
-                (40.050, -74.030),
-                (40.066, -74.015),
-                (40.080, -74.000),
+              for (final (double x, double y) in const <(double, double)>[
+                (40, 210),
+                (66, 203),
+                (90, 189),
+                (130, 160),
+                (170, 140),
+                (200, 131),
+                (231, 105),
+                (270, 77),
+                (316, 46),
               ])
-                TripRoutePoint(position: LatLng(lat, lon), ts: DateTime(2026, 12, 25, 17, 5)),
+                TripRoutePoint(position: _at(x, y), ts: DateTime(2026, 12, 25, 17, 5)),
             ],
             events: <TripEvent>[
               TripEvent(
@@ -407,7 +585,7 @@ void main() {
                 kind: DrivingEventKind.speeding,
                 startedAt: DateTime(2026, 12, 25, 17, 14),
                 magnitude: 68 * _mph,
-                position: const LatLng(40.028, -74.060),
+                position: _at(130, 166),
               ),
               TripEvent(
                 id: 'e2',
@@ -417,13 +595,151 @@ void main() {
                 maxSpeedMps: 45 * _mph,
                 confidence: 0.3,
                 activity: 'screen',
-                position: const LatLng(40.052, -74.028),
+                position: _at(231, 103),
               ),
             ],
           ),
         ),
       ),
       height: 1060,
+    ),
+  );
+
+  shotTest('DayDetail', (WidgetTester t) => shoot(t, 'DayDetail', _dayDetail()));
+  shotTest(
+    'DayDetail2',
+    (WidgetTester t) => shoot(t, 'DayDetail2', _dayDetail(), before: (WidgetTester t) async {
+      await t.tap(find.byTooltip('Save as place'));
+    }),
+  );
+  shotTest(
+    'DailyHistory',
+    (WidgetTester t) => shoot(
+      t,
+      'DailyHistory',
+      DailyHistoryScreen(
+        member: sam,
+        today: _on26(14, 14),
+        tileProvider: _Tiles(),
+        loader: (String _, DateTime __) async => _replay(),
+      ),
+      before: (WidgetTester t) async {
+        // 8:51 AM.
+        t.widget<Slider>(find.byType(Slider)).onChanged!(531 / 737);
+      },
+    ),
+  );
+  shotTest(
+    'MemberProfile',
+    (WidgetTester t) => shoot(
+      t,
+      'MemberProfile',
+      MemberProfileScreen(
+        member: _in(
+          const Member(
+            id: 'sam',
+            name: 'Sam',
+            position: LatLng(40, -100),
+            batteryPercent: 54,
+            status: MemberStatus.normal,
+            address: '500 Cedar Ave',
+            avatarColor: Color(0xFF7DD3FC),
+            accuracyMeters: 12.19,
+          ),
+          _work,
+        ),
+        selfUserId: 'alex',
+        adminService: _Admin(),
+        tileProvider: _Tiles(),
+        now: _on26(14, 14),
+      ),
+      height: 1220,
+    ),
+  );
+  shotTest(
+    'MemberEdit',
+    (WidgetTester t) => shoot(
+      t,
+      'MemberEdit',
+      const MemberEditScreen(memberId: 'sam', initialName: 'Sam', initialPhone: '+15550100142'),
+    ),
+  );
+  shotTest(
+    'MemberSafety',
+    (WidgetTester t) => shoot(
+      t,
+      'MemberSafety',
+      MemberSafetyScreen(
+        userId: 'sam',
+        name: 'Sam',
+        service: _Keys(TrustLevel.seen),
+        ownerApprovedDeviceIds: const <String>{'d2'},
+      ),
+      height: 1046,
+    ),
+  );
+  shotTest(
+    'MemberSafety2',
+    (WidgetTester t) => shoot(
+      t,
+      'MemberSafety2',
+      MemberSafetyScreen(
+        userId: 'sam',
+        name: 'Sam',
+        service: _Keys(TrustLevel.verifiedChanged),
+        ownerApprovedDeviceIds: const <String>{'d2'},
+      ),
+      height: 1248,
+      before: (WidgetTester t) async {
+        await t.enterText(find.byType(TextField), '48213 90574 16630');
+        await t.tap(find.text('Compare'));
+        FocusManager.instance.primaryFocus?.unfocus();
+      },
+    ),
+  );
+  shotTest(
+    'Places',
+    (WidgetTester t) => shoot(
+      t,
+      'Places',
+      PlacesScreen(
+        tileProvider: _Tiles(),
+        loader: () async => PlacesSnapshot(
+          places: <Place>[_home, _work],
+          role: 'admin',
+          userId: 'alex',
+          members: <Member>[_in(alex, _home), _in(sam, _work)],
+        ),
+      ),
+    ),
+  );
+  shotTest('PlacePicker', (WidgetTester t) async {
+    ServerFeatures.instance.apply(<String, dynamic>{
+      'geocoder': <String, dynamic>{'enabled': true, 'autocomplete': true},
+    });
+    addTearDown(ServerFeatures.instance.reset);
+    await shoot(
+      t,
+      'PlacePicker',
+      PlacePickerScreen(
+        placeName: 'Home',
+        icon: Icons.home,
+        type: 'home',
+        initial: _home,
+        tileProvider: _Tiles(),
+        circleLoader: () async => const <Circle>[
+          Circle(id: 'c2', name: 'Weekend', role: 'member', sharingEnabled: true, memberCount: 2),
+        ],
+      ),
+      height: 990,
+    );
+  });
+  shotTest(
+    'PlaceRules',
+    (WidgetTester t) => shoot(
+      t,
+      'PlaceRules',
+      PlaceAlertRulesScreen(memberId: 'sam', memberName: 'Sam', service: _Rules()),
     ),
   );
 }

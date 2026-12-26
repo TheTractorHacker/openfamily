@@ -405,7 +405,10 @@ class DrivingDaysChart extends StatelessWidget {
                     isSelected: selected == days[i].date,
                     label: month
                         ? (days[i].date.day % 7 == 1 ? '${days[i].date.day}' : '')
-                        : _weekdays[days[i].date.weekday - 1],
+                        // Large text: "M", or the names run into each other.
+                        : largeText(context, 1.4)
+                            ? _weekdays[days[i].date.weekday - 1][0]
+                            : _weekdays[days[i].date.weekday - 1],
                     units: units,
                     showValue: !month || selected == days[i].date,
                     fill: selected == null || selected == days[i].date
@@ -597,8 +600,8 @@ class RecentDriveTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final DsColors c = DsColors.of(context);
     final String when = driveWhen(context, trip.startedAt, now);
-    final String facts = '${units.formatDistance(trip.distanceM)} · '
-        '${formatTripDuration(trip.duration)} · '
+    final String facts = '${tripDistance(units, trip.distanceM)} · '
+        '${shortDuration(trip.duration)} · '
         'top ${units.formatSpeed(trip.maxSpeedMps)}';
     final List<Widget> badges = _badges(context);
     return TapCard(
@@ -681,7 +684,7 @@ class DrivingNoticeCard extends StatelessWidget {
             ),
             if (message != null) ...<Widget>[
               const SizedBox(height: AppSpace.sm),
-              Text(message!, style: inter(13, line: 1.45, color: c.muted)),
+              Para(message!, style: inter(13, line: 1.45, color: c.muted)),
             ],
             if (actionLabel != null && secondaryLabel != null) ...<Widget>[
               const SizedBox(height: AppSpace.sm),

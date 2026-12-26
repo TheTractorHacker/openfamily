@@ -115,11 +115,11 @@ class PhoneDrivingCard extends StatelessWidget {
         ]),
         const SizedBox(height: AppSpace.sm),
         if (s == null)
-          Text('No drives shared by $name\'s phone in this period.', key: const Key('phone-driving-none'), style: inter(13, line: 1.45, color: c.muted))
+          Para('No drives shared by $name\'s phone in this period.', key: const Key('phone-driving-none'), style: inter(13, line: 1.45, color: c.muted))
         else ...<Widget>[
-          Text('${units.formatDistance(s.distanceM)}, ${s.drives} ${s.drives == 1 ? 'drive' : 'drives'}',
+          Text('${tripDistance(units, s.distanceM, total: true)}, ${s.drives} ${s.drives == 1 ? 'drive' : 'drives'}',
               style: inter(13, weight: FontWeight.w600, color: c.text)),
-          Text('Time driven ${formatTripDuration(Duration(seconds: s.durationS.round()))}', style: line),
+          Text('Time driven ${shortDuration(Duration(seconds: s.durationS.round()))}', style: line),
           Text('Top speed ${units.formatSpeed(s.topSpeedMps)}', style: line),
           const SizedBox(height: AppSpace.sm),
           Wrap(spacing: 6, runSpacing: 6, children: <Widget>[

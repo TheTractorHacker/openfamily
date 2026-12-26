@@ -1,8 +1,9 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart' hide Circle;
+import 'package:latlong2/latlong.dart' hide Circle, Path;
 
 import '../widgets/openfamily_map_layers.dart';
 import '../models/circle.dart';
@@ -14,6 +15,7 @@ import '../services/location_service.dart';
 import '../services/speed_units.dart';
 import '../theme/app_theme.dart';
 import '../widgets/address_suggestions.dart';
+import '../widgets/drive_kit.dart';
 import '../widgets/ds/ds.dart';
 
 /// A map-first place picker: a full-bleed map with a drop-pin fixed at the
@@ -39,7 +41,11 @@ class PlacePickerScreen extends StatefulWidget {
     this.type = 'custom',
     this.initial,
     this.circleLoader,
+    this.tileProvider,
   });
+
+  /// Overrides the base-map tiles (tests and pictures).
+  final TileProvider? tileProvider;
 
   final String placeName;
   final IconData icon;
@@ -318,56 +324,40 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
   /// "Share with": the whole family, or one circle. Only that circle's members
   /// see the place and get its arrival/departure alerts.
   Widget _shareWithField() {
-    final List<DropdownMenuItem<String?>> items = <DropdownMenuItem<String?>>[
-      const DropdownMenuItem<String?>(
-        value: null,
-        child: Text('Whole family'),
-      ),
-      for (final Circle c in _circles)
-        DropdownMenuItem<String?>(value: c.id, child: Text(c.name)),
+    final Map<String, String> options = <String, String>{
+      '': 'Whole family',
+      for (final Circle c in _circles) c.id: c.name,
       // A circle the user can no longer pick (left it) stays visible so saving
       // does not silently change who sees the place.
       if (_circleId != null && !_circles.any((Circle c) => c.id == _circleId))
-        DropdownMenuItem<String?>(
-          value: _circleId,
-          child: Text(_circleName ?? 'Circle'),
-        ),
-    ];
-    return DropdownButtonFormField<String?>(
+        _circleId!: _circleName ?? 'Circle',
+    };
+    return DsSelectField(
       key: const ValueKey<String>('share-with'),
-      initialValue: _circleId,
-      isExpanded: true,
-      items: items,
-      decoration: const InputDecoration(
-        labelText: 'Share with',
-        prefixIcon: Icon(Icons.group_outlined),
-      ),
-      onChanged: (String? v) => setState(() {
-        _circleId = v;
-        _circleName = v == null
-            ? null
-            : _circles
-                .firstWhere(
-                  (Circle c) => c.id == v,
-                  orElse: () => Circle(
-                    id: v,
-                    name: _circleName ?? 'Circle',
-                    role: 'member',
-                    sharingEnabled: true,
-                    memberCount: 0,
-                  ),
-                )
-                .name;
-      }),
+      label: 'Share with',
+      icon: OrbIcons.people,
+      value: options[_circleId ?? '']!,
+      helper: 'Only the people you share with see this place and get its arrival and departure alerts.',
+      onTap: () async {
+        final String? v = await showDsPicker<String>(
+          context,
+          title: 'Share with',
+          options: options,
+          selected: _circleId ?? '',
+        );
+        if (v == null || !mounted) return;
+        setState(() {
+          _circleId = v.isEmpty ? null : v;
+          _circleName = v.isEmpty ? null : options[v];
+        });
+      },
     );
   }
 
   /// One status line under the address field: detecting, failure, an offer to
   /// use a detected address, or the standing hint.
-  Widget _addressStatus(ColorScheme cs) {
-    final TextStyle style = AppType.secondary.copyWith(
-      color: cs.onSurfaceVariant,
-    );
+  Widget _addressStatus() {
+    final TextStyle style = inter(12, line: 1.4, color: DsColors.of(context).muted);
     if (!GeocodingService.isEnabled) {
       return Text(
         'Drag the map to drop a pin, then save. Address search is off on this '
@@ -403,12 +393,10 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
               style: style,
             ),
           ),
-          TextButton(
-            style: TextButton.styleFrom(
-              minimumSize: const Size(kMinTarget, kMinTarget),
-            ),
+          const SizedBox(height: AppSpace.sm),
+          DsPillButton.small(
+            label: 'Use detected address',
             onPressed: _useOfferedAddress,
-            child: const Text('Use detected address'),
           ),
         ],
       );
@@ -427,7 +415,7 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
     // the standing hint on top of it.
     if (_suggester.visible) return const SizedBox.shrink();
     return Text(
-      'Start typing an address for suggestions, or drag the map — the '
+      'Start typing an address for suggestions, or drag the map and the '
       'address fills in automatically.',
       style: style,
     );
@@ -435,39 +423,40 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final BrandTheme brand = BrandTheme.of(context);
-    final ColorScheme cs = Theme.of(context).colorScheme;
     // Read here: the Scaffold strips the keyboard inset from its body's
     // MediaQuery (it resizes the body instead), so inside the body it is
     // always zero.
     final bool keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          widget.placeName.isEmpty ? 'Add a place' : 'Set ${widget.placeName} location',
-        ),
-        actions: <Widget>[
-          TextButton(
-            style: TextButton.styleFrom(
-              minimumSize: const Size(kMinTarget, kMinTarget),
-            ),
-            onPressed: _save,
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-      // Keep clear of a landscape cutout / side gesture area; the status bar
-      // is the app bar's and the gesture bar is the panel's.
-      body: SafeArea(
-        top: false,
-        bottom: false,
+    // Large text on a short window with the keyboard up: a one-line title and a slimmer Save
+    // leave room for the field being typed in.
+    final bool tight = keyboard &&
+        largeText(context, 1.4) &&
+        MediaQuery.sizeOf(context).height - MediaQuery.viewInsetsOf(context).bottom < 480;
+    final String title =
+        widget.placeName.isEmpty ? 'Add a place' : 'Set ${widget.placeName} location';
+    return DsScreen(
+      title: title,
+      backSize: 46,
+      header: tight
+          ? DsPageHeader(
+              title: title,
+              backSize: 46,
+              titleWidget: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: inter(17, weight: FontWeight.w700, color: DsColors.of(context).text),
+              ),
+            )
+          : null,
+      maxWidth: double.infinity,
+      body: Padding(
+        padding: const EdgeInsets.only(top: AppSpace.md),
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints box) {
             final bool wide = box.maxWidth >= 720 ||
                 (box.maxWidth > box.maxHeight * 1.2 && box.maxWidth >= 560);
             final Widget mapPane = _mapPane(
-              brand,
-              cs,
               // Full-height map in two-pane mode runs under the gesture bar.
               wide ? MediaQuery.paddingOf(context).bottom : 0,
             );
@@ -478,23 +467,23 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
                   Expanded(child: mapPane),
                   SizedBox(
                     width: (box.maxWidth * 0.4).clamp(360.0, 440.0),
-                    child: _panel(brand, cs),
+                    child: _panel(tight),
                   ),
                 ],
               );
             }
-            // The map takes a fixed share of the height (a thin strip while
+            // The map is 270 dp high, less on short screens (a thin strip while
             // the keyboard is up, gone on very short screens) and the form
             // gets the rest: it scrolls, with Save pinned below it.
             final double mapH = keyboard
-                ? (box.maxHeight < 240
+                ? (box.maxHeight < 180
                     ? 0.0
                     : (box.maxHeight * 0.18).clamp(72.0, 120.0))
-                : (box.maxHeight * 0.34).clamp(160.0, 420.0);
+                : (box.maxHeight * 0.38).clamp(160.0, 270.0);
             return Column(
               children: <Widget>[
                 if (mapH > 0) SizedBox(height: mapH, child: mapPane),
-                Expanded(child: _panel(brand, cs)),
+                Expanded(child: _panel(tight)),
               ],
             );
           },
@@ -503,227 +492,310 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
     );
   }
 
-  Widget _panel(BrandTheme brand, ColorScheme cs) {
-    return SafeArea(
-      top: false,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Flexible(
-            child: SingleChildScrollView(
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.fromLTRB(
-                AppSpace.lg,
-                AppSpace.lg,
-                AppSpace.lg,
-                AppSpace.lg,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                    TextField(
-                      controller: _name,
-                      textCapitalization: TextCapitalization.words,
-                      textInputAction: TextInputAction.next,
-                      decoration: const InputDecoration(
-                        labelText: 'Name',
-                        hintText: 'e.g. Grandma',
-                        prefixIcon: Icon(Icons.label_outline),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpace.sm),
-                    TextField(
-                      controller: _address,
-                      focusNode: _addressFocus,
-                      textCapitalization: TextCapitalization.words,
-                      textInputAction: GeocodingService.isEnabled
-                          ? TextInputAction.search
-                          : TextInputAction.done,
-                      onChanged: _onAddressEdited,
-                      onSubmitted:
-                          GeocodingService.isEnabled ? _submitAddress : null,
-                      decoration: InputDecoration(
-                        labelText: GeocodingService.isEnabled
-                            ? 'Address'
-                            : 'Address (optional)',
-                        hintText: 'e.g. 123 Maple St',
-                        prefixIcon: const Icon(Icons.place_outlined),
-                        suffixIcon: !GeocodingService.isEnabled
-                            ? null
-                            : IconButton(
-                                icon: const Icon(Icons.search),
-                                tooltip: 'Search address',
-                                onPressed: () => _submitAddress(_address.text),
-                              ),
-                      ),
-                    ),
-                    if (GeocodingService.isEnabled)
-                      AddressSuggestionList(
-                        suggester: _suggester,
-                        onSelected: _selectSuggestion,
-                      ),
-                    const SizedBox(height: AppSpace.xs),
-                    ListenableBuilder(
-                      listenable: _suggester,
-                      builder: (BuildContext context, _) => _addressStatus(cs),
-                    ),
-                    if (_circles.isNotEmpty || _circleId != null) ...<Widget>[
-                      const SizedBox(height: AppSpace.sm),
-                      _shareWithField(),
-                    ],
-                    const SizedBox(height: AppSpace.lg),
-                    Row(
-                      children: <Widget>[
-                        const Expanded(
-                          child: Text('Radius', style: AppType.body),
+  Widget _panel(bool tight) {
+    final DsColors c = DsColors.of(context);
+    final bool search = GeocodingService.isEnabled;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Expanded(
+          child: SingleChildScrollView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.s14, AppSpace.lg, AppSpace.sm),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                DsTextField(
+                  label: 'Name',
+                  controller: _name,
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: TextInputAction.next,
+                  hint: 'e.g. Grandma',
+                  icon: placeGlyph(widget.initial?.type ?? widget.type),
+                ),
+                const SizedBox(height: AppSpace.md),
+                DsTextField(
+                  label: search ? 'Address' : 'Address (optional)',
+                  controller: _address,
+                  focusNode: _addressFocus,
+                  textCapitalization: TextCapitalization.words,
+                  textInputAction: search ? TextInputAction.search : TextInputAction.done,
+                  onChanged: _onAddressEdited,
+                  onSubmitted: search ? _submitAddress : null,
+                  hint: 'e.g. 123 Maple St',
+                  icon: OrbIcons.pin,
+                  suffix: !search
+                      ? null
+                      : DsIconButton(
+                          plain: true,
+                          icon: OrbIcons.search,
+                          color: c.text,
+                          tooltip: 'Search address',
+                          onPressed: () => _submitAddress(_address.text),
                         ),
-                        Text(
-                          _formatRadius(_radiusMeters),
-                          style: AppType.body.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: brand.accentInk,
-                          ),
-                        ),
-                      ],
-                    ),
-                    Slider(
-                      value: _radiusMeters,
-                      min: kMinPlaceRadiusMeters,
-                      max: kMaxPlaceRadiusMeters,
-                      semanticFormatterCallback: _formatRadius,
-                      onChanged: (double v) =>
-                          setState(() => _radiusMeters = v),
-                    ),
-                    Wrap(
-                      spacing: AppSpace.sm,
-                      runSpacing: AppSpace.xs,
-                      children: <Widget>[
-                        for (final double preset in _radiusPresets)
-                          ChoiceChip(
-                            key: ValueKey<String>('radius-${preset.round()}'),
-                            label: Text(_formatRadius(preset)),
-                            selected: (_radiusMeters - preset).abs() < 1,
-                            onSelected: (_) =>
-                                setState(() => _radiusMeters = preset),
-                          ),
-                      ],
-                    ),
+                ),
+                if (search)
+                  AddressSuggestionList(
+                    suggester: _suggester,
+                    onSelected: _selectSuggestion,
+                  ),
+                const SizedBox(height: 6),
+                ListenableBuilder(
+                  listenable: _suggester,
+                  builder: (BuildContext context, _) => _addressStatus(),
+                ),
+                if (_circles.isNotEmpty || _circleId != null) ...<Widget>[
+                  const SizedBox(height: AppSpace.md),
+                  _shareWithField(),
                 ],
-              ),
+                const SizedBox(height: AppSpace.lg),
+                ExcludeSemantics(
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text('Radius', style: inter(14, weight: FontWeight.w600, color: c.text)),
+                      ),
+                      Text(
+                        _formatRadius(_radiusMeters),
+                        style: inter(14, weight: FontWeight.w700, color: c.accentInk),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpace.xs),
+                DsTapTarget(
+                  child: SizedBox(
+                    height: 44,
+                    child: MergeSemantics(
+                      child: Semantics(
+                        label: 'Radius',
+                        child: Slider(
+                          value: _radiusMeters,
+                          min: kMinPlaceRadiusMeters,
+                          max: kMaxPlaceRadiusMeters,
+                          semanticFormatterCallback: _formatRadius,
+                          onChanged: (double v) => setState(() => _radiusMeters = v),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpace.xs),
+                _presets(),
+              ],
             ),
           ),
-          // Pinned so the primary action is always reachable, above both the
-          // keyboard and the gesture bar.
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpace.lg,
-              AppSpace.sm,
-              AppSpace.lg,
-              AppSpace.lg,
-            ),
-            child: DsPillButton(label: 'Save place', onPressed: _save),
+        ),
+        // Pinned so the primary action is always reachable, above both the
+        // keyboard and the gesture bar.
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            AppSpace.lg,
+            AppSpace.sm,
+            AppSpace.lg,
+            tight ? AppSpace.sm : dsPageBottom(context),
           ),
-        ],
-      ),
+          child: tight
+              ? DsPillButton(label: 'Save place', height: 48, fontSize: 13, onPressed: _save)
+              : FormButton(label: 'Save place', onPressed: _save),
+        ),
+      ],
     );
   }
 
-  Widget _mapPane(BrandTheme brand, ColorScheme cs, double bottomInset) {
+  /// The preset radii: five equal pills in a row, or as many lines as large text needs.
+  Widget _presets() {
+    final List<Widget> chips = <Widget>[
+      for (final double preset in _radiusPresets)
+        _RadiusPill(
+          key: ValueKey<String>('radius-${preset.round()}'),
+          label: _formatRadius(preset),
+          selected: (_radiusMeters - preset).abs() < 1,
+          onTap: () => setState(() => _radiusMeters = preset),
+        ),
+    ];
+    if (largeText(context, 1.15) || MediaQuery.sizeOf(context).width < 350) {
+      return Wrap(
+        spacing: AppSpace.sm,
+        runSpacing: AppSpace.sm,
+        children: <Widget>[for (final Widget w in chips) IntrinsicWidth(child: w)],
+      );
+    }
+    return Row(
+      children: <Widget>[
+        for (int i = 0; i < chips.length; i++) ...<Widget>[
+          if (i > 0) const SizedBox(width: 6),
+          Expanded(child: chips[i]),
+        ],
+      ],
+    );
+  }
+
+  /// Shows a saved place with its whole alert area, 64 dp in radius.
+  double _fittedZoom() {
+    final double lat = _position.latitude.clamp(-80.0, 80.0) * math.pi / 180;
+    return (math.log(156543.03392 * math.cos(lat) * 64 / _radiusMeters) / math.ln2).clamp(9.0, 18.0);
+  }
+
+  Widget _mapPane(double bottomInset) {
+    final DsColors c = DsColors.of(context);
     return Stack(
+      children: <Widget>[
+        FlutterMap(
+          mapController: _mapController,
+          options: MapOptions(
+            backgroundColor: mapBackground(context),
+            initialCenter: _position,
+            initialZoom: widget.initial != null ? _fittedZoom() : 2,
+            minZoom: 3,
+            maxZoom: 18,
+            interactionOptions: const InteractionOptions(
+              flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
+            ),
+            onPositionChanged: (MapCamera camera, bool hasGesture) {
+              _onMapMoved(camera.center, hasGesture);
+            },
+          ),
           children: <Widget>[
-            FlutterMap(
-              mapController: _mapController,
-              options: MapOptions(
-                initialCenter: _position,
-                initialZoom: widget.initial != null ? 15 : 2,
-                minZoom: 3,
-                maxZoom: 18,
-                interactionOptions: const InteractionOptions(
-                  flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
-                ),
-                onPositionChanged: (MapCamera camera, bool hasGesture) {
-                  _onMapMoved(camera.center, hasGesture);
-                },
-              ),
-              children: <Widget>[
-                const OpenFamilyTileLayer(),
-                // The geofence radius, drawn live around the pin.
-                CircleLayer(
-                  circles: <CircleMarker>[
-                    CircleMarker(
-                      point: _position,
-                      radius: _radiusMeters,
-                      useRadiusInMeter: true,
-                      color: brand.accent.withValues(alpha: 0.2),
-                      borderColor: brand.accentInk,
-                      borderStrokeWidth: 2,
-                    ),
-                  ],
+            OpenFamilyTileLayer(tileProvider: widget.tileProvider),
+            // The geofence radius, drawn live around the pin.
+            CircleLayer(
+              circles: <CircleMarker>[
+                CircleMarker(
+                  point: _position,
+                  radius: _radiusMeters,
+                  useRadiusInMeter: true,
+                  color: c.accent.withValues(alpha: 0.18),
+                  borderColor: c.accentInk,
+                  borderStrokeWidth: 2,
                 ),
               ],
             ),
-            // Drop-pin fixed at the map center; dragging the map moves the
-            // pin. Shifted up by half the glyph so the tip sits on center.
-            IgnorePointer(
-              child: Center(
-                child: Transform.translate(
-                  offset: const Offset(0, -24),
-                  child: Icon(
-                    Icons.location_pin,
-                    size: 48,
-                    color: brand.accentInk,
-                    shadows: const <Shadow>[
-                      Shadow(color: Color(0x66000000), blurRadius: 6),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            // Live coordinates so pin-drop is usable without address search.
-            Positioned(
-              left: AppSpace.md,
-              right: AppSpace.md + kMinTarget,
-              top: AppSpace.md,
-              child: IgnorePointer(
-                child: Center(
-                  child: Semantics(
-                    label: 'Pin position ${_formatCoordinates(_position)}',
-                    excludeSemantics: true,
-                    child: Material(
-                      color: brand.sheet,
-                      elevation: 3,
-                      borderRadius: BorderRadius.circular(AppRadius.pill),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpace.md,
-                          vertical: AppSpace.xs + AppSpace.xxs,
-                        ),
-                        child: Text(
-                          _formatCoordinates(_position),
-                          style: AppType.secondary.copyWith(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            color: cs.onSurface,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            // "Use my location" affordance, shown while locating or as a
-            // way to re-center after the user has dragged away.
-            Positioned(
-              right: AppSpace.md,
-              bottom: AppSpace.md + bottomInset,
-              child: DsMapButton(
-                icon: Icons.my_location,
-                tooltip: 'Use my location',
-                onPressed: _locating ? null : _locateUser,
-              ),
-            ),
           ],
-        );
+        ),
+        // Drop-pin fixed at the map center; dragging the map moves the
+        // pin. Its tip sits on the center.
+        IgnorePointer(
+          child: Center(
+            child: Transform.translate(
+              offset: const Offset(0, -22),
+              child: CustomPaint(size: const Size(32, 44), painter: _PinPainter(c.accent, c.onAccent)),
+            ),
+          ),
+        ),
+        // Live coordinates so pin-drop is usable without address search.
+        Positioned(
+          left: AppSpace.lg,
+          right: AppSpace.lg,
+          top: AppSpace.md,
+          child: IgnorePointer(
+            child: Center(
+              child: Semantics(
+                label: 'Pin position ${_formatCoordinates(_position)}',
+                excludeSemantics: true,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: c.card,
+                    borderRadius: BorderRadius.circular(AppRadius.pill),
+                    border: Border.all(color: c.borderStrong),
+                  ),
+                  child: Text(
+                    _formatCoordinates(_position),
+                    style: inter(13, weight: FontWeight.w700, color: c.text),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        // "Use my location" affordance, shown while locating or as a
+        // way to re-center after the user has dragged away.
+        Positioned(
+          right: AppSpace.lg,
+          bottom: AppSpace.md + bottomInset,
+          child: DsMapButton(
+            icon: OrbIcons.locate,
+            tooltip: 'Use my location',
+            onPressed: _locating ? null : _locateUser,
+          ),
+        ),
+      ],
+    );
   }
+}
+
+/// One preset radius.
+class _RadiusPill extends StatelessWidget {
+  const _RadiusPill({super.key, required this.label, required this.selected, required this.onTap});
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
+    return DsTapTarget(
+      child: Semantics(
+        container: true,
+        button: true,
+        selected: selected,
+        child: Material(
+          color: selected ? Color.alphaBlend(c.accentSoft, c.page) : c.card,
+          shape: StadiumBorder(side: BorderSide(color: selected ? c.accentInk : c.borderStrong)),
+          child: InkWell(
+            customBorder: const StadiumBorder(),
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44, minWidth: 48),
+              child: Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: largeText(context, 1.15) ? 14 : 2),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: inter(12, weight: FontWeight.w600, color: c.text),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The mockup's map pin: a 32 x 44 drop with a hole, the tip at the bottom centre.
+class _PinPainter extends CustomPainter {
+  const _PinPainter(this.fill, this.ink);
+
+  final Color fill;
+  final Color ink;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Path p = Path()
+      ..moveTo(16, 44)
+      ..cubicTo(16, 44, 0, 29, 0, 16)
+      ..arcToPoint(const Offset(32, 16), radius: const Radius.circular(16))
+      ..cubicTo(32, 29, 16, 44, 16, 44)
+      ..close();
+    canvas
+      ..drawPath(p, Paint()..color = fill)
+      ..drawPath(
+        p,
+        Paint()
+          ..color = ink
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5,
+      )
+      ..drawCircle(const Offset(16, 16), 5.5, Paint()..color = ink);
+  }
+
+  @override
+  bool shouldRepaint(_PinPainter old) => old.fill != fill || old.ink != ink;
 }

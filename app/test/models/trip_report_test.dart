@@ -113,7 +113,7 @@ void main() {
       final DateTime now = DateTime(2026, 10, 26);
       expect(
         formatDateRange(DateTime(2026, 10, 12), DateTime(2026, 10, 18), now: now),
-        'Oct 12 – Oct 18',
+        'Oct 12 – 18',
       );
       expect(
         formatDateRange(DateTime(2025, 12, 29), DateTime(2026, 1, 4), now: now),

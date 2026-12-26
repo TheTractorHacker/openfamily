@@ -201,7 +201,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
           if (_actionError != null)
             Semantics(
               liveRegion: true,
-              child: Text(_actionError!, style: inter(13, line: 1.45, color: c.dangerLink)),
+              child: Para(_actionError!, style: inter(13, line: 1.45, color: c.dangerLink)),
             ),
           if (_detail != null && _detail!.events.isNotEmpty) _eventsSection(context, _detail!.events, units),
           if (_stops.isNotEmpty)
@@ -216,7 +216,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                       const SizedBox(width: AppSpace.sm),
                       Expanded(
                         child: Text(
-                          '${formatTripDuration(Duration(seconds: s.durationS.round()))}'
+                          '${shortDuration(Duration(seconds: s.durationS.round()))}'
                           ' stop, ${tripClock(context, s.arrivedAt)} - '
                           '${tripClock(context, s.departedAt)}',
                           style: inter(14, color: c.text),
@@ -239,7 +239,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
   Widget _passengerSection(BuildContext context) {
     final bool p = _passenger;
     return _part(context, <Widget>[
-      Text(
+      Para(
         p
             ? 'Marked as passenger. Braking, speeding and phone use '
                 'from this drive are not counted in your report or '
@@ -316,7 +316,7 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
                       '${!dismissed && e.possibleFalseAlarm ? ', possible false alarm' : ''}',
                   child: Padding(
                     padding: const EdgeInsets.only(top: AppSpace.xs),
-                    child: Text(
+                    child: Para(
                       '${e.kind.label}, ${tripClock(context, e.startedAt)}'
                       '${detail == null ? '' : ' \u00b7 $detail'}',
                       style: inter(14, weight: FontWeight.w600, line: 1.4, color: dismissed ? c.muted : c.text)
@@ -394,6 +394,7 @@ class TripRouteMap extends StatelessWidget {
           height: height,
           child: FlutterMap(
             options: MapOptions(
+              backgroundColor: mapBackground(context),
               initialCenter: LatLng(
                 (minLat + maxLat) / 2,
                 (minLon + maxLon) / 2,
@@ -455,7 +456,7 @@ class TripRouteMap extends StatelessWidget {
                     width: 26,
                     height: 26,
                     child: const _Pin(
-                      icon: OrbIcons.play,
+                      icon: OrbIcons.playOutline,
                       color: Color(0xFF22C55E),
                       label: 'Trip start',
                     ),

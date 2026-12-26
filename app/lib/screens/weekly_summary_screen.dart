@@ -196,7 +196,7 @@ class _WeeklySummaryScreenState extends State<WeeklySummaryScreen> {
               const LaneChip(server: true),
             ]),
             const SizedBox(height: AppSpace.sm),
-            Text(_error != null ? 'The server could not be reached.' : 'The server has no figures for $name yet.',
+            Para(_error != null ? 'The server could not be reached.' : 'The server has no figures for $name yet.',
                 style: inter(13, line: 1.45, color: c.muted)),
           ]),
         );
@@ -337,6 +337,7 @@ class _MemberCard extends StatelessWidget {
     final DsColors ds = DsColors.of(context);
     final WeekStat c = member.current;
     final WeekStat p = member.previous;
+    final bool large = largeText(context);
     return Semantics(
       container: true,
       label: '$name: ${c.drives} drives, ${units.formatDistance(c.distanceM)} '
@@ -355,15 +356,19 @@ class _MemberCard extends StatelessWidget {
                   DsAvatar(name: member.name, id: member.userId, you: you, size: 32, fontSize: 13),
                 const SizedBox(width: AppSpace.s10),
                 Expanded(child: Text(name, style: inter(16, weight: FontWeight.w700, color: ds.text))),
-                if (badge != null) ...<Widget>[Flexible(child: badge!), const SizedBox(width: AppSpace.sm)],
-                if (c.score != null)
+                if (badge != null && !large) ...<Widget>[Flexible(child: badge!), const SizedBox(width: AppSpace.sm)],
+                if (c.score != null && !large)
                   Text('Score ${c.score}', style: inter(15, weight: FontWeight.w700, color: ds.accentInk)),
               ],
             ),
+            // Large text: the name keeps the line to itself.
+            if (large && c.score != null)
+              Text('Score ${c.score}', style: inter(15, weight: FontWeight.w700, color: ds.accentInk)),
+            if (large && badge != null) Align(alignment: Alignment.centerLeft, child: badge!),
             const SizedBox(height: AppSpace.s10),
             _BarRow(
               label: 'This week',
-              value: units.formatDistance(c.distanceM),
+              value: tripDistance(units, c.distanceM, total: true),
               detail: '${c.drives} ${c.drives == 1 ? 'drive' : 'drives'}',
               fraction: maxMeters <= 0 ? 0 : c.distanceM / maxMeters,
               color: ds.accent,
@@ -371,18 +376,18 @@ class _MemberCard extends StatelessWidget {
             const SizedBox(height: AppSpace.s10),
             _BarRow(
               label: 'Last week',
-              value: units.formatDistance(p.distanceM),
+              value: tripDistance(units, p.distanceM, total: true),
               detail: '${p.drives} ${p.drives == 1 ? 'drive' : 'drives'}',
               fraction: maxMeters <= 0 ? 0 : p.distanceM / maxMeters,
               color: ds.faint,
             ),
             const SizedBox(height: AppSpace.s10),
-            Text(
-              'Time driven ${formatTripDuration(Duration(seconds: c.durationS.round()))}'
-              ' (last week ${formatTripDuration(Duration(seconds: p.durationS.round()))})',
+            Para(
+              'Time driven ${shortDuration(Duration(seconds: c.durationS.round()))}'
+              ' (last week ${shortDuration(Duration(seconds: p.durationS.round()))})',
               style: inter(12, line: 1.6, color: ds.muted),
             ),
-            Text(
+            Para(
               'Top speed ${units.formatSpeed(c.topSpeedMps)}'
               ' (last week ${units.formatSpeed(p.topSpeedMps)})',
               style: inter(12, line: 1.6, color: ds.muted),

@@ -4,23 +4,31 @@ import 'package:latlong2/latlong.dart';
 
 import '../widgets/openfamily_map_layers.dart';
 import '../models/member.dart';
-import '../models/place.dart';
 import '../services/api_client.dart';
 import '../services/family_service.dart';
 import '../services/history_service.dart';
 import '../services/place_service.dart';
+import '../services/speed_units.dart';
 import '../theme/app_theme.dart';
+import '../widgets/drive_kit.dart';
 import '../widgets/ds/ds.dart';
 import '../widgets/member_avatar_bubble.dart';
-import '../widgets/movement_icon.dart';
 import '../widgets/trips_entry_button.dart';
 
 /// Location-history timeline for a member: a map trail plus named family
 /// places and unnamed stops for a chosen day.
 class DayDetailScreen extends StatefulWidget {
-  const DayDetailScreen({super.key, required this.member});
+  const DayDetailScreen({super.key, required this.member, this.loader, this.canManageLoader, this.today, this.tileProvider});
 
   final Member member;
+
+  /// Replace the network loads (tests and pictures).
+  final Future<MemberHistory> Function(String memberId, DateTime day)? loader;
+  final Future<bool> Function()? canManageLoader;
+
+  /// Overrides "today" and the base-map tiles (tests and pictures).
+  final DateTime? today;
+  final TileProvider? tileProvider;
 
   @override
   State<DayDetailScreen> createState() => _DayDetailScreenState();
@@ -38,12 +46,12 @@ class _DayDetailScreenState extends State<DayDetailScreen> {
   bool _mapReady = false;
 
   // Read each time: the app can stay alive across midnight.
-  static DateTime get _today {
-    final DateTime now = DateTime.now();
+  DateTime get _today {
+    final DateTime now = widget.today ?? DateTime.now();
     return DateTime(now.year, now.month, now.day);
   }
 
-  static DateTime get _oldest => DateTime(_today.year, _today.month, _today.day - 89);
+  DateTime get _oldest => DateTime(_today.year, _today.month, _today.day - 89);
 
   @override
   void initState() {
@@ -59,15 +67,16 @@ class _DayDetailScreenState extends State<DayDetailScreen> {
     });
     try {
       final List<dynamic> results = await Future.wait<dynamic>(<Future<dynamic>>[
-        HistoryService.fetchDay(memberId: widget.member.id, day: _day),
-        _familyService.fetchFamilyOrSelf(),
+        widget.loader?.call(widget.member.id, _day) ??
+            HistoryService.fetchDay(memberId: widget.member.id, day: _day),
+        widget.canManageLoader?.call() ??
+            _familyService.fetchFamilyOrSelf().then((FamilyInfo f) => f.role != 'child'),
       ]);
       if (!mounted) return;
       final MemberHistory history = results[0] as MemberHistory;
-      final FamilyInfo family = results[1] as FamilyInfo;
       setState(() {
         _history = history;
-        _canManage = family.role != 'child';
+        _canManage = results[1] as bool;
         _loading = false;
       });
       _fitTrail();
@@ -120,8 +129,8 @@ class _DayDetailScreenState extends State<DayDetailScreen> {
   }
 
   Future<void> _saveStop(HistoryVisit visit) async {
-    final _SavePlaceResult? result = await showDialog<_SavePlaceResult>(
-      context: context,
+    final _SavePlaceResult? result = await showDsDialog<_SavePlaceResult>(
+      context,
       builder: (BuildContext context) => _SavePlaceDialog(visit: visit),
     );
     if (result == null || !mounted) return;
@@ -131,7 +140,7 @@ class _DayDetailScreenState extends State<DayDetailScreen> {
         type: result.type,
         lat: visit.position.latitude,
         lon: visit.position.longitude,
-        radiusMeters: 152.4,
+        radiusMeters: _saveRadiusMeters,
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -152,84 +161,61 @@ class _DayDetailScreenState extends State<DayDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Day Detail'),
-        actions: <Widget>[TripsAppBarAction(member: widget.member)],
-      ),
-      body: DsBody(maxWidth: 760, child: Column(
-        children: [
-          _Header(
-            member: widget.member,
-            day: _day,
-            canGoBack: _day.isAfter(_oldest),
-            canGoForward: _day.isBefore(_today),
-            onBack: () => _shiftDay(-1),
-            onForward: () => _shiftDay(1),
-          ),
-          const Divider(height: 1),
-          Expanded(child: _body()),
-        ],
-      )),
-    );
-  }
-
-  Widget _body() {
-    if (_loading) {
-      return Semantics(
-        label: 'Loading history',
-        child: const Padding(
-          padding: EdgeInsets.all(AppSpace.xl),
-          child: DsSkeletonList(rows: 4),
+    final MemberHistory? history = _history;
+    return DsScreen(
+      title: 'Day Detail',
+      backSize: 46,
+      maxWidth: 760,
+      trailing: <Widget>[TripsAppBarAction(member: widget.member)],
+      children: <Widget>[
+        _Header(
+          member: widget.member,
+          day: _day,
+          canGoBack: _day.isAfter(_oldest),
+          canGoForward: _day.isBefore(_today),
+          onBack: () => _shiftDay(-1),
+          onForward: () => _shiftDay(1),
         ),
-      );
-    }
-    if (_error != null) {
-      return DsErrorState(
-        icon: Icons.cloud_off,
-        title: 'Could not load history',
-        message: _error!,
-        onRetry: _load,
-      );
-    }
-    final MemberHistory history = _history!;
-    if (history.isEmpty) {
-      return const DsEmptyState(
-        icon: Icons.timeline,
-        title: 'No location history',
-        message: 'No location history for this day.',
-      );
-    }
-    // One scrolling list so large text never squeezes the map or timeline.
-    return ListView.builder(
-      padding: const EdgeInsets.only(bottom: AppSpace.xxl),
-      itemCount: history.visits.length + 1,
-      itemBuilder: (BuildContext context, int index) {
-        if (index == 0) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: AppSpace.lg),
-            child: _TrailMap(
-              member: widget.member,
-              history: history,
-              mapController: _mapController,
-              onMapReady: () {
-                _mapReady = true;
-                _fitTrail();
-              },
-            ),
-          );
-        }
-        final HistoryVisit visit = history.visits[index - 1];
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
-          child: _TimelineEntry(
-            visit: visit,
-            isLast: index == history.visits.length,
-            canSave: _canManage && visit.isStop,
-            onSave: () => _saveStop(visit),
+        if (_loading)
+          Semantics(label: 'Loading history', child: const DsSkeletonList(rows: 4))
+        else if (_error != null)
+          DsErrorState(
+            icon: OrbIcons.cloudOff,
+            title: 'Could not load history',
+            message: _error!,
+            onRetry: _load,
+          )
+        else if (history == null || history.isEmpty)
+          const QuietEmpty(
+            icon: OrbIcons.history,
+            title: 'No location history',
+            message: 'No location history for this day.',
+          )
+        else ...<Widget>[
+          _TrailMap(
+            member: widget.member,
+            history: history,
+            mapController: _mapController,
+            tileProvider: widget.tileProvider,
+            onMapReady: () {
+              _mapReady = true;
+              _fitTrail();
+            },
           ),
-        );
-      },
+          const DsGap(AppSpace.lg),
+          Column(
+            children: <Widget>[
+              for (int i = 0; i < history.visits.length; i++)
+                _TimelineEntry(
+                  visit: history.visits[i],
+                  isLast: i == history.visits.length - 1,
+                  canSave: _canManage && history.visits[i].isStop,
+                  onSave: () => _saveStop(history.visits[i]),
+                ),
+            ],
+          ),
+        ],
+      ],
     );
   }
 }
@@ -253,65 +239,44 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final bool large = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.4;
+    final DsColors c = DsColors.of(context);
+    final bool large = largeText(context, 1.6);
     final Widget nav = Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        IconButton(
-          tooltip: 'Previous day',
-          constraints: const BoxConstraints(
-            minWidth: kMinTarget,
-            minHeight: kMinTarget,
-          ),
-          onPressed: canGoBack ? onBack : null,
-          icon: const Icon(Icons.chevron_left),
-        ),
-        IconButton(
-          tooltip: 'Next day',
-          constraints: const BoxConstraints(
-            minWidth: kMinTarget,
-            minHeight: kMinTarget,
-          ),
-          onPressed: canGoForward ? onForward : null,
-          icon: const Icon(Icons.chevron_right),
-        ),
+        DsIconButton(tooltip: 'Previous day', icon: OrbIcons.backW18, onPressed: canGoBack ? onBack : null),
+        const SizedBox(width: AppSpace.s10),
+        DsIconButton(tooltip: 'Next day', icon: OrbIcons.chevronRightW18, onPressed: canGoForward ? onForward : null),
       ],
     );
-    return Padding(
-      padding: const EdgeInsets.all(AppSpace.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              StatusAvatar(member: member, size: 48),
-              const SizedBox(width: AppSpace.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Semantics(
-                      header: true,
-                      child: Text(member.name, style: AppType.headline),
-                    ),
-                    const SizedBox(height: AppSpace.xxs),
-                    Text(
-                      _formatDate(day),
-                      style: AppType.secondary.copyWith(
-                        fontSize: 14,
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            StatusAvatar(member: member, size: 44, plain: true, fontSize: 16),
+            const SizedBox(width: AppSpace.s10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Semantics(
+                    header: true,
+                    child: Text(member.name, style: inter(16, weight: FontWeight.w700, color: c.text)),
+                  ),
+                  Text(_formatDate(day), style: inter(13, color: c.muted)),
+                ],
               ),
-              if (!large) nav,
-            ],
+            ),
+            if (!large) ...<Widget>[const SizedBox(width: AppSpace.s10), nav],
+          ],
+        ),
+        if (large)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpace.sm),
+            child: Align(alignment: Alignment.centerRight, child: nav),
           ),
-          if (large) Align(alignment: Alignment.centerRight, child: nav),
-        ],
-      ),
+      ],
     );
   }
 }
@@ -322,82 +287,84 @@ class _TrailMap extends StatelessWidget {
     required this.history,
     required this.mapController,
     required this.onMapReady,
+    this.tileProvider,
   });
 
   final Member member;
   final MemberHistory history;
   final MapController mapController;
   final VoidCallback onMapReady;
+  final TileProvider? tileProvider;
 
   @override
   Widget build(BuildContext context) {
+    final Color violet = DsColors.of(context).trail;
     final List<LatLng> trail =
         history.trail.map((HistoryTrailPoint p) => p.position).toList();
     final LatLng center = trail.isNotEmpty
         ? trail[trail.length ~/ 2]
         : (member.position ?? const LatLng(0, 0));
 
-    return SizedBox(
-      height: 220,
-      width: double.infinity,
-      child: Semantics(
-        label: 'Map of ${member.name}\'s location trail for this day',
-        child: FlutterMap(
-        mapController: mapController,
-        options: MapOptions(
-          initialCenter: center,
-          initialZoom: 13,
-          onMapReady: onMapReady,
-          interactionOptions: const InteractionOptions(
-            flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
-          ),
-        ),
-        children: [
-          const OpenFamilyTileLayer(),
-          if (trail.length >= 2)
-            PolylineLayer(
-              polylines: <Polyline>[
-                Polyline(
-                  points: trail,
-                  color: AppColors.historyTrail,
-                  strokeWidth: 3.5,
-                  // White casing under the stroke keeps the trail readable on
-                  // busy urban tiles (roads/place labels) regardless of the
-                  // fill color — same trick Strava/Google trails use.
-                  borderColor: Colors.white,
-                  borderStrokeWidth: 3,
-                ),
-              ],
+    return Semantics(
+      label: 'Map of ${member.name}\'s location trail for this day',
+      child: DsCard(
+        clip: true,
+        padding: EdgeInsets.zero,
+        child: SizedBox(
+          height: 200,
+          width: double.infinity,
+          child: FlutterMap(
+            mapController: mapController,
+            options: MapOptions(
+              backgroundColor: mapBackground(context),
+              initialCenter: center,
+              initialZoom: 13,
+              onMapReady: onMapReady,
+              interactionOptions: const InteractionOptions(
+                flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
+              ),
             ),
-          MarkerLayer(
-            markers: <Marker>[
-              for (final HistoryVisit visit in history.visits)
-                if (!visit.isTransit)
-                  Marker(
-                    point: visit.position,
-                    width: 28,
-                    height: 28,
-                    alignment: Alignment.center,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.white,
-                        border: Border.all(
-                          color: AppColors.historyTrail,
-                          width: 2,
+            children: <Widget>[
+              OpenFamilyTileLayer(tileProvider: tileProvider),
+              if (trail.length >= 2)
+                PolylineLayer(
+                  polylines: <Polyline>[
+                    Polyline(
+                      points: trail,
+                      color: violet,
+                      strokeWidth: 4,
+                      // White casing under the stroke keeps the trail readable on
+                      // busy urban tiles (roads/place labels) regardless of the
+                      // fill color — same trick Strava/Google trails use.
+                      borderColor: kMapPaper,
+                      borderStrokeWidth: 4,
+                    ),
+                  ],
+                ),
+              MarkerLayer(
+                markers: <Marker>[
+                  for (final HistoryVisit visit in history.visits)
+                    if (!visit.isTransit)
+                      Marker(
+                        point: visit.position,
+                        width: 23,
+                        height: 23,
+                        child: Semantics(
+                          label: visit.placeName,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: kMapPaper,
+                              border: Border.all(color: violet, width: 3),
+                            ),
+                          ),
                         ),
                       ),
-                      child: Icon(
-                        _visitIcon(visit),
-                        size: 14,
-                        color: AppColors.historyTrail,
-                      ),
-                    ),
-                  ),
+                ],
+              ),
             ],
           ),
-        ],
-      ),
+        ),
       ),
     );
   }
@@ -418,107 +385,75 @@ class _TimelineEntry extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final MovementType movement = _movementFor(visit);
-    final BrandTheme brand = BrandTheme.of(context);
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final Color dotColor = visit.isTransit ? cs.onSurfaceVariant : brand.accentInk;
+    final DsColors c = DsColors.of(context);
     final Duration stay = visit.departedAt.difference(visit.arrivedAt);
+    // Large text: the time goes above the place instead of beside it.
+    final bool large = largeText(context);
+    final Widget time = Text(
+      _formatTime(visit.arrivedAt.toLocal()),
+      textAlign: large ? TextAlign.left : TextAlign.right,
+      style: inter(13, weight: FontWeight.w600, color: c.muted),
+    );
 
-    return IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 76,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(
-                _formatTime(visit.arrivedAt.toLocal()),
-                textAlign: TextAlign.right,
-                style: AppType.secondary.copyWith(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: cs.onSurfaceVariant,
-                ),
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 64),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            if (!large) ...<Widget>[
+              SizedBox(
+                width: MediaQuery.textScalerOf(context).scale(64),
+                child: Padding(padding: const EdgeInsets.only(top: 1), child: time),
               ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          SizedBox(
-            width: 20,
-            child: Column(
-              children: [
-                Container(
-                  width: 12,
-                  height: 12,
-                  margin: const EdgeInsets.only(top: 4),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: dotColor,
-                    border: Border.all(color: brand.sheet, width: 2),
-                  ),
-                ),
-                if (!isLast)
-                  Expanded(
-                    child: Container(
-                      width: 2,
-                      color: cs.outlineVariant,
+              const SizedBox(width: AppSpace.md),
+            ],
+            SizedBox(
+              width: 12,
+              child: Column(
+                children: <Widget>[
+                  Container(
+                    width: 12,
+                    height: 12,
+                    margin: const EdgeInsets.symmetric(vertical: 3),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: visit.isTransit ? c.muted : c.accentInk,
                     ),
                   ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(bottom: isLast ? 0 : AppSpace.xl),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          visit.placeName,
-                          style: AppType.body,
-                        ),
-                        if (stay.inMinutes >= 1)
-                          Text(
-                            _formatDuration(stay),
-                            style: AppType.secondary.copyWith(
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (movement != MovementType.none) ...[
-                    const SizedBox(width: 8),
-                    MovementIcon(movement: movement, size: 18),
-                  ] else ...[
-                    const SizedBox(width: 8),
-                    Icon(
-                      _visitIcon(visit),
-                      size: 18,
-                      color: brand.accentInk,
-                    ),
-                  ],
-                  if (canSave)
-                    IconButton(
-                      tooltip: 'Save as place',
-                      constraints: const BoxConstraints(
-                        minWidth: kMinTarget,
-                        minHeight: kMinTarget,
-                      ),
-                      icon: const Icon(Icons.add_location_alt_outlined),
-                      color: brand.accentInk,
-                      onPressed: onSave,
-                    ),
+                  if (!isLast) Expanded(child: Container(width: 2, color: c.borderStrong)),
                 ],
               ),
             ),
-          ),
-        ],
+            const SizedBox(width: AppSpace.md),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: AppSpace.sm),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    if (large) time,
+                    Text(visit.placeName, style: inter(15, weight: FontWeight.w600, color: c.text)),
+                    if (stay.inMinutes >= 1) Text(_formatDuration(stay), style: inter(12, color: c.muted)),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSpace.md),
+            Icon(_visitIcon(visit), size: 18, color: c.muted),
+            if (canSave) ...<Widget>[
+              const SizedBox(width: AppSpace.md),
+              DsIconButton(
+                tooltip: 'Save as place',
+                icon: OrbIcons.pinAdd,
+                color: c.accentInk,
+                fill: c.raised,
+                borderColor: c.borderStrong,
+                onPressed: onSave,
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -565,88 +500,82 @@ class _SavePlaceDialogState extends State<_SavePlaceDialog> {
     super.dispose();
   }
 
+  static String _label(String t) => '${t[0].toUpperCase()}${t.substring(1)}';
+
+  void _submit() {
+    final String name = _name.text.trim();
+    if (name.isEmpty) return;
+    Navigator.of(context).pop(_SavePlaceResult(name: name, type: _type));
+  }
+
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Save as family place'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: _name,
-            autofocus: true,
-            textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(
-              labelText: 'Name',
-              hintText: 'Coffee shop',
-            ),
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            initialValue: _type,
-            decoration: const InputDecoration(labelText: 'Type'),
-            items: _types
-                .map(
-                  (String t) => DropdownMenuItem<String>(
-                    value: t,
-                    child: Text(
-                      '${t[0].toUpperCase()}${t.substring(1)}',
-                    ),
-                  ),
-                )
-                .toList(),
-            onChanged: (String? v) {
-              if (v != null) _type = v;
-            },
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+    final Widget cancel = DsPillButton.secondary(
+      label: 'Cancel',
+      height: 48,
+      fontSize: 14,
+      radius: AppRadius.md,
+      onPressed: () => Navigator.of(context).pop(),
+    );
+    final Widget save = DsPillButton(label: 'Save', height: 48, onPressed: _submit);
+    return DsDialog(
+      title: 'Save as family place',
+      titleStyle: inter(18, weight: FontWeight.w700),
+      gap: AppSpace.s14,
+      insetPadding: const EdgeInsets.all(AppSpace.xxl),
+      padding: const EdgeInsets.all(AppSpace.xl),
+      children: <Widget>[
+        DsTextField(
+          label: 'Name',
+          controller: _name,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          hint: 'Coffee shop',
+          onSubmitted: (_) => _submit(),
         ),
-        FilledButton(
-          onPressed: () {
-            final String name = _name.text.trim();
-            if (name.isEmpty) return;
-            Navigator.of(context).pop(
-              _SavePlaceResult(name: name, type: _type),
+        DsSelectField(
+          label: 'Type',
+          value: _label(_type),
+          onTap: () async {
+            final String? v = await showDsPicker<String>(
+              context,
+              title: 'Type',
+              options: <String, String>{for (final String t in _types) t: _label(t)},
+              selected: _type,
             );
+            if (v != null && mounted) setState(() => _type = v);
           },
-          child: const Text('Save'),
         ),
+        Text(
+          'Types: Home, Work, School, Gym, Custom. Saved with a '
+          '${UnitPreferenceService.units.value.formatRadius(_saveRadiusMeters)} alert area.',
+          style: inter(12, color: DsColors.of(context).muted),
+        ),
+        if (largeText(context)) ...<Widget>[save, cancel] else
+          Row(
+            children: <Widget>[
+              Expanded(flex: 78, child: cancel),
+              const SizedBox(width: AppSpace.s10),
+              Expanded(flex: 67, child: save),
+            ],
+          ),
       ],
     );
   }
 }
 
-IconData _visitIcon(HistoryVisit visit) {
-  if (visit.isStop) return Icons.place;
-  if (visit.isPlace) return Place.iconForType(visit.placeType);
-  return Icons.route;
-}
+/// Alert area of a place saved from the timeline (500 ft).
+const double _saveRadiusMeters = 152.4;
 
-MovementType _movementFor(HistoryVisit visit) {
-  if (visit.isPlace) {
-    switch (visit.placeType) {
-      case 'home':
-        return MovementType.home;
-      case 'work':
-        return MovementType.work;
-      case 'gym':
-        return MovementType.gym;
-    }
-  }
-  if (visit.isTransit) {
-    switch (visit.placeType) {
-      case 'driving':
-        return MovementType.car;
-      case 'cycling':
-        return MovementType.bike;
-    }
-  }
-  return MovementType.none;
+IconData _visitIcon(HistoryVisit visit) {
+  if (visit.isStop) return OrbIcons.pin;
+  if (visit.isPlace) return placeGlyph(visit.placeType);
+  return switch (visit.placeType) {
+    'driving' => OrbIcons.car,
+    'cycling' => OrbIcons.bike,
+    'walking' => OrbIcons.walk,
+    _ => OrbIcons.route,
+  };
 }
 
 String _formatTime(DateTime t) {

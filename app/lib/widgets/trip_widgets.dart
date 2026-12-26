@@ -62,10 +62,10 @@ class TripModeBadge extends StatelessWidget {
             ? BorderRadius.circular(AppRadius.pill)
             : BorderRadius.circular(AppSpace.xxs);
     return Container(
-      constraints: const BoxConstraints(minHeight: 29),
+      constraints: const BoxConstraints(minHeight: 28),
       padding: const EdgeInsets.symmetric(horizontal: AppSpace.s10, vertical: AppSpace.xxs),
       decoration: BoxDecoration(
-        border: Border.all(color: c, width: 1.5),
+        border: Border.all(color: c),
         borderRadius: radius,
       ),
       child: Row(
@@ -119,8 +119,8 @@ List<DsStat> tripStats(Trip t, UnitSystem u) {
   final String top = u.formatSpeed(t.maxSpeedMps);
   final String avg = u.formatSpeed(t.avgSpeedMps);
   return <DsStat>[
-    DsStat(label: 'Distance', value: u.formatDistance(t.distanceM)),
-    DsStat(label: 'Duration', value: formatTripDuration(t.duration)),
+    DsStat(label: 'Distance', value: tripDistance(u, t.distanceM)),
+    DsStat(label: 'Duration', value: shortDuration(t.duration)),
     DsStat(label: 'Top speed', value: top, semanticLabel: 'Max GPS speed: $top'),
     DsStat(label: 'Average', value: avg, semanticLabel: 'Avg GPS speed: $avg'),
   ];
@@ -209,13 +209,13 @@ class TripsMessageView extends StatelessWidget {
           onRetry: onRetry,
         );
       case TripsFailure.forbidden:
-        return TripsMessageView(
+        return const TripsMessageView(
           icon: OrbIcons.lock,
           title: 'Trips are not available',
           message: 'You do not have permission to see this member\'s trips.',
         );
       case TripsFailure.notFound:
-        return TripsMessageView(
+        return const TripsMessageView(
           icon: OrbIcons.search,
           title: 'Not found',
           message: 'This member or trip is no longer available.',
