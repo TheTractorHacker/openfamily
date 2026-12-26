@@ -159,6 +159,7 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
         const DsGap(20),
         DsTextField(
+          key: const ValueKey<String>('login-email'),
           label: 'Email',
           controller: _identifier,
           keyboardType: TextInputType.emailAddress,
@@ -178,6 +179,7 @@ class _LoginScreenState extends State<LoginScreen> {
           },
         ),
         DsTextField(
+          key: const ValueKey<String>('login-password'),
           label: 'Password',
           controller: _password,
           obscure: true,
@@ -185,6 +187,7 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
         if (_totpRequired) ...<Widget>[
           DsTextField(
+            key: const ValueKey<String>('login-code'),
             label: _useRecovery ? 'Recovery code' : 'Two-factor code',
             controller: _totpCode,
             hint: _useRecovery ? 'ABCDE-FGHJK' : '6-digit code',

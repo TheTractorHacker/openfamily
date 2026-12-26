@@ -43,8 +43,10 @@ They set no cookies and ship no analytics or tracking code.
 
 - **Map tiles:** by default the phone loads public OpenStreetMap (street) and
   Esri (satellite) images. Those hosts see the map viewport (roughly where you
-  are looking). Set `TILE_URL` / `SATELLITE_TILE_URL` on the server to use
-  another provider or your own tiles; the app ignores tile URLs that do not use
+  are looking). The small maps on the Places screen load from the same hosts,
+  so opening it shows them the area around each saved place. Set
+  `TILE_URL` / `SATELLITE_TILE_URL` on the server to use another provider or
+  your own tiles; the app ignores tile URLs that do not use
   HTTPS. A key in that URL is visible to every
   phone and to anyone who can call `GET /config`.
 - **Address search (on by default):** when a place is created or edited, the

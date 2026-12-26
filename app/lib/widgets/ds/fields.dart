@@ -136,7 +136,21 @@ class _DsTextFieldState extends State<DsTextField> {
   /// With the 4 dp Material adds, 15 from the edge of the box: the mockups' 14 and the outline.
   double get _side => 11 + widget.inset;
 
-  late bool _hidden = widget.obscure;
+  late bool _hidden;
+
+  @override
+  void initState() {
+    super.initState();
+    _hidden = widget.obscure;
+  }
+
+  /// A list that gains or loses a child can hand this state to another field: a password that
+  /// lands here must start hidden, whatever the field before it showed.
+  @override
+  void didUpdateWidget(DsTextField old) {
+    super.didUpdateWidget(old);
+    if (old.obscure != widget.obscure || old.controller != widget.controller) _hidden = widget.obscure;
+  }
 
   /// Help and errors start at the edge of the box, 6 dp under it; Material would indent them
   /// like the text inside.

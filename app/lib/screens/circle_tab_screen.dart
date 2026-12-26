@@ -85,17 +85,25 @@ class _CircleTabScreenState extends State<CircleTabScreen> {
 
   void _onSelection() => unawaited(_load());
 
-  /// The circle this page is about: the one on the map, falling back to the primary (then
-  /// first) circle when the map shows all of them.
+  /// The one circle chosen on the map, or null when it shows all of them (or has not said yet).
+  String? get _chosen {
+    final String? id = widget.circleId?.value;
+    return id == null || id.isEmpty || id == kAllCircles ? null : id;
+  }
+
+  /// The circle this page is about: the one on the map, or the primary (then first) circle when
+  /// the map shows all of them. Null while the chosen circle is not in the list, never another
+  /// circle in its place: an invite, a chat or a sharing row would then be about the wrong people.
   Circle? get _circle => _target(_circles ?? const <Circle>[]);
 
   Circle? _target(List<Circle> all) {
     if (all.isEmpty) return null;
-    final String? wanted = widget.circleId?.value;
-    return all.firstWhere(
-      (Circle c) => c.id == wanted,
-      orElse: () => all.firstWhere((Circle c) => c.isPrimary, orElse: () => all.first),
-    );
+    final String? wanted = _chosen;
+    if (wanted == null) return all.firstWhere((Circle c) => c.isPrimary, orElse: () => all.first);
+    for (final Circle c in all) {
+      if (c.id == wanted) return c;
+    }
+    return null;
   }
 
   Future<void> _load() async {
@@ -133,9 +141,12 @@ class _CircleTabScreenState extends State<CircleTabScreen> {
     final NavigatorState nav = Navigator.of(context);
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     try {
-      final Circle? target = _target(await _service.listCircles());
+      final List<Circle> all = await _service.listCircles();
+      final Circle? target = _target(all);
       if (target == null) {
-        messenger.showSnackBar(const SnackBar(content: Text('Join or create a circle to chat.')));
+        messenger.showSnackBar(SnackBar(
+          content: Text(all.isEmpty ? 'Join or create a circle to chat.' : 'Could not find this circle. Choose it again with Switch.'),
+        ));
         return;
       }
       await nav.push(MaterialPageRoute<void>(
@@ -150,8 +161,10 @@ class _CircleTabScreenState extends State<CircleTabScreen> {
   void _invite() {
     final Circle? c = _circle;
     // The invite endpoint without a circle belongs to the primary one; any other circle must
-    // be named, or the code would let people into the wrong circle.
-    unawaited(_push(InviteScreen(circleName: c?.name, circleId: c == null || c.isPrimary ? null : c.id)));
+    // be named, or the code would let people into the wrong circle. That includes a chosen circle
+    // whose details are not here (still loading, failed, or a list that lacks it).
+    final String? id = c == null ? _chosen : (c.isPrimary ? null : c.id);
+    unawaited(_push(InviteScreen(circleName: c?.name, circleId: id)));
   }
 
   /// Chooses the circle the app shows. With one circle there is nothing to choose, so it opens
@@ -340,7 +353,7 @@ class _CircleTabScreenState extends State<CircleTabScreen> {
   Widget _card(List<Member> roster) {
     final DsColors c = DsColors.of(context);
     final Circle? circle = _circle;
-    final bool none = circle == null && _circles != null;
+    final bool none = _circles?.isEmpty ?? false;
     final String? me = widget.userId.value;
     // The people of the circle itself; until they are known, whoever the map has.
     final List<(String, String)> people = circle != null && _peopleOf == circle.id

@@ -192,6 +192,9 @@ class _ViewerApprovalScreenState extends State<ViewerApprovalScreen> {
   }
 
   Future<void> _deny(DeviceKey k) async {
+    // Waiting only means "no key for the current epoch". Unless it was never approved it may have read this circle
+    // before, so it gets the full revocation (new key, honest words) and not "it never receives a circle key".
+    if (k.approved != false) return _revoke(k);
     final bool ok = await showDsConfirm(context,
         title: 'Deny this ${viewerKindLabel(k.kind)}?',
         message: 'Its key is revoked on your account and it never receives a circle key.',
@@ -281,8 +284,12 @@ class _ViewerApprovalScreenState extends State<ViewerApprovalScreen> {
       for (final DeviceKey d in m.devices) {
         if (!_isViewerKind(d.kind) || !d.isActive) continue;
         if (m.userId == _me) {
-          // One that still waits for its key is in the list above, where it can be denied (which revokes it).
-          if (!_waiting.any((DeviceKey w) => w.deviceId == d.deviceId)) mineViewers.add(d);
+          // One that never had a key is only in the list above, where it can be denied: it is not approved yet, or it
+          // waits for the very first key of the circle. After a new key was made an approved one can wait too, and it
+          // may hold older keys: it stays connected until it is revoked.
+          final bool waits = _waiting.any((DeviceKey w) => w.deviceId == d.deviceId);
+          final bool neverHadKey = waits && (d.approved == false || st.epoch <= 1);
+          if (!neverHadKey) mineViewers.add(d);
         } else {
           others.add((m.name, d));
         }

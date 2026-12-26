@@ -181,13 +181,47 @@ void main() {
     }))!;
     expect(n, 1);
 
-    // Deny: revokeKey is called after confirmation and the entry disappears.
+    // Deny: revokeKey is called after confirmation and the entry disappears. This one is approved, so it may
+    // have had a key before: the full revocation with a new key.
     await t.tap(find.byKey(Key('deny-${v2.deviceId}')));
     await t.pump(const Duration(milliseconds: 300));
-    await t.tap(find.text('Deny').last);
+    expect(find.textContaining('never receives a circle key'), findsNothing);
+    await t.tap(find.text('Revoke').last);
     await settle(t);
     expect(alice.revoked, <String>[v2.deviceId]);
+    expect(alice.bumps, 1);
     expect(find.byKey(Key('waiting-${v2.deviceId}')), findsNothing);
+  });
+
+  testWidgets('an approved viewer that waits for the new key stays connected and can be revoked', (t) async {
+    await setup(t);
+    final ViewerFixture v = await pair(t, uA, alice, name: 'Kitchen tablet');
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(MaterialApp(
+        home: ViewerApprovalScreen(
+            circle: const Circle(id: cid, name: 'Family', role: 'admin', sharingEnabled: true, memberCount: 2), service: alice)));
+    await settle(t);
+    // A new key was made and this viewer has not been given it yet.
+    await t.runAsync(() => alice.bumpEpoch(cid));
+    expect(server.circles[cid]!.epoch, 2);
+    alice
+      ..skipAuto = true
+      ..bumps = 0;
+    server.circles[cid]!.wraps.remove('${server.circles[cid]!.epoch}/${v.deviceId}');
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(MaterialApp(
+        home: ViewerApprovalScreen(
+            circle: const Circle(id: cid, name: 'Family', role: 'admin', sharingEnabled: true, memberCount: 2), service: alice)));
+    await settle(t);
+    expect(find.byKey(Key('waiting-${v.deviceId}')), findsOneWidget);
+    expect(find.byKey(Key('connected-${v.deviceId}')), findsOneWidget);
+    await t.tap(find.byKey(Key('revoke-${v.deviceId}')));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('Data it already received stays readable'), findsOneWidget);
+    await t.tap(find.text('Revoke').last);
+    await settle(t);
+    expect(alice.revoked, <String>[v.deviceId]);
+    expect(alice.bumps, 1);
   });
 
   testWidgets('connected viewers list; revoke as admin revokes and rotates the epoch', (t) async {
