@@ -1,32 +1,92 @@
 package app.openfamily.wear.ui
 
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.wear.compose.material.Chip
-import androidx.wear.compose.material.ChipDefaults
-import androidx.wear.compose.material.MaterialTheme
-import androidx.wear.compose.material.Text
-import app.openfamily.wear.logic.Sos
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.openfamily.wear.R
+import app.openfamily.wear.logic.CommandStatus
+import app.openfamily.wear.logic.CommandTracker
 import java.util.Locale
 
 internal fun now() = System.currentTimeMillis()
 
 @Composable
-internal fun MenuChip(label: String, secondary: String? = null, badge: String? = null, danger: Boolean = false, onClick: () -> Unit) {
-    val ambient = LocalAmbient.current
-    Chip(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        label = { Text(label, maxLines = 2) },
-        secondaryLabel = secondary?.let { { Text(it, maxLines = 2) } },
-        icon = badge?.let { { Text(it, color = if (danger) Brand.Sos else Brand.Lime, style = MaterialTheme.typography.title3) } },
-        colors = if (ambient) ChipDefaults.outlinedChipColors()
-        else if (danger) ChipDefaults.chipColors(backgroundColor = Brand.Sos.copy(alpha = 0.35f))
-        else ChipDefaults.secondaryChipColors(),
-    )
+fun isMetric(): Boolean = remember { Locale.getDefault().country !in setOf("US", "GB", "LR", "MM") }
+
+/** Forgets the result of a command when its screen is left, so the screen starts afresh next time. */
+@Composable
+internal fun DismissOnLeave(commands: CommandTracker, slot: CommandTracker.Slot) {
+    DisposableEffect(slot) { onDispose { commands.dismiss(slot) } }
 }
 
+/** An icon and one line, for a screen with nothing to list. */
 @Composable
-fun isMetric(): Boolean = remember { Locale.getDefault().country !in setOf("US", "GB", "LR", "MM") }
+internal fun EmptyPage(title: String?, icon: Int, text: String, iconTop: Dp = 55.dp, textTop: Dp = 110.dp) = WatchPage {
+    if (title != null) ScreenTitle(title, Modifier.at(26.dp))
+    IconBubble(icon, 44.dp, Modifier.at(iconTop))
+    StatusText(text, Modifier.at(textTop), style = WatchType.Empty, color = WatchColors.Text)
+}
+
+/** A command is on its way. */
+@Composable
+internal fun SendingPage() = WatchPage {
+    SendingSpinner(Modifier.at(43.dp))
+    ScreenTitle("Sending...", Modifier.at(89.dp), style = watchText(16.sp, FontWeight.Bold))
+    StatusText("Waiting for your phone\nto confirm", Modifier.at(112.dp))
+}
+
+/** A command that failed, or may have; nothing is drawn for other states. The SOS screen has its own pages. */
+@Composable
+internal fun FailedPage(status: CommandStatus, onBack: () -> Unit) {
+    val unsure = status is CommandStatus.NoAnswer
+    val reason = (status as? CommandStatus.NotSent)?.reason
+    if (!unsure && status !is CommandStatus.NotSent) return
+    WatchPage {
+        IconBubble(
+            if (unsure || reason != null) R.drawable.ic_warning else R.drawable.ic_phone_off, 44.dp, Modifier.at(31.dp),
+            fill = WatchColors.AmberTint, tint = WatchColors.Amber,
+        )
+        ScreenTitle(if (unsure) "No answer" else "Not sent", Modifier.at(82.dp), style = WatchType.Headline)
+        StatusText(
+            when {
+                unsure -> "Your phone did not\nconfirm."
+                reason != null -> reason
+                else -> "The phone is\nnot connected."
+            },
+            Modifier.at(104.dp),
+        )
+        PillButton("Back", Modifier.at(137.dp), colors = PillColors.Button, height = 32.dp, onClick = onBack)
+    }
+}
+
+/** The ring that turns while a command is on its way; it stands still in ambient mode. */
+@Composable
+internal fun SendingSpinner(modifier: Modifier = Modifier) {
+    val ambient = LocalAmbient.current
+    val angle = if (ambient) null else rememberInfiniteTransition(label = "sending")
+        .animateFloat(0f, 360f, infiniteRepeatable(tween(1_000, easing = LinearEasing)), label = "angle")
+    Canvas(modifier.size(42.dp)) {
+        val stroke = Stroke(size.width * 0.09f, cap = StrokeCap.Round)
+        val d = size.width * 0.82f
+        val at = Offset((size.width - d) / 2, (size.height - d) / 2)
+        drawCircle(WatchColors.Bubble, radius = d / 2, style = stroke)
+        // Read while drawing: a frame redraws the ring and recomposes nothing.
+        drawArc(WatchColors.Text, -90f + (angle?.value ?: 0f), 90f, false, topLeft = at, size = Size(d, d), style = stroke)
+    }
+}

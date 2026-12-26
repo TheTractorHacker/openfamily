@@ -25,8 +25,8 @@ fun WearApp(vm: WearViewModel, requestLocation: () -> Unit) {
         composable("compass/{id}", arguments = listOf(navArgument("id") { type = NavType.StringType })) {
             CompassScreen(vm, it.arguments?.getString("id").orEmpty())
         }
-        composable("sos") { SosScreen(vm) }
-        composable("checkin") { CheckInScreen(vm) }
+        composable("sos") { SosScreen(vm) { nav.popBackStack("home", inclusive = false) } }
+        composable("checkin") { CheckInScreen(vm) { nav.popBackStack("home", inclusive = false) } }
         composable("sharing") { SharingScreen(vm) }
         composable("chat") { ChatScreen(vm) }
         composable("alerts") { AlertsScreen(vm) }

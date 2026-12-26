@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.wear.tiles.TileService
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
 import android.content.ComponentName
+import app.openfamily.wear.logic.AnswerLog
 import app.openfamily.wear.logic.Dedupe
 import app.openfamily.wear.logic.SessionGate
 import app.openfamily.wear.logic.SurfaceGate
@@ -82,13 +83,14 @@ object SnapshotRepository {
             if (SessionGate.mustWipe(storedSession, session)) {
                 e.remove(KEY)
                 _snapshot.value = null
-                _external.value = null
+                answerLog.clear()
                 surfaces.reset()
             }
             SessionGate.next(storedSession, session)?.let { storedSession = it; e.putString(KEY_SESSION, it) }
             // A signed-out phone sends an empty snapshot: forget everything on this watch too.
             if (!parsed.signedIn) e.remove(KEY) else e.putString(KEY, json)
             e.apply()
+            parsed.lastCommand?.let { answerLog.add(it) }
             _snapshot.value = parsed
         }
         // Only when what the tile and complication show changed (SurfaceGate), not on every push.
@@ -115,14 +117,12 @@ object SnapshotRepository {
         refreshSurfaces(app)
     }
 
-    private val _external = MutableStateFlow<Snapshot.CommandResult?>(null)
+    private val answerLog = AnswerLog()
 
-    /** An answer that came straight from the phone's listener, outside the snapshot. */
-    val externalResult: StateFlow<Snapshot.CommandResult?> = _external.asStateFlow()
+    /** The phone's answers to commands, by command id: from snapshots and straight from the phone's listener. */
+    val answers: StateFlow<Map<String, Snapshot.CommandResult>> = answerLog.answers
 
-    fun postExternalResult(r: Snapshot.CommandResult) {
-        _external.value = r
-    }
+    fun postExternalResult(r: Snapshot.CommandResult) = answerLog.add(r)
 
     fun setPhoneConnected(connected: Boolean) {
         _phoneConnected.value = connected

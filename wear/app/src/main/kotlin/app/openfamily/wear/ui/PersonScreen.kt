@@ -2,16 +2,34 @@ package app.openfamily.wear.ui
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.wear.compose.material.CompactChip
-import androidx.wear.compose.material.MaterialTheme
-import androidx.wear.compose.material.Text
+import androidx.compose.ui.unit.sp
 import androidx.wear.remote.interactions.RemoteActivityHelper
+import app.openfamily.wear.R
 import app.openfamily.wear.WearViewModel
 import app.openfamily.wear.data.Snapshot
 import app.openfamily.wear.logic.Format
@@ -37,40 +55,86 @@ fun PersonScreen(vm: WearViewModel, id: String, openCompass: () -> Unit) {
     )
 }
 
+/**
+ * A person: who and where at rest. Scrolling down to "Open on phone" replaces that by a short title under the clock,
+ * and the direction button then says what it does.
+ */
 @Composable
-fun PersonContent(s: Snapshot?, id: String, here: Presenter.Here?, openCompass: () -> Unit, openOnPhone: (Snapshot.Member) -> Unit) {
+fun PersonContent(
+    s: Snapshot?, id: String, here: Presenter.Here?, openCompass: () -> Unit, openOnPhone: (Snapshot.Member) -> Unit,
+    scroll: ScrollState = rememberScrollState(),
+) {
     val m = s?.members?.firstOrNull { it.id == id }
-    ScreenList {
-        if (m == null) {
-            item { Text("This person is no longer in the list.", textAlign = TextAlign.Center) }
-            return@ScreenList
-        }
-        item { Avatar(m.initials, m.color, 44.dp) }
-        item { Text(m.name, style = MaterialTheme.typography.title2, textAlign = TextAlign.Center) }
-        item { Text(Presenter.subtitle(m, now()), textAlign = TextAlign.Center) }
-        if (m.address.isNotEmpty() && !(m.state == Snapshot.State.AtPlace && m.address == m.place)) {
-            item { Text(m.address, style = MaterialTheme.typography.body2, textAlign = TextAlign.Center) }
-        }
-        item {
-            val parts = buildList {
-                add("Seen ${Format.age(now(), m.fixAt ?: s.ts)}")
+        ?: return EmptyPage(null, R.drawable.ic_people, "This person is no\nlonger in the list", iconTop = 42.dp, textTop = 98.dp)
+    val density = LocalDensity.current
+    val titleTop = belowClock(33.dp * boardScale())
+    // Texts are gone by the time they would touch the short title.
+    val limit = with(density) { (titleTop + 2.75.dp).toPx() + WatchType.Title.fontSize.toPx() * 1.25f }
+    // A smaller screen scrolls further for the same end; keep the last line under the short title.
+    val smaller = (198 - LocalConfiguration.current.screenHeightDp).coerceIn(0, 22).dp
+    val nameShown = remember { mutableFloatStateOf(1f) }
+    val compact by remember { derivedStateOf { nameShown.floatValue == 0f } }
+
+    Box(Modifier.fillMaxSize()) {
+        WatchPage(bottom = 48.dp - smaller, scroll = scroll) {
+            InitialsBubble(m.initials, m.color, Modifier.at(27.dp).graphicsLayer { alpha = (1f - scroll.value / 12.dp.toPx()).coerceAtLeast(0f) }, size = 32.dp)
+            ScreenTitle(m.name, Modifier.at(61.dp).fadeAbove(limit, nameShown), style = watchText(15.sp, FontWeight.Bold), sidePadding = 20.dp)
+            StatusText(Presenter.subtitle(m, now(), withFixAge = false), Modifier.at(81.dp).fadeAbove(limit), style = watchText(11.sp, FontWeight.Medium), color = WatchColors.Text, sidePadding = 12.dp)
+            val address = m.address.isNotEmpty() && !(m.state == Snapshot.State.AtPlace && m.address == m.place)
+            if (address) {
+                StatusText(m.address, Modifier.at(96.dp).fadeAbove(limit), style = watchText(10.sp), sidePadding = 12.dp)
+            }
+            val seen = buildList {
+                (m.fixAt ?: s.ts.takeIf { m.hasPosition })?.let { add("Seen ${Format.age(now(), it)}") }
                 if (m.battery >= 0) add("Battery ${m.battery}%")
-            }
-            Text(parts.joinToString(" · "), style = MaterialTheme.typography.caption1, color = MaterialTheme.colors.onSurfaceVariant, textAlign = TextAlign.Center)
-        }
-        val d = here?.let { Presenter.distanceTo(m, it) }
-        if (m.hasPosition && !m.isYou) {
-            item {
-                MenuChip("Direction", d?.let { Geo.formatDistance(it, metric = isMetric()) } ?: "Distance and bearing", "↗") { openCompass() }
-            }
-        }
-        if (m.hasPosition) {
-            item {
-                CompactChip(
-                    onClick = { openOnPhone(m) },
-                    label = { Text("Open on phone") },
+            }.joinToString(" · ")
+            if (seen.isNotEmpty()) {
+                StatusText(
+                    seen,
+                    Modifier.at(if (address) 110.dp else 98.dp).fadeAbove(limit, fromTop = true)
+                        .graphicsLayer { translationY = -(1f - nameShown.floatValue) * 1.dp.toPx() },
+                    style = WatchType.RowDetail, color = WatchColors.TextMuted, sidePadding = 12.dp,
                 )
             }
+            if (!m.hasPosition) return@WatchPage
+            if (!m.isYou) {
+                val distance = here?.let { Presenter.distanceTo(m, it) }?.let { Geo.formatDistance(it, isMetric()) }
+                PillButton(
+                    if (distance == null) "Direction" else if (compact) "Direction · $distance" else distance,
+                    Modifier.at(128.dp).semantics { contentDescription = listOfNotNull("Direction", distance).joinToString(", ") },
+                    icon = R.drawable.ic_direction,
+                    height = if (compact) 38.dp else 36.dp,
+                    style = if (compact) WatchType.Button else WatchType.Title,
+                    onClick = openCompass,
+                )
+            }
+            // Like a list row: not drawn while the screen's edge would cut it.
+            CompositionLocalProvider(LocalEdgeFade provides true) {
+                PillButton(
+                    "Open on phone", Modifier.at(if (m.isYou) 128.dp else 172.dp, gap = 6.dp), colors = PillColors.Button, icon = R.drawable.ic_open_on_phone,
+                    height = 36.dp, style = watchText(11.sp, FontWeight.Bold),
+                ) { openOnPhone(m) }
+            }
         }
+        // The same name again, only for the eye.
+        ScreenTitle(
+            m.name,
+            Modifier.padding(top = titleTop).graphicsLayer { alpha = if (compact) 1f else 0f }.clearAndSetSemantics {},
+        )
     }
+}
+
+/**
+ * Fades an item out as its lower edge gets to [limitPx] from the top of the screen, or with [fromTop] when its upper
+ * edge gets behind the short title; [shown] follows its strength.
+ */
+@Composable
+private fun Modifier.fadeAbove(limitPx: Float, shown: MutableFloatState = remember { mutableFloatStateOf(1f) }, fromTop: Boolean = false): Modifier {
+    val range = with(LocalDensity.current) { 5.dp.toPx() }
+    val behind = with(LocalDensity.current) { 7.5.dp.toPx() }
+    return onGloballyPositioned {
+        val edge = it.positionInRoot().y + if (fromTop) behind else it.size.height.toFloat()
+        shown.floatValue = ((edge - limitPx) / range).coerceIn(0f, 1f)
+    }
+        .graphicsLayer { alpha = shown.floatValue }
 }

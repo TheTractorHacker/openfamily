@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -17,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.ParentDataModifier
@@ -44,29 +48,34 @@ import androidx.wear.compose.material.TimeTextDefaults
 /** The clock's source; null = the system clock in the user's 12 or 24 hour format. Screenshot tests set a fixed time. */
 val LocalTimeSource = compositionLocalOf<TimeSource?> { null }
 
-/** The clock at the top of every screen. It stays in place while the screen scrolls. */
+/** The clock at the top of every screen. It stays in place while the screen scrolls; what scrolls passes behind it, unseen. */
 @Composable
 fun BoxScope.TimeHeader(modifier: Modifier = Modifier) {
-    val source = LocalTimeSource.current ?: TimeTextDefaults.timeSource(TimeTextDefaults.timeFormat())
-    Text(
-        source.currentTime,
-        modifier = modifier.align(Alignment.TopCenter).padding(top = WatchSizes.TimeTop * boardScale()),
-        style = WatchType.Time,
-        color = WatchColors.TextSoft,
-        maxLines = 1,
+    val end = belowClock(24.5.dp * boardScale())
+    Spacer(
+        Modifier.align(Alignment.TopCenter).fillMaxWidth().height(end + 1.5.dp)
+            .background(Brush.verticalGradient(0f to WatchColors.Black, end / (end + 1.5.dp) to WatchColors.Black, 1f to Color.Transparent)),
     )
+    ClockText(modifier.align(Alignment.TopCenter).padding(top = WatchSizes.TimeTop * boardScale()))
+}
+
+/** The time, for a page that puts it somewhere else than the top (`showTime = false`). */
+@Composable
+fun ClockText(modifier: Modifier = Modifier, style: TextStyle = WatchType.Time) {
+    val source = LocalTimeSource.current ?: TimeTextDefaults.timeSource(TimeTextDefaults.timeFormat())
+    Text(source.currentTime, modifier = modifier, style = style, color = WatchColors.TextSoft, maxLines = 1)
 }
 
 /** The boards are 198 dp high; on a larger watch the empty space grows with the screen, the text and rows do not. */
 @Composable
-private fun boardScale(): Float = (LocalConfiguration.current.screenHeightDp / 198f).coerceAtLeast(1f)
+internal fun boardScale(): Float = (LocalConfiguration.current.screenHeightDp / 198f).coerceAtLeast(1f)
 
 /**
  * Turns a board's distance from the top of the screen into padding that also leaves room for the clock when the
  * system text is large: the clock grows, and what is below it moves down by the same amount.
  */
 @Composable
-private fun belowClock(top: Dp): Dp {
+internal fun belowClock(top: Dp): Dp {
     val extra = with(LocalDensity.current) { (WatchType.Time.fontSize.toPx() * 1.25f).toDp() } - 12.5.dp
     return top + extra.coerceAtLeast(0.dp)
 }
@@ -140,6 +149,8 @@ fun WatchPage(
     val ambient = LocalAmbient.current
     val focus = remember { FocusRequester() }
     val scale = boardScale()
+    // On a round screen the last lines need the page to scroll before they reach the very bottom.
+    val usable = if (LocalConfiguration.current.isScreenRound) 0.9f else 1f
     // How much the clock grew with the system text; nothing on the page may start above its end.
     val firstTop = if (showTime) belowClock(24.5.dp * scale) else 0.dp
     Box(modifier.fillMaxSize().background(WatchColors.Black)) {
@@ -164,7 +175,7 @@ fun WatchPage(
                 p to y
             }
             // The room at the end is only needed once the page has to scroll.
-            val height = if (end + slack <= constraints.minHeight) constraints.minHeight else end + bottom.roundToPx()
+            val height = if (end <= constraints.minHeight * usable) constraints.minHeight else end + bottom.roundToPx()
             layout(constraints.maxWidth, height) {
                 placed.forEach { (p, y) -> p.place((constraints.maxWidth - p.width) / 2, y) }
             }

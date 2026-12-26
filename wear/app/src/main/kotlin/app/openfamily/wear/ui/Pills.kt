@@ -7,7 +7,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,9 +26,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -96,8 +98,9 @@ fun PillRow(
     val c = colors.shown(ambient)
     // The boards draw the outline outside the padding, so outlined rows sit half a dp further in.
     val edge = if (colors.border != null) 0.5.dp else 0.dp
+    val fit = remember { RowFit() }
     Row(
-        modifier = modifier.pill(c, corner, height, onClickLabel, onClick)
+        modifier = modifier.pill(c, corner, height, onClickLabel, onClick, fit)
             .padding(start = edge + if (icon != null || leading != null) 7.dp else 12.dp, end = edge + 10.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -107,7 +110,7 @@ fun PillRow(
             // 28 px icon in the 52 px circle, 25 px in the 48 px one.
             IconBubble(icon, size = bubble, iconSize = if (bubble < 26.dp) 12.5.dp else 14.dp, fill = c.bubble, tint = if (ambient) c.icon else iconTint ?: c.icon)
         }
-        Column(Modifier.weight(1f)) {
+        RowTexts(fit, Modifier.weight(1f)) {
             Text(title, style = titleStyle, color = c.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (!detail.isNullOrEmpty()) Text(detail, style = detailStyle, color = c.detail, maxLines = detailLines, overflow = TextOverflow.Ellipsis)
         }
@@ -139,9 +142,9 @@ fun PillButton(
 }
 
 @Composable
-private fun Modifier.pill(c: PillColors, corner: Dp, height: Dp, onClickLabel: String?, onClick: (() -> Unit)?): Modifier {
+private fun Modifier.pill(c: PillColors, corner: Dp, height: Dp, onClickLabel: String?, onClick: (() -> Unit)?, fit: RowFit? = null): Modifier {
     val shape = RoundedCornerShape(corner)
-    var m = this.roundRow(corner).fillMaxWidth().heightIn(min = height).clip(shape).background(c.fill)
+    var m = this.roundRow(corner, fit).fillMaxWidth().heightIn(min = height).clip(shape).background(c.fill)
     if (c.border != null) m = m.border(BorderStroke(0.5.dp, c.border), shape)
     return if (onClick == null) m.semantics(mergeDescendants = true) {}
     else m.clickable(onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
@@ -208,7 +211,7 @@ private fun Modifier.haloBehind(width: Dp) = drawBehind { drawCircle(WatchColors
  * The round red button (SOS, the countdown number): white rim and a soft halo around it. [size] is the button without
  * the halo, which is drawn [halo] wide outside it and takes no room in the layout. Give a [contentDescription] that
  * says what it does or means. The letters keep their size ([textSize]) with large system text. Gestures other than a tap go in [gesture],
- * which sits inside the circle.
+ * which sits inside the circle. [live]: screen readers say it again when it changes.
  */
 @Composable
 fun RoundButton(
@@ -219,6 +222,7 @@ fun RoundButton(
     textSize: Dp = 20.dp,
     halo: Dp = 6.dp,
     gesture: Modifier = Modifier,
+    live: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
     val ambient = LocalAmbient.current
@@ -226,7 +230,7 @@ fun RoundButton(
     if (!ambient) m = m.haloBehind(halo).background(WatchColors.Sos, CircleShape)
     m = m.border(2.dp, if (ambient) WatchColors.TextSoft else WatchColors.Text, CircleShape).clip(CircleShape).then(gesture)
     if (onClick != null) m = m.clickable(role = Role.Button, onClick = onClick)
-    Box(m.clearAndSetSemantics { this.contentDescription = contentDescription }, contentAlignment = Alignment.Center) {
+    Box(m.clearAndSetSemantics { this.contentDescription = contentDescription; if (live) liveRegion = LiveRegionMode.Polite }, contentAlignment = Alignment.Center) {
         val font = with(LocalDensity.current) { textSize.toSp() }
         Text(text, style = watchText(font, FontWeight.Bold, 1f), color = WatchColors.OnSos, maxLines = 1, softWrap = false)
     }

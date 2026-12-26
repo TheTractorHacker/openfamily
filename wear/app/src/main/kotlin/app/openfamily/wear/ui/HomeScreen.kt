@@ -1,13 +1,19 @@
 package app.openfamily.wear.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.text.style.TextAlign
-import androidx.wear.compose.material.MaterialTheme
-import androidx.wear.compose.material.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.wear.compose.foundation.lazy.ScalingLazyListState
+import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
+import app.openfamily.wear.R
 import app.openfamily.wear.WearViewModel
 import app.openfamily.wear.data.Snapshot
+import app.openfamily.wear.logic.Format
 import app.openfamily.wear.logic.Presenter
 
 @Composable
@@ -20,30 +26,79 @@ fun HomeScreen(vm: WearViewModel, go: (String) -> Unit) {
 
 /** The home screen for the given state; no view model, so a screenshot test can draw any state. */
 @Composable
-fun HomeContent(snap: Snapshot?, connected: Boolean, restored: Boolean, here: () -> Presenter.Here?, go: (String) -> Unit) {
-    val ambient = LocalAmbient.current
-    ScreenList {
+fun HomeContent(
+    snap: Snapshot?, connected: Boolean, restored: Boolean, here: () -> Presenter.Here?, go: (String) -> Unit,
+    state: ScalingLazyListState = rememberScalingLazyListState(initialCenterItemIndex = 0),
+) {
+    when {
         // The stored copy is still being read (background): show nothing rather than a wrong "sign in".
-        if (snap == null && !restored) return@ScreenList
-        item(key = "link") { LinkBanner(snap, connected, now()) }
-        if (snap == null || !snap.signedIn) {
-            item(key = "signin") { Text("Sign in on your phone, then open Orbitly there.", textAlign = TextAlign.Center, style = MaterialTheme.typography.body2) }
-            return@ScreenList
-        }
-        if (ambient) {
-            val nearest = Presenter.nearest(snap, here())
-            item(key = "ambient") {
-                Text(nearest?.name ?: "Nobody yet", style = MaterialTheme.typography.title2, textAlign = TextAlign.Center)
-                if (nearest != null) Text(Presenter.subtitle(nearest, now()), textAlign = TextAlign.Center, style = MaterialTheme.typography.body2)
+        snap == null && !restored -> WatchPage {}
+        snap == null || !snap.signedIn -> SignInPage()
+        LocalAmbient.current -> AmbientPage(Presenter.nearest(snap, here()))
+        else -> HomeList(snap, connected, go, state)
+    }
+}
+
+@Composable
+private fun HomeList(snap: Snapshot, connected: Boolean, go: (String) -> Unit, state: ScalingLazyListState) {
+    val offline = Presenter.link(snap, connected, now()) as? Presenter.Link.Offline
+    val height = if (offline != null) 36.dp else WatchSizes.RowHeight
+    val bubble = if (offline != null) 24.dp else WatchSizes.Bubble
+    WatchList(top = if (offline != null) 26.dp else 27.dp, state = state) {
+        item(key = "link") {
+            if (offline == null) StatusText("Updated ${Format.age(now(), snap.ts)}", Modifier.slot(12.dp), style = WatchType.Caption, color = WatchColors.TextMuted)
+            else Column {
+                StatusText("Phone not connected", Modifier.slot(13.dp), style = WatchType.Time, color = WatchColors.Amber)
+                StatusText("Last update ${offline.ageText}", Modifier.slot(11.dp), style = WatchType.RowDetail)
             }
-            return@ScreenList
         }
-        item(key = "people") { MenuChip("People", "${snap.members.size} in ${snap.scope.name.ifEmpty { "your circles" }}", "●") { go("people") } }
-        item(key = "checkin") { MenuChip("I'm OK", "Tell your circle", "✓") { go("checkin") } }
-        item(key = "sos") { MenuChip("SOS", "Hold to send", "!", danger = true) { go("sos") } }
-        item(key = "sharing") { MenuChip(Presenter.sharingLabel(snap), if (snap.sharing == Snapshot.Sharing.Paused) "Tap to resume" else "Tap to pause", "◉") { go("sharing") } }
-        item(key = "chat") { MenuChip("Chat", if (snap.unread > 0) "${snap.unread} new" else "Quick replies", if (snap.unread > 0) "${snap.unread}" else "✉") { go("chat") } }
-        val active = snap.alerts.count { it.active }
-        item(key = "alerts") { MenuChip("Alerts", if (active > 0) "$active active" else "None right now", if (active > 0) "$active" else "△", danger = active > 0) { go("alerts") } }
+        item(key = "people") {
+            PillRow("People", detail = "${snap.members.size} in ${snap.scope.name.ifEmpty { "your circles" }}", icon = R.drawable.ic_people, height = height, bubble = bubble) { go("people") }
+        }
+        item(key = "checkin") {
+            PillRow("I'm OK", detail = "Tell your circle", icon = R.drawable.ic_check, colors = PillColors.Lime, height = height, bubble = bubble) { go("checkin") }
+        }
+        item(key = "sos") {
+            PillRow("SOS", detail = "Hold to send", icon = R.drawable.ic_warning, colors = PillColors.Sos, height = height, bubble = bubble) { go("sos") }
+        }
+        item(key = "sharing") {
+            val paused = snap.sharing == Snapshot.Sharing.Paused
+            PillRow(
+                Presenter.sharingLabel(snap), detail = if (paused) "Tap to resume" else "Tap to pause",
+                icon = if (paused) R.drawable.ic_pause else R.drawable.ic_pin, iconTint = if (paused) WatchColors.Amber else WatchColors.Lime, height = 40.dp,
+            ) { go("sharing") }
+        }
+        item(key = "chat") {
+            PillRow(
+                "Chat", detail = if (snap.unread > 0) "${snap.unread} new" else "Quick replies",
+                icon = R.drawable.ic_chat, badge = if (snap.unread > 0) "${snap.unread}" else null, height = 40.dp,
+            ) { go("chat") }
+        }
+        item(key = "alerts") {
+            val active = snap.alerts.count { it.active }
+            PillRow(
+                "Alerts", detail = if (active > 0) "$active active" else "None right now",
+                icon = R.drawable.ic_bell, colors = if (active > 0) PillColors.Alert else PillColors.Dark, height = 40.dp,
+            ) { go("alerts") }
+        }
+    }
+}
+
+@Composable
+private fun SignInPage() = WatchPage {
+    IconBubble(R.drawable.ic_phone, 44.dp, Modifier.at(33.dp), tint = WatchColors.Lime)
+    ScreenTitle("Open Orbitly\non your phone", Modifier.at(86.dp), style = watchText(15.sp, FontWeight.Bold), sidePadding = 20.dp)
+    StatusText("Sign in there and your\ncircle shows up here.", Modifier.at(131.dp))
+}
+
+/** Always-on mode: the nearest person, or the one seen last. */
+@Composable
+private fun AmbientPage(m: Snapshot.Member?) = WatchPage(showTime = false) {
+    ClockText(Modifier.at(35.dp), style = watchText(20.sp, FontWeight.Medium))
+    ScreenTitle(m?.name ?: "Nobody yet", Modifier.at(75.dp), style = watchText(26.sp, FontWeight.Bold), sidePadding = 12.dp)
+    if (m != null) {
+        StatusText(Presenter.shortStatus(m), Modifier.at(112.dp), style = watchText(12.sp))
+        // The age belongs to the line above when that has one of its own ("Left Work", "25 min ago").
+        (m.lineAt ?: m.fixAt)?.let { StatusText(Format.age(now(), it), Modifier.at(128.dp), color = WatchColors.TextMuted) }
     }
 }

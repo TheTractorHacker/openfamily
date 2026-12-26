@@ -1,25 +1,31 @@
 package app.openfamily.wear.ui
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.wear.compose.material.MaterialTheme
-import androidx.wear.compose.material.Text
+import app.openfamily.wear.R
 import app.openfamily.wear.WearViewModel
 import app.openfamily.wear.data.Snapshot
 import app.openfamily.wear.logic.CompassTuning
@@ -63,53 +69,66 @@ fun CompassScreen(vm: WearViewModel, id: String) {
 }
 
 @Composable
-fun DirectionContent(m: Snapshot.Member?, h: Presenter.Here?, bearing: Double?, compass: CompassState) {
-    val ambient = LocalAmbient.current
-    ScreenList(title = m?.name) {
-        if (m == null || !m.hasPosition) {
-            item { Text("No position for this person yet.", textAlign = TextAlign.Center) }
-        } else if (h == null || bearing == null) {
-            item { Text("Allow location for Orbitly on this watch to see distance and direction.", textAlign = TextAlign.Center, style = MaterialTheme.typography.body2) }
+fun DirectionContent(m: Snapshot.Member?, h: Presenter.Here?, bearing: Double?, compass: CompassState) = WatchPage {
+    if (m != null) ScreenTitle(m.name, Modifier.at(26.dp))
+    if (m == null || !m.hasPosition) {
+        IconBubble(R.drawable.ic_pin, 38.dp, Modifier.at(47.dp))
+        StatusText("No location yet", Modifier.at(92.dp), style = WatchType.Title, color = WatchColors.Text)
+        StatusText("There is no position\nfor this person yet.", Modifier.at(111.dp))
+    } else if (h == null || bearing == null) {
+        IconBubble(R.drawable.ic_pin, 38.dp, Modifier.at(47.dp), fill = WatchColors.AmberTint, tint = WatchColors.Amber)
+        StatusText("Allow location", Modifier.at(92.dp), style = WatchType.Title, color = WatchColors.Text)
+        StatusText("Orbitly needs it on this\nwatch to show distance\nand direction.", Modifier.at(111.dp))
+    } else {
+        val distance = Geo.formatDistance(Geo.distanceM(h.lat, h.lon, m.lat!!, m.lon!!), isMetric())
+        val word = Geo.compassWord(bearing) + when {
+            !compass.hasSensor -> ", no compass"
+            compass.approxNorth -> ", approx. north"
+            else -> " of you"
+        }
+        // The dial makes room for the hint. It stays the same item, so its state survives the switch.
+        val poor = compass.needsCalibration
+        Dial(compass, if (poor) 58.dp else 80.dp, if (poor) "Faint arrow, the compass needs calibrating" else "Arrow towards ${m.name}", Modifier.at(46.dp))
+        if (poor) {
+            StatusText(distance, Modifier.at(107.dp), style = watchText(16.sp, FontWeight.Bold), color = WatchColors.Text)
+            StatusText("Move your wrist in\na figure 8", Modifier.at(129.dp), style = watchText(11.sp, FontWeight.SemiBold), color = WatchColors.AmberText)
+            StatusText(word, Modifier.at(158.dp), style = watchText(10.sp), sidePadding = 30.dp)
         } else {
-            val dist = Geo.distanceM(h.lat, h.lon, m.lat!!, m.lon!!)
-            item {
-                Arrow(compass, if (ambient) Color.White else Brand.Lime)
-            }
-            item { Text(Geo.formatDistance(dist, isMetric()), style = MaterialTheme.typography.title2) }
-            if (compass.needsCalibration) {
-                item { Text("Move your wrist in a figure 8", style = MaterialTheme.typography.body2, textAlign = TextAlign.Center) }
-            }
-            item {
-                Text(
-                    "${Geo.compassWord(bearing)} of you" +
-                        if (!compass.hasSensor) " (no compass)" else if (compass.approxNorth) " (approx. north)" else "",
-                    style = MaterialTheme.typography.body2, textAlign = TextAlign.Center,
-                )
-            }
+            StatusText(distance, Modifier.at(130.dp), style = watchText(20.sp, FontWeight.Bold), color = WatchColors.Text)
+            StatusText(word, Modifier.at(156.dp), style = watchText(11.sp, FontWeight.Medium), sidePadding = 30.dp)
         }
     }
 }
 
+/** The direction dial: an arrow to the person and a tick for north. Measures are the board's, on a 200 wide drawing. */
 @Composable
-private fun Arrow(compass: CompassState, color: Color) {
+private fun Dial(compass: CompassState, size: Dp, description: String, modifier: Modifier) {
+    val ambient = LocalAmbient.current
     // Dimmed while the compass needs calibrating: better a faint arrow than a confident wrong one. Read while
     // composing, but it changes only when the hint appears or goes.
-    val shown = if (compass.needsCalibration) color.copy(alpha = 0.4f) else color
-    val north = Color.White.copy(alpha = if (compass.hasReading) 0.8f else 0f)
-    Canvas(Modifier.size(72.dp)) {
-        val c = Offset(size.width / 2, size.height / 2)
-        val r = size.minDimension / 2
-        // The two angles are read here, in the draw step: a new frame redraws this canvas and recomposes nothing.
-        rotate(compass.northDeg.floatValue, c) {
-            // North tick on the ring, so the dial turns the other way and north stays put.
-            drawLine(north, Offset(c.x, c.y - r), Offset(c.x, c.y - r + 6.dp.toPx()), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
-        }
-        rotate(compass.arrowDeg.floatValue, c) {
-            val sw = 8.dp.toPx()
-            drawLine(shown, Offset(c.x, size.height * 0.9f), Offset(c.x, size.height * 0.1f), strokeWidth = sw, cap = StrokeCap.Round)
-            drawLine(shown, Offset(c.x, size.height * 0.1f), Offset(c.x - size.width * 0.22f, size.height * 0.36f), strokeWidth = sw, cap = StrokeCap.Round)
-            drawLine(shown, Offset(c.x, size.height * 0.1f), Offset(c.x + size.width * 0.22f, size.height * 0.36f), strokeWidth = sw, cap = StrokeCap.Round)
-        }
-        drawCircle(shown.copy(alpha = 0.25f * shown.alpha), radius = r, center = c, style = Stroke(2.dp.toPx()))
-    }
+    val arrow = (if (ambient) WatchColors.Text else WatchColors.Lime).copy(alpha = if (compass.needsCalibration) 0.4f else 1f)
+    val ring = if (ambient) WatchColors.TextMuted else WatchColors.Lime.copy(alpha = 0.5f)
+    val hasNorth = compass.hasReading
+    Spacer(
+        modifier.size(size).semantics { contentDescription = description; role = Role.Image }.drawWithCache {
+            val u = this.size.width / 200f
+            val c = Offset(100 * u, 100 * u)
+            val head = Path().apply {
+                moveTo(100 * u, 36 * u)
+                lineTo(146 * u, 150 * u)
+                lineTo(100 * u, 126 * u)
+                lineTo(54 * u, 150 * u)
+                close()
+            }
+            onDrawBehind {
+                if (!ambient) drawCircle(WatchColors.Dial, radius = 92 * u, center = c)
+                drawCircle(ring, radius = 92 * u, center = c, style = Stroke(6 * u))
+                // The two angles are read here, in the draw step: a new frame redraws this and recomposes nothing.
+                if (hasNorth) rotate(compass.northDeg.floatValue, c) {
+                    drawLine(WatchColors.Text, Offset(c.x, 4 * u), Offset(c.x, 20 * u), strokeWidth = 6 * u, cap = StrokeCap.Round)
+                }
+                rotate(compass.arrowDeg.floatValue, c) { drawPath(head, arrow) }
+            }
+        },
+    )
 }

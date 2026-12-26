@@ -147,4 +147,5 @@ dependencies {
     testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.84.0")
     testImplementation(platform("androidx.compose:compose-bom:2025.12.01"))
     testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
 }

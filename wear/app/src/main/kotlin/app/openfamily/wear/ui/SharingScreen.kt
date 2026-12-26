@@ -3,39 +3,47 @@ package app.openfamily.wear.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import app.openfamily.wear.CommandStatus
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.openfamily.wear.R
 import app.openfamily.wear.WearViewModel
 import app.openfamily.wear.data.Snapshot
+import app.openfamily.wear.logic.CommandStatus
+import app.openfamily.wear.logic.CommandTracker.Slot
 import app.openfamily.wear.logic.Commands
 import app.openfamily.wear.logic.Presenter
 
 @Composable
 fun SharingScreen(vm: WearViewModel) {
     val s by vm.snapshot.collectAsState()
-    val status by vm.status.collectAsState()
-    var asked by remember { mutableStateOf(false) }
+    val status by vm.commands.status(Slot.Sharing).collectAsState()
+    DismissOnLeave(vm.commands, Slot.Sharing)
     SharingContent(
-        s, asked, status,
-        onResume = { asked = true; vm.send(Commands.Cmd.Resume) },
-        onPause = { minutes -> asked = true; vm.send(Commands.Cmd.Pause, minutes) },
+        s, status,
+        onResume = { vm.commands.send(Slot.Sharing, Commands.Cmd.Resume) },
+        onPause = { minutes -> vm.commands.send(Slot.Sharing, Commands.Cmd.Pause, minutes) },
+        onBack = { vm.commands.dismiss(Slot.Sharing) },
     )
 }
 
 /** [onPause] gets the length in minutes, one of the lengths the phone accepts ("15", "60", "240"). */
 @Composable
-fun SharingContent(s: Snapshot?, asked: Boolean, status: CommandStatus, onResume: () -> Unit, onPause: (String) -> Unit) {
-    val paused = s?.sharing == Snapshot.Sharing.Paused
-    ScreenList(title = s?.let { Presenter.sharingLabel(it) } ?: "Sharing") {
-        if (asked && status !is CommandStatus.Idle) item { StatusBlock(status, if (paused) "Sharing is paused" else "Sharing is on") }
-        if (paused) {
-            item { MenuChip("Resume sharing", null) { onResume() } }
-        } else {
-            item { MenuChip("Pause 15 min", null) { onPause("15") } }
-            item { MenuChip("Pause 1 hour", null) { onPause("60") } }
-            item { MenuChip("Pause 4 hours", null) { onPause("240") } }
+fun SharingContent(s: Snapshot?, status: CommandStatus, onResume: () -> Unit, onPause: (String) -> Unit, onBack: () -> Unit) {
+    when {
+        status is CommandStatus.Sending -> SendingPage()
+        status is CommandStatus.NotSent || status is CommandStatus.NoAnswer -> FailedPage(status, onBack)
+        s?.sharing == Snapshot.Sharing.Paused -> WatchPage {
+            IconBubble(R.drawable.ic_pause, 46.dp, Modifier.at(37.dp), fill = WatchColors.AmberTint, tint = WatchColors.Amber)
+            ScreenTitle(Presenter.sharingLabel(s), Modifier.at(92.dp), style = watchText(15.sp, FontWeight.Bold), sidePadding = 20.dp)
+            PillButton("Resume sharing", Modifier.at(124.dp), height = 40.dp, onClick = onResume)
+        }
+        else -> WatchList {
+            item(key = "title") { ScreenTitle(s?.let { Presenter.sharingLabel(it) } ?: "Sharing", Modifier.slot(16.dp)) }
+            item(key = "15") { PillRow("Pause 15 min", icon = R.drawable.ic_pause) { onPause("15") } }
+            item(key = "60") { PillRow("Pause 1 hour", icon = R.drawable.ic_pause) { onPause("60") } }
+            item(key = "240") { PillRow("Pause 4 hours", icon = R.drawable.ic_pause) { onPause("240") } }
         }
     }
 }

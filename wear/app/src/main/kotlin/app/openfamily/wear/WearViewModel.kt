@@ -7,6 +7,7 @@ import app.openfamily.wear.data.LastLocation
 import app.openfamily.wear.data.PhoneLink
 import app.openfamily.wear.data.Snapshot
 import app.openfamily.wear.data.SnapshotRepository
+import app.openfamily.wear.logic.CommandTracker
 import app.openfamily.wear.logic.Commands
 import app.openfamily.wear.logic.OrderedSender
 import app.openfamily.wear.logic.Presenter
@@ -16,22 +17,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
-
-/** Where a command the user sent is: handed over, answered by the phone, or lost. */
-sealed interface CommandStatus {
-    data object Idle : CommandStatus
-    data class Sending(val id: String, val cmd: Commands.Cmd) : CommandStatus
-    data class Done(val id: String, val cmd: Commands.Cmd, val ok: Boolean, val message: String) : CommandStatus
-    /** No phone was reachable; nothing was sent. */
-    data class NotSent(val cmd: Commands.Cmd) : CommandStatus
-    /** Sent, but the phone did not answer in time. */
-    data class NoAnswer(val id: String, val cmd: Commands.Cmd) : CommandStatus
-}
 
 class WearViewModel(app: Application) : AndroidViewModel(app) {
     private val link = PhoneLink(app)
@@ -39,8 +25,8 @@ class WearViewModel(app: Application) : AndroidViewModel(app) {
     val snapshot: StateFlow<Snapshot?> = SnapshotRepository.snapshot
     val phoneConnected: StateFlow<Boolean> = SnapshotRepository.phoneConnected
 
-    private val _status = MutableStateFlow<CommandStatus>(CommandStatus.Idle)
-    val status: StateFlow<CommandStatus> = _status.asStateFlow()
+    /** What the user sent, each kind with its own status (see [CommandTracker]). */
+    val commands = CommandTracker(viewModelScope, SnapshotRepository.answers) { link.send(it) }
 
     private val _here = MutableStateFlow<Presenter.Here?>(null)
     val here: StateFlow<Presenter.Here?> = _here.asStateFlow()
@@ -56,10 +42,6 @@ class WearViewModel(app: Application) : AndroidViewModel(app) {
     fun onResume() {
         viewModelScope.launch { link.syncNow() }
         refreshHere()
-    }
-
-    fun dismissStatus() {
-        _status.value = CommandStatus.Idle
     }
 
     fun requestRefresh() {
@@ -107,33 +89,12 @@ class WearViewModel(app: Application) : AndroidViewModel(app) {
         if (announce) presence(visible = true)
     }
 
-    fun send(cmd: Commands.Cmd, arg: String? = null) {
-        val built = Commands.build(cmd, arg)
-        _status.value = CommandStatus.Sending(built.id, cmd)
-        viewModelScope.launch {
-            if (!link.send(built)) {
-                _status.value = CommandStatus.NotSent(cmd)
-                return@launch
-            }
-            val answer = withTimeoutOrNull(ANSWER_TIMEOUT_MS) {
-                // Either the phone's snapshot carries the result, or its listener refused directly.
-                merge(
-                    snapshot.map { it?.lastCommand },
-                    SnapshotRepository.externalResult,
-                ).first { it?.id == built.id }
-            }
-            _status.value = if (answer == null) CommandStatus.NoAnswer(built.id, cmd)
-            else CommandStatus.Done(built.id, cmd, answer.ok, answer.message)
-        }
-    }
-
     /** Last known location of the watch; used only for distance and direction. Never requested actively. */
     fun refreshHere() {
         viewModelScope.launch(Dispatchers.Default) { _here.value = LastLocation.get(getApplication()) }
     }
 
     companion object {
-        const val ANSWER_TIMEOUT_MS = 20_000L
         private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }

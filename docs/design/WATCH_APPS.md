@@ -236,8 +236,26 @@ need to agree to within that) and an `id` is processed once.
 process. If the Flutter engine is not running the native receiver answers the
 watch straight away with `ok: false` ("Open Orbitly on your phone") instead of
 queueing: a stale SOS that fires minutes later would be worse than a clear
-failure. The watch therefore always tells the user whether the command arrived,
-and the SOS screen says "If it did not send, call emergency services".
+failure. The watch therefore always tells the user whether the command arrived.
+
+**How the Wear OS app reads the answers** (`logic/CommandTracker.kt`). Every kind
+of command has its own status, and only an answer with the command's own `id` (and
+`cmd`, when present) changes it. An answer that comes after the 20 s timeout still
+counts. The result is one of:
+
+- *sent*: `ok: true` for that `id`. For an SOS, `ok: true` **with** a message ("An SOS
+  was just sent.", the phone's 60 s cooldown) is about an earlier SOS, and the phone
+  says it even when that one failed. It counts as sent only if the SOS just before
+  was confirmed.
+- *not sent*: no phone was connected, or the phone refused before doing anything
+  ("Open Orbitly on your phone first.", clocks that do not match, "Too fast").
+- *no answer*: everything else, including "The phone could not do it. ...", which also
+  covers a request that timed out after leaving the phone, and an SOS the server
+  rate-limited. If an earlier try of the same SOS is unsettled, a retry that fails is
+  *no answer* too, because someone may have been alerted.
+
+The watch recognises these messages by how they start: keep the wording in
+`watch_bridge.dart` and `WatchListenerService.kt`, or change both sides.
 
 ## Wear OS app
 

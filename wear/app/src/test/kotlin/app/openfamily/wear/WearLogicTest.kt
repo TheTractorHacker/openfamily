@@ -10,7 +10,6 @@ import app.openfamily.wear.logic.SosState
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -124,14 +123,14 @@ class PresenterTest {
 
     @Test fun rowsWithoutWatchLocationPutYouFirstThenMostRecent() {
         val rows = Presenter.rows(snap, NOW)
-        assertEquals(listOf("Me", "Ana", "Sam", "Nolan"), rows.map { it.name })
+        assertEquals(listOf("Me (you)", "Ana", "Sam", "Nolan"), rows.map { it.name })
     }
 
     @Test fun rowsNearestFirstWithLocation() {
         val here = Presenter.Here(51.5, -0.12)
         val rows = Presenter.rows(snap, NOW, here)
         // "Me" is at the same spot (distance 0), then Sam (1.1 km), Ana (11 km), Nolan has no position.
-        assertEquals(listOf("Me", "Sam", "Ana", "Nolan"), rows.map { it.name })
+        assertEquals(listOf("Me (you)", "Sam", "Ana", "Nolan"), rows.map { it.name })
     }
 
     @Test fun subtitleAddsAgeOnlyWhenNotFresh() {
@@ -157,11 +156,24 @@ class PresenterTest {
         assertEquals("Ana", Presenter.nearest(snap, null)?.name)
     }
 
-    @Test fun commandOutcomeMatchesById() {
-        assertNotNull(Presenter.commandOutcome(snap, "k9"))
-        assertNull(Presenter.commandOutcome(snap, "other"))
-        assertNull(Presenter.commandOutcome(null, "k9"))
+    @Test fun shortStatusLeavesOutSinceAndAge() {
+        val ana = snap.members.first { it.id == "u2" }
+        assertEquals("At Home", Presenter.shortStatus(ana.copy(line = "At Home since 7:30 AM")))
+        assertEquals("Driving 42 mph", Presenter.shortStatus(snap.members.first { it.id == "u1" }))
+        assertEquals("No location yet", Presenter.shortStatus(snap.members.first { it.id == "u3" }))
+        assertEquals("At Home since 7:30 AM", Presenter.subtitle(ana.copy(line = "At Home since 7:30 AM", fixAt = 1), NOW, withFixAge = false))
         assertEquals("Sharing paused", Presenter.sharingLabel(snap))
+    }
+
+    @Test fun rowSaysHowOldAPositionIsOnlyAfterFiveMinutes() {
+        fun row(age: Long) = Presenter.rows(snap.copy(members = listOf(snap.members[1].copy(fixAt = NOW - age * 60_000))), NOW).single().detail
+        assertEquals("Driving 42 mph · 15%", row(4))
+        assertEquals("Driving 42 mph · 5 min ago · 15%", row(5))
+    }
+
+    @Test fun youStayFirstEvenWhenSomeoneIsNearer() {
+        val rows = Presenter.rows(snap, NOW, Presenter.Here(51.6, -0.12))
+        assertEquals(listOf("Me (you)", "Ana", "Sam", "Nolan"), rows.map { it.name })
     }
 }
 

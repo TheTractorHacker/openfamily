@@ -27,8 +27,9 @@ object Presenter {
     /**
      * Line under a name: the phone's status text, plus how old the position is when it is not fresh.
      * A line with `lineAt` ("Left Work", "Updates stopped, last seen") gets its age from the watch's clock.
+     * Without [withFixAge] the age of the position is left out, for a screen that shows it elsewhere.
      */
-    fun subtitle(m: Snapshot.Member, nowMs: Long): String {
+    fun subtitle(m: Snapshot.Member, nowMs: Long, withFixAge: Boolean = true): String {
         if (m.line.isNotEmpty() && m.lineAt != null) return "${m.line} ${Format.age(nowMs, m.lineAt)}"
         val base = m.line.ifEmpty {
             when (m.state) {
@@ -39,18 +40,32 @@ object Presenter {
             }
         }
         val fresh = m.fixAt != null && nowMs - m.fixAt < 2 * 60_000
-        return if (m.fixAt == null || fresh) base else "$base · ${Format.age(nowMs, m.fixAt)}"
+        return if (!withFixAge || m.fixAt == null || fresh) base else "$base · ${Format.age(nowMs, m.fixAt)}"
     }
+
+    /** The status without its age or "since": "At Work", "Driving 30 mph", "Left Work". */
+    fun shortStatus(m: Snapshot.Member): String =
+        if (m.state == Snapshot.State.AtPlace && m.place.isNotEmpty()) "At ${m.place}"
+        else m.line.ifEmpty { subtitle(m.copy(fixAt = null), 0) }
+
+    /** Line of a list row: the short status, with an age only when it is not recent. */
+    private fun rowStatus(m: Snapshot.Member, nowMs: Long): String = when {
+        m.lineAt != null && m.line.isNotEmpty() -> subtitle(m, nowMs)
+        m.fixAt == null || nowMs - m.fixAt < ROW_FRESH_MS -> shortStatus(m)
+        else -> "${shortStatus(m)} · ${Format.age(nowMs, m.fixAt)}"
+    }
+
+    private const val ROW_FRESH_MS = 5 * 60_000L
 
     fun rows(s: Snapshot, nowMs: Long, here: Here? = null): List<Row> =
         sorted(s.members, here).map {
-            Row(it.id, it.name, it.initials, it.color, subtitle(it, nowMs), Format.battery(it.battery), it.battery in 1..20)
+            Row(it.id, if (it.isYou) "${it.name} (you)" else it.name, it.initials, it.color, rowStatus(it, nowMs), Format.battery(it.battery), it.battery in 1..20)
         }
 
-    /** Nearest first when the watch knows where it is; otherwise "you" first, then most recently seen. */
+    /** You first, then the nearest when the watch knows where it is, otherwise the most recently seen. */
     fun sorted(members: List<Snapshot.Member>, here: Here?): List<Snapshot.Member> =
         if (here != null) {
-            members.sortedWith(compareBy({ !it.hasPosition }, { distanceTo(it, here) ?: Double.MAX_VALUE }))
+            members.sortedWith(compareBy({ !it.isYou }, { !it.hasPosition }, { distanceTo(it, here) ?: Double.MAX_VALUE }))
         } else {
             members.sortedWith(compareBy({ !it.isYou }, { -(it.fixAt ?: 0L) }))
         }
@@ -66,8 +81,4 @@ object Presenter {
     }
 
     fun sharingLabel(s: Snapshot): String = if (s.sharing == Snapshot.Sharing.Paused) "Sharing paused" else "Sharing on"
-
-    /** Result of the latest command the user sent, if the phone has answered. */
-    fun commandOutcome(s: Snapshot?, commandId: String?): Snapshot.CommandResult? =
-        if (commandId == null) null else s?.lastCommand?.takeIf { it.id == commandId }
 }

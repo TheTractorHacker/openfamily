@@ -14,8 +14,10 @@ is paired with.
 
 ## What you can do on the watch
 
-- **People**: who is where ("At Home", "Driving 42 mph", "2 min ago"), battery,
-  and for each person the place, how old the position is, and **Open on phone**.
+- **People**: who is where ("At Home", "Driving 42 mph"), battery, and how old the
+  position is when it is more than 5 minutes old. You are first in the list. Tap a
+  person for the place, since when, and how old the position is; scroll down there for
+  **Open on phone**.
 - **Direction**: an arrow and distance to a person from where your watch is
   (if you allow location for Orbitly on the watch). The arrow turns smoothly
   with your wrist and points to true north (a small mark on the ring shows
@@ -26,8 +28,11 @@ is paired with.
   and awake. **New and not yet tried on a real watch.** There is no map on the watch.
 - **I'm OK**: tells your circle you are fine, with where you are.
 - **SOS**: press and hold, then you have 5 seconds to cancel. Your family is
-  told. **Emergency services are not called.** If the watch says it could not
-  send, call emergency services yourself.
+  told. **Emergency services are not called.** The watch then says one of three
+  things: **SOS sent** (your phone confirmed it), **SOS not sent** (nobody was
+  alerted) or **No answer** (your phone did not confirm, so it may or may not have
+  been sent). Unless it says "SOS sent", try again, and if it is urgent call
+  emergency services yourself.
 - **Pause or resume sharing**, **quick replies** to your circle's chat (a fixed
   list such as "On my way"), unread count, and **alerts**.
 - A **tile** with the people nearest to you and a **watch face complication**
