@@ -242,6 +242,10 @@ class SoftDangerButton extends StatelessWidget {
   }
 }
 
+/// `subtitleWidget` of a [SheetRows] row that has only a title: the mockups draw such a
+/// title 2 dp above the middle of the row.
+const Widget kTitleOnly = SizedBox(height: AppSpace.xxs);
+
 /// Rows straight on a sheet, without a card: 64 dp, hairlines between them.
 class SheetRows extends StatelessWidget {
   const SheetRows({super.key, required this.children});
@@ -476,23 +480,27 @@ class SheetTitle extends StatelessWidget {
 
 /// The red countdown disc with its two halos: the seconds, or a spinner without [seconds].
 class CountdownDisc extends StatelessWidget {
-  const CountdownDisc({super.key, required this.seconds});
+  const CountdownDisc({super.key, required this.seconds, this.size = 200});
 
   final int? seconds;
+
+  /// Smaller where a short window or large text needs the room for words.
+  final double size;
 
   @override
   Widget build(BuildContext context) {
     final DsColors c = DsColors.of(context);
+    final double k = size / 200;
     return SizedBox.square(
-      dimension: 200,
+      dimension: size,
       child: DecoratedBox(
         decoration: BoxDecoration(
           shape: BoxShape.circle,
           color: c.danger,
           border: Border.all(color: const Color(0xFFFAFAFA), width: 4),
           boxShadow: <BoxShadow>[
-            BoxShadow(color: c.danger.withValues(alpha: 0.2), spreadRadius: 14),
-            BoxShadow(color: c.danger.withValues(alpha: 0.09), spreadRadius: 28),
+            BoxShadow(color: c.danger.withValues(alpha: 0.2), spreadRadius: 14 * k),
+            BoxShadow(color: c.danger.withValues(alpha: 0.09), spreadRadius: 28 * k),
           ],
         ),
         child: Center(
@@ -505,7 +513,7 @@ class CountdownDisc extends StatelessWidget {
                     children: <Widget>[
                       Text(
                         '$seconds',
-                        style: AppType.rootTitle.copyWith(fontSize: 88, height: 1, color: Colors.white),
+                        style: AppType.rootTitle.copyWith(fontSize: 88 * k, height: 1, color: Colors.white),
                       ),
                       Text(
                         'seconds',

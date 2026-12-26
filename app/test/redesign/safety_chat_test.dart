@@ -35,6 +35,7 @@ import 'package:openfamily/services/driving/crash_pending.dart';
 import 'package:openfamily/services/e2ee/private_runtime.dart';
 import 'package:openfamily/services/emergency_contact_service.dart';
 import 'package:openfamily/services/inbox_service.dart';
+import 'package:openfamily/services/offline/offline_cache.dart';
 import 'package:openfamily/services/offline/offline_queue.dart';
 import 'package:openfamily/services/offline/server_reachability.dart';
 import 'package:openfamily/theme/app_theme.dart';
@@ -293,8 +294,9 @@ void main() {
   });
   tearDown(() => PrivateRuntime.override = null);
 
-  /// Every screen in the mockup's frame, then `*-light` and `*-large` for looking
-  /// at the light theme and at twice the text size.
+  /// Every screen in the mockup's frame, then `*-light` and `*-large` for looking at the
+  /// light theme and at twice the text size. `*-small` (a 360 x 740 phone) and `*-small13`
+  /// (the same with text at 130%) also run without OF_SHOTS: they fail when anything overflows.
   void screen(
     String name,
     Widget Function() build, {
@@ -302,19 +304,28 @@ void main() {
     bool pushed = true,
     Future<void> Function(WidgetTester)? setUp,
     Future<void> Function(WidgetTester)? before,
+    void Function(WidgetTester)? check,
   }) {
-    for (final (String suffix, bool dark, double scale) in <(String, bool, double)>[
-      ('', true, 1),
-      ('-light', false, 1),
-      ('-large', true, 2),
+    for (final (String suffix, bool dark, double scale, bool small) in <(String, bool, double, bool)>[
+      ('', true, 1, false),
+      ('-light', false, 1, false),
+      ('-large', true, 2, false),
+      ('-small', true, 1, true),
+      ('-small13', true, 1.3, true),
     ]) {
-      shotTest('$name$suffix', (WidgetTester t) async {
+      Future<void> body(WidgetTester t) async {
         await setUp?.call(t);
         await shoot(t, '$name$suffix', build(),
-            height: height, pushed: pushed, dark: dark, textScale: scale, before: before);
+            width: small ? 360 : 390,
+            height: small ? 740 : height,
+            pushed: pushed, dark: dark, textScale: scale, before: before);
+        expect(t.takeException(), isNull);
+        check?.call(t);
         await t.pumpWidget(const SizedBox());
         await t.pump(const Duration(seconds: 5));
-      });
+      }
+
+      small ? testWidgets('fits: $name$suffix', body) : shotTest('$name$suffix', body);
     }
   }
 
@@ -376,6 +387,10 @@ void main() {
       await t.pump();
     }
     ServerReachability.instance.state.value = SyncState.upToDate;
+  }, check: (WidgetTester t) {
+    // Not under the fold on any phone or text size.
+    expect(find.text('Not sent yet').hitTestable(), findsOneWidget);
+    expect(find.text('For an emergency, call emergency services.').hitTestable(), findsOneWidget);
   });
 
   screen(
@@ -486,4 +501,34 @@ void main() {
 
   screen('SelfTest', () => SelfTestScreen(test: _SelfTest()),
       height: 1280, before: (WidgetTester t) async => t.tap(find.text('Run self-test')));
+
+  // States the mockups do not draw, in the same style.
+  Future<void> withContacts(WidgetTester t) => t.runAsync(() async {
+        await OfflineCache.instance.write('emergency-contacts', <Object>[
+          <String, dynamic>{'id': '1', 'name': 'Grandma', 'phone': '5555550142'},
+        ]);
+        await OfflineQueue.instance.enqueue(_queued(QueueKind.sos, '/alerts/sos'));
+      });
+  screen('SosFailedContacts', () => const SosScreen(smsConfigured: true, dialer: _Dialer()), setUp: withContacts);
+  screen('SosSms', () => const SosScreen(smsConfigured: true, dialer: _Dialer()));
+  screen('SosCountdown', () => const SosScreen(smsConfigured: true, dialer: _Dialer()),
+      before: (WidgetTester t) async => t.tap(find.text('Practice SOS')));
+  screen('SosConfirm', () => const SosScreen(smsConfigured: true, dialer: _Dialer()),
+      before: (WidgetTester t) async => t.tap(find.byKey(const ValueKey<String>('sos-send-button'))));
+  screen('SosIntro', () => const SosScreen(smsConfigured: true, dialer: _Dialer()),
+      setUp: (_) async => SharedPreferences.setMockInitialValues(<String, Object>{}));
+  screen('SafetyContactDialog', contacts, before: (WidgetTester t) async => t.tap(find.text('Type a name and number')));
+  screen('CrashSending', () => CrashCountdownScreen(now: () => now, haptics: false, send: (_) async => throw Exception('x')),
+      setUp: (WidgetTester t) async {
+    await crash(t);
+    now += 40000;
+  });
+  screen(
+    'AlertReceivedResolved',
+    () => AlertReceivedScreen(
+      alert: _alert('a', 'help', 'Jordan', _at(8, 5)),
+      dialer: const _Dialer(),
+      onOpenMap: () {},
+    ),
+  );
 }

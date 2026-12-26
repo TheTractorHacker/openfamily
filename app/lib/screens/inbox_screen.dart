@@ -154,7 +154,7 @@ class InboxTile extends StatelessWidget {
       child: DsListRow(
         title: item.title,
         subtitle: sub,
-        leading: DsAvatar(name: item.name, id: item.userId, size: 40),
+        leading: DsAvatar(name: item.name, id: item.userId, size: 40, fontSize: 13.3),
         trailing: item.hasPin && !share
             ? Icon(OrbIcons.pin, size: 18, color: DsColors.of(context).accentInk)
             : null,

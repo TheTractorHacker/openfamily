@@ -631,6 +631,9 @@ class _SosScreenState extends State<SosScreen> {
           center: CenterMessage(
             key: const ValueKey<String>('sos-queued'),
             icon: OrbIcons.warningW20,
+            // Large text: the words matter more than the picture.
+            iconBox: media.textScaler.scale(10) > 12 ? 56 : 96,
+            iconSize: media.textScaler.scale(10) > 12 ? 28 : 48,
             color: c.dangerLink,
             fill: c.danger.withValues(alpha: 0.18),
             live: true,
@@ -817,10 +820,14 @@ class _SosButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final DsColors c = DsColors.of(context);
+    // Very large text needs the room for its words; the halo then keeps clear of the title.
+    final bool large = MediaQuery.textScalerOf(context).scale(10) > 14;
+    final double k = large ? 0.74 : 1;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: <Widget>[
+        if (large) const SizedBox(height: AppSpace.xxl),
         Semantics(
           button: true,
           label: holding
@@ -836,16 +843,16 @@ class _SosButton extends StatelessWidget {
             onLongPressEnd: (_) => onHoldEnd(),
             onLongPressCancel: onHoldCancel,
             child: Container(
-              width: _size,
-              height: _size,
+              width: _size * k,
+              height: _size * k,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: c.danger,
                 border: Border.all(color: const Color(0xFFFAFAFA), width: 4),
                 boxShadow: <BoxShadow>[
-                  BoxShadow(color: c.danger.withValues(alpha: 0.18), spreadRadius: 18),
-                  BoxShadow(color: c.danger.withValues(alpha: 0.08), spreadRadius: 40),
+                  BoxShadow(color: c.danger.withValues(alpha: 0.18), spreadRadius: 18 * k),
+                  BoxShadow(color: c.danger.withValues(alpha: 0.08), spreadRadius: 40 * k),
                 ],
               ),
               child: holding
@@ -859,12 +866,12 @@ class _SosButton extends StatelessWidget {
                       textAlign: TextAlign.center,
                       // The disc does not grow with the text, so neither do its letters.
                       textScaler: TextScaler.noScaling,
-                      style: AppType.rootTitle.copyWith(fontSize: 52, height: 1, color: Colors.white),
+                      style: AppType.rootTitle.copyWith(fontSize: 52 * k, height: 1, color: Colors.white),
                     ),
             ),
           ),
         ),
-        const SizedBox(height: 46),
+        SizedBox(height: 46 * k),
         Text(
           holding ? 'Keep holding… release to start the countdown' : 'Tap to send',
           textAlign: TextAlign.center,

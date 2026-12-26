@@ -36,10 +36,16 @@ class _SafetyHubScreenState extends State<SafetyHubScreen> {
   /// Null until the server answered: then the row must not claim "None so far".
   String? _crashLine;
 
+  bool _shown = false;
+
+  /// Reads the count each time the tab comes into view (the shell keeps hidden tabs alive, with
+  /// their tickers off), so an old "None so far" never stays up.
   @override
-  void initState() {
-    super.initState();
-    _countCrashes();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final bool shown = TickerMode.valuesOf(context).enabled;
+    if (shown && !_shown) _countCrashes();
+    _shown = shown;
   }
 
   Future<void> _countCrashes() async {
@@ -60,11 +66,6 @@ class _SafetyHubScreenState extends State<SafetyHubScreen> {
 
   Future<void> _push(Widget page) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
-
-  Future<void> _openCrashes() async {
-    await _push(const CrashReportsScreen());
-    if (mounted) await _countCrashes();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -143,7 +144,7 @@ class _SafetyHubScreenState extends State<SafetyHubScreen> {
               icon: OrbIcons.car,
               title: 'Crash reports',
               subtitle: _crashLine ?? 'Possible crashes in your circle',
-              onTap: _openCrashes,
+              onTap: () => _push(const CrashReportsScreen()),
             ),
             _HubRow(
               icon: OrbIcons.clock,

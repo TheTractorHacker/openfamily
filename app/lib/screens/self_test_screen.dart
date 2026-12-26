@@ -225,7 +225,8 @@ class _ResultRow extends StatelessWidget {
                   ToneChip(r.needsHuman ? 'Confirm' : statusLabel(r.status), tone: tone),
                 ],
               ),
-              const SizedBox(height: AppSpace.xs),
+              // 4 dp in the mockup, whose lines are a fraction shorter than ours.
+              const SizedBox(height: 3),
               BodyText.note(r.detail),
             ],
           ),

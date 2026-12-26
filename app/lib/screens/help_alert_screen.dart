@@ -33,6 +33,9 @@ class _HelpAlertScreenState extends State<HelpAlertScreen> {
 
   /// Saved on this phone because the server cannot be reached; it goes out by itself.
   bool _queued = false;
+
+  /// The notices under the card; brought into view when the alert did not go out.
+  final GlobalKey _outcome = GlobalKey();
   double? _lat;
   double? _lon;
   String? _clientId;
@@ -84,6 +87,7 @@ class _HelpAlertScreenState extends State<HelpAlertScreen> {
           _sending = false;
           _queued = true;
         });
+        _showOutcome();
         return;
       }
       final dynamic response = result.response;
@@ -104,6 +108,7 @@ class _HelpAlertScreenState extends State<HelpAlertScreen> {
         _queued = false;
         _error = 'Not sent. ${alertErrorMessage(e)}';
       });
+      _showOutcome();
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -111,6 +116,7 @@ class _HelpAlertScreenState extends State<HelpAlertScreen> {
         _queued = false;
         _error = 'Not sent. ${alertErrorMessage(e)}';
       });
+      _showOutcome();
     }
   }
 
@@ -134,6 +140,14 @@ class _HelpAlertScreenState extends State<HelpAlertScreen> {
     if (_sent) return _buildSent();
     return _buildForm();
   }
+
+  /// On a short screen, or with large text, "Not sent" would otherwise appear under the fold.
+  void _showOutcome() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        final BuildContext? c = _outcome.currentContext;
+        if (c == null || !c.mounted) return;
+        unawaited(Scrollable.ensureVisible(c,
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd, duration: const Duration(milliseconds: 200)));
+      });
 
   Widget _buildForm() {
     final DsColors c = DsColors.of(context);
@@ -184,7 +198,8 @@ class _HelpAlertScreenState extends State<HelpAlertScreen> {
             text: 'Your phone cannot reach the server. The help alert is saved on this phone and goes out by '
                 'itself when the connection is back.',
           ),
-          const SafetyNotice(
+          SafetyNotice(
+            key: _outcome,
             tone: DsNoticeTone.danger,
             icon: OrbIcons.call,
             text: '**For an emergency, call emergency services.**',
@@ -194,7 +209,7 @@ class _HelpAlertScreenState extends State<HelpAlertScreen> {
             tone: DsNoticeTone.danger,
             text: '**For a real emergency, use SOS instead.**',
           ),
-        if (_error != null) ErrorNotice(_error!),
+        if (_error != null) KeyedSubtree(key: _queued ? null : _outcome, child: ErrorNotice(_error!)),
       ],
     );
   }

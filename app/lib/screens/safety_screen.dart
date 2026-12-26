@@ -124,6 +124,7 @@ class _SafetyScreenState extends State<SafetyScreen> {
                 DsListRow(
                   leading: DsIconTile(OrbIcons.call, size: 40, color: DsColors.of(context).accentInk),
                   title: phone,
+                  subtitleWidget: kTitleOnly,
                   chevron: true,
                   onTap: () => Navigator.of(context).pop(phone),
                 ),

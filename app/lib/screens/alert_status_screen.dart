@@ -332,11 +332,14 @@ class _AlertStatusBodyState extends State<AlertStatusBody> {
             else
               DsPillButton.secondary(
                 label: 'Turn off location link',
-                icon: OrbIcons.linkOff,
+                // 10 dp from the words, 4 more than a button of this height has.
+                iconWidget: const Padding(
+                  padding: EdgeInsets.only(right: AppSpace.xs),
+                  child: Icon(OrbIcons.linkOff, size: 20),
+                ),
                 height: 44,
                 radius: AppRadius.button,
                 fontSize: 14,
-                iconSize: 20,
                 onPressed: _revoking ? null : _revoke,
               ),
           ],

@@ -555,6 +555,7 @@ class _ChatScreenState extends State<ChatScreen> {
               key: key,
               leading: DsIconTile(icon, size: 40, color: c.accentInk),
               title: title,
+              subtitleWidget: kTitleOnly,
               chevron: true,
               onTap: () {
                 Navigator.pop(ctx);
@@ -598,7 +599,7 @@ class _ChatScreenState extends State<ChatScreen> {
             children: <Widget>[
               if (_info.encrypted) _banner(context),
               Expanded(child: _body()),
-              const SizedBox(height: AppSpace.s10),
+              const SizedBox(height: 11),
               if (_sendError != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: AppSpace.s10),

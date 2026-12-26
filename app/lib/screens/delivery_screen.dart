@@ -228,7 +228,7 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
                 why ?? 'Sending normally',
                 style: AppType.text.copyWith(height: 1.45, color: why == null ? c.accentInk : c.warningAccent),
               ),
-              const SizedBox(height: AppSpace.xxs),
+              const SizedBox(height: 3),
               Text(last, style: AppType.helper.copyWith(height: AppType.normalLine, color: c.muted)),
               if (advice != null) ...<Widget>[
                 const SizedBox(height: 6),

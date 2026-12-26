@@ -210,12 +210,19 @@ class _CrashCountdownScreenState extends State<CrashCountdownScreen> {
         ),
       );
 
-  Widget _questionWords(bool sending, int left) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Icon(OrbIcons.car, size: 44, color: DsColors.of(context).dangerLink),
-          const SizedBox(height: 18),
-          _title(sending ? 'Alerting your circle' : 'Are you OK?'),
+  Widget _questionWords(bool sending, int left) {
+    // A short window or larger text: a smaller disc, so what the timer does stays in view.
+    final bool tight = MediaQuery.sizeOf(context).height < 780 || MediaQuery.textScalerOf(context).scale(10) > 11.5;
+    final double space = tight ? 26 : 44;
+    final double disc = tight ? 132 : 200;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Icon(OrbIcons.car, size: 44, color: DsColors.of(context).dangerLink),
+        const SizedBox(height: 18),
+        _title(sending ? 'Alerting your circle' : 'Are you OK?'),
+        // The notice under the disc says so when it is not getting through.
+        if (_error == null || !sending) ...<Widget>[
           const SizedBox(height: 18),
           BodyText(
             sending ? 'Sending the alert now.' : 'Your phone felt a hard impact and a sudden stop.',
@@ -223,35 +230,35 @@ class _CrashCountdownScreenState extends State<CrashCountdownScreen> {
             center: true,
             maxWidth: 310,
           ),
-          const SizedBox(height: 44),
-          if (sending)
-            const CountdownDisc(seconds: null)
-          else
-            Semantics(
-              liveRegion: true,
-              label: '$left seconds left',
-              excludeSemantics: true,
-              child: CountdownDisc(seconds: left),
-            ),
-          const SizedBox(height: 44),
-          if (_error != null)
-            ErrorNotice(_error!)
-          else
-            Column(
-              children: <Widget>[
-                if (!sending)
-                  BodyText(
-                    '**Your circle is alerted when the timer ends.**',
-                    size: 15,
-                    center: true,
-                    maxWidth: 320,
-                    boldColor: DsColors.of(context).text,
-                  ),
-                const BodyText('Emergency services are **not** contacted.', size: 15, center: true, maxWidth: 320),
-              ],
-            ),
         ],
-      );
+        SizedBox(height: space),
+        if (sending)
+          CountdownDisc(seconds: null, size: disc)
+        else
+          Semantics(
+            liveRegion: true,
+            label: '$left seconds left',
+            excludeSemantics: true,
+            child: CountdownDisc(seconds: left, size: disc),
+          ),
+        SizedBox(height: space),
+        if (_error != null) ...<Widget>[ErrorNotice(_error!), const SizedBox(height: AppSpace.md)],
+        Column(
+          children: <Widget>[
+            if (!sending)
+              BodyText(
+                '**Your circle is alerted when the timer ends.**',
+                size: 15,
+                center: true,
+                maxWidth: 320,
+                boldColor: DsColors.of(context).text,
+              ),
+            const BodyText('Emergency services are **not** contacted.', size: 15, center: true, maxWidth: 320),
+          ],
+        ),
+      ],
+    );
+  }
 
   Widget _sentWords() {
     final DsColors c = DsColors.of(context);
