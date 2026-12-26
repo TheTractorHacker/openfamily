@@ -3,13 +3,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Which base map look the user wants, independent of the app theme.
 enum MapStylePreference {
-  /// Always the light map (the default).
+  /// Always the light map.
   light,
 
   /// Always the dark map.
   dark,
 
-  /// Follow the app theme (Ice / Night).
+  /// Follow the app theme: a dark map in the dark theme (the default).
   matchApp,
 }
 
@@ -18,11 +18,11 @@ extension MapStylePreferenceX on MapStylePreference {
     switch (raw) {
       case 'dark':
         return MapStylePreference.dark;
-      case 'match_app':
-        return MapStylePreference.matchApp;
       case 'light':
-      default:
         return MapStylePreference.light;
+      case 'match_app':
+      default:
+        return MapStylePreference.matchApp;
     }
   }
 
@@ -57,14 +57,14 @@ class MapStylePreferenceService {
   static const String _key = 'map_style_preference';
 
   static final ValueNotifier<MapStylePreference> preference =
-      ValueNotifier<MapStylePreference>(MapStylePreference.light);
+      ValueNotifier<MapStylePreference>(MapStylePreference.matchApp);
 
   static Future<MapStylePreference> load() async {
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
       preference.value = MapStylePreferenceX.parse(prefs.getString(_key));
     } catch (_) {
-      preference.value = MapStylePreference.light;
+      preference.value = MapStylePreference.matchApp;
     }
     return preference.value;
   }

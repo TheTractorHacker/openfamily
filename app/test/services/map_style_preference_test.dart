@@ -9,9 +9,9 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('MapStylePreference', () {
-    test('defaults to light and ignores unknown values', () {
-      expect(MapStylePreferenceX.parse(null), MapStylePreference.light);
-      expect(MapStylePreferenceX.parse('nonsense'), MapStylePreference.light);
+    test('defaults to the app theme and ignores unknown values', () {
+      expect(MapStylePreferenceX.parse(null), MapStylePreference.matchApp);
+      expect(MapStylePreferenceX.parse('nonsense'), MapStylePreference.matchApp);
     });
 
     test('round-trips through its storage value', () {
@@ -27,7 +27,7 @@ void main() {
       expect(MapStylePreference.matchApp.resolveDark(appIsDark: false), isFalse);
     });
 
-    test('the default map style is the light OpenFreeMap style, even in a dark app', () {
+    test('a chosen light map is the light OpenFreeMap style, even in a dark app', () {
       final bool dark =
           MapStylePreference.light.resolveDark(appIsDark: true);
       final MapLayerChoice choice = resolveMapLayer(
@@ -35,6 +35,12 @@ void main() {
         dark: dark,
       );
       expect(choice.styleUrl, kDefaultLightStyleUrl);
+    });
+
+    test('without a choice a light app has the light map', () {
+      final bool dark = MapStylePreferenceX.parse(null).resolveDark(appIsDark: false);
+      expect(resolveMapLayer(config: TileConfig.instance, dark: dark).styleUrl, kDefaultLightStyleUrl);
+      expect(MapStylePreferenceX.parse(null).resolveDark(appIsDark: true), isTrue);
     });
 
     test('persists and reloads the choice', () async {

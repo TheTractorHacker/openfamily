@@ -48,8 +48,8 @@ void main() {
     await tester.pumpWidget(_host(_driver));
 
     expect(find.text('42 mph'), findsOneWidget);
-    // Initials stay visible — the speed is not a card covering the face.
-    expect(find.text('DG'), findsOneWidget);
+    // The letter stays visible — the speed is not a card covering the face.
+    expect(find.text('D'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -59,7 +59,7 @@ void main() {
     await tester.pumpWidget(_host(_speeding));
 
     expect(find.text('78 mph'), findsOneWidget);
-    expect(find.text('AT'), findsOneWidget);
+    expect(find.text('A'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -67,7 +67,7 @@ void main() {
     await tester.pumpWidget(_host(_still));
 
     expect(find.textContaining('mph'), findsNothing);
-    expect(find.text('MG'), findsOneWidget);
+    expect(find.text('M'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

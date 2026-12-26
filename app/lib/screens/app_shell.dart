@@ -8,6 +8,7 @@ import '../services/driving/crash_watcher.dart';
 import '../services/perf/perf_monitor.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/tab_bar.dart';
+import '../widgets/location_tab_view.dart';
 import 'circle_tab_screen.dart';
 import 'driving_tab_screen.dart';
 import 'map_screen.dart';
@@ -70,6 +71,11 @@ class _AppShellState extends State<AppShell> {
   /// The circle selected on the map pill, shared with the Driving tab.
   final ValueNotifier<String?> _circleId = ValueNotifier<String?>(null);
 
+  /// A person's full view on the map tab has the whole screen: no tab bar under it (its back
+  /// button, or the system one, brings everyone and the bar back).
+  final ValueNotifier<bool> _personOpen = ValueNotifier<bool>(false);
+  void _onPersonOpen() => setState(() {});
+
   late final CrashWatcher _crashWatcher = CrashWatcher(() => context);
 
   @override
@@ -80,6 +86,7 @@ class _AppShellState extends State<AppShell> {
     if (widget.tabBuilders == null) AttentionService.instance.start();
     AppShell.requestedTab.addListener(_onRequested);
     _userId.addListener(_onUser);
+    _personOpen.addListener(_onPersonOpen);
     WidgetsBinding.instance.addPostFrameCallback((_) => _onRequested());
   }
 
@@ -91,6 +98,9 @@ class _AppShellState extends State<AppShell> {
     _userId.removeListener(_onUser);
     _userId.dispose();
     _circleId.dispose();
+    _personOpen
+      ..removeListener(_onPersonOpen)
+      ..dispose();
     super.dispose();
   }
 
@@ -150,6 +160,7 @@ class _AppShellState extends State<AppShell> {
           membersSink: _members,
           userIdSink: _userId,
           circleIdSink: _circleId,
+          personOpenSink: _personOpen,
         );
       case AppTab.driving:
         return DrivingTabScreen(
@@ -178,7 +189,10 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
-    final bool rail = AppShell.useRail(MediaQuery.sizeOf(context));
+    final Size window = MediaQuery.sizeOf(context);
+    final bool rail = AppShell.useRail(window);
+    // Beside the map (tablet) the person view is a panel, and the bar stays.
+    final bool fullMap = _personOpen.value && _tab == AppTab.location && !LocationTabView.isTwoPaneSize(window);
     final Widget tabs = IndexedStack(
       index: _tab.index,
       children: <Widget>[
@@ -235,7 +249,7 @@ class _AppShellState extends State<AppShell> {
                 ],
               )
             : stack,
-        bottomNavigationBar: rail
+        bottomNavigationBar: rail || fullMap
             ? null
             : DsTabBar(
                 tabs: _items,

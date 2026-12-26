@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openfamily/models/member.dart';
 import 'package:openfamily/services/sharing_service.dart';
+import 'package:openfamily/widgets/ds/ds.dart';
 import 'package:openfamily/widgets/sharing_sheet.dart';
 
 class _FakeSharing implements SharingService {
@@ -131,7 +132,7 @@ void main() {
         findsOneWidget);
     expect(find.byKey(const ValueKey<String>('link-duration')), findsOneWidget);
     expect(find.text('1 hour'), findsOneWidget); // default duration
-    expect(find.widgetWithText(FilledButton, 'Start sharing'), findsOneWidget);
+    expect(find.widgetWithText(DsPillButton, 'Start sharing'), findsOneWidget);
   });
 
   testWidgets('start sharing creates a link with the chosen duration and shares its URL',
@@ -151,14 +152,14 @@ void main() {
 
     expect(svc.calls, <String>['link 240']);
     expect(shared, <String>['https://of.example/s/tok1']);
-    expect(find.text('Active links'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('link-l1')), findsOneWidget);
     expect(find.text('4 h left'), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('link-share-again')), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(TextButton, 'Stop sharing'));
+    await tester.tap(find.widgetWithText(DsPillButton, 'Stop sharing'));
     await tester.pumpAndSettle();
     expect(svc.calls.last, 'stop l1');
-    expect(find.text('Active links'), findsNothing);
+    expect(find.byKey(const ValueKey<String>('link-l1')), findsNothing);
   });
 
   testWidgets('custom duration is capped at 72 hours', (WidgetTester tester) async {
@@ -171,12 +172,12 @@ void main() {
     await tester.tap(find.text('Custom (up to 72 h)').last);
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey<String>('custom-hours')), '99');
-    await tester.tap(find.widgetWithText(FilledButton, 'Set'));
+    await tester.tap(find.widgetWithText(DsPillButton, 'Set'));
     await tester.pumpAndSettle();
     // Out of range: dialog stays open.
     expect(find.text('Custom duration'), findsOneWidget);
     await tester.enterText(find.byKey(const ValueKey<String>('custom-hours')), '72');
-    await tester.tap(find.widgetWithText(FilledButton, 'Set'));
+    await tester.tap(find.widgetWithText(DsPillButton, 'Set'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('start-link')));
     await tester.pumpAndSettle();
@@ -226,8 +227,8 @@ void main() {
     await open(tester, "I'm here");
 
     expect(find.byKey(const ValueKey<String>('checkin-me')), findsNothing);
-    final Finder send = find.widgetWithText(FilledButton, 'Send check-in');
-    expect(tester.widget<FilledButton>(send).onPressed, isNull);
+    final Finder send = find.widgetWithText(DsPillButton, 'Send check-in');
+    expect(tester.widget<DsPillButton>(send).onPressed, isNull);
 
     await tester.tap(find.byKey(const ValueKey<String>('checkin-sam')));
     await tester.pump();
@@ -237,7 +238,7 @@ void main() {
 
     expect(svc.calls, <String>['checkin sam "at the park" 1.5,2.5']);
     expect(find.text('Check-in sent.'), findsOneWidget);
-    expect(tester.widget<FilledButton>(send).onPressed, isNull);
+    expect(tester.widget<DsPillButton>(send).onPressed, isNull);
   });
 
   testWidgets('a failed check-in is reported, never shown as sent',
@@ -250,7 +251,7 @@ void main() {
     await open(tester, "I'm here");
     await tester.tap(find.byKey(const ValueKey<String>('checkin-ella')));
     await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, 'Send check-in'));
+    await tester.tap(find.widgetWithText(DsPillButton, 'Send check-in'));
     await tester.pumpAndSettle();
     expect(find.text('Check-in sent.'), findsNothing);
     expect(find.textContaining('Could not send your check-in'), findsOneWidget);
@@ -263,7 +264,7 @@ void main() {
     await tester.pump();
     await open(tester, 'Pause sharing');
 
-    await tester.tap(find.widgetWithText(ActionChip, '1 hour'));
+    await tester.tap(find.text('1 hour').last);
     await tester.pumpAndSettle();
     expect(svc.calls.last, 'pause minutes=60 until=false');
     expect(find.text('Resume sharing'), findsOneWidget);
@@ -272,7 +273,7 @@ void main() {
     await tester.tap(find.text('Resume sharing'));
     await tester.pumpAndSettle();
     expect(svc.calls.last, 'resume');
-    expect(find.widgetWithText(ActionChip, 'Until tomorrow'), findsOneWidget);
+    expect(find.text('Until tomorrow'), findsOneWidget);
   });
 
   testWidgets('until tomorrow sends an absolute end time',
@@ -282,7 +283,7 @@ void main() {
     await tester.pumpWidget(_host(svc));
     await tester.pump();
     await open(tester, 'Pause sharing');
-    await tester.tap(find.widgetWithText(ActionChip, 'Until tomorrow'));
+    await tester.tap(find.text('Until tomorrow'));
     await tester.pumpAndSettle();
     expect(svc.calls.last, 'pause minutes=null until=true');
   });
@@ -296,13 +297,14 @@ void main() {
     await open(tester, 'Share live with one person');
 
     final Finder start = find.byKey(const ValueKey<String>('start-person-share'));
-    expect(tester.widget<FilledButton>(start).onPressed, isNull);
+    // The keyed button wraps the design system's pill.
+    expect(tester.widget<DsPillButton>(find.descendant(of: start, matching: find.byType(DsPillButton))).onPressed, isNull);
 
     await tester.tap(find.byKey(const ValueKey<String>('share-person')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Sam').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ChoiceChip, '4 hours'));
+    await tester.tap(find.text('4 hours'));
     await tester.pump();
     await tester.tap(start);
     await tester.pumpAndSettle();
@@ -310,7 +312,7 @@ void main() {
     expect(svc.calls.last, 'share sam 240');
     expect(find.text('Sharing with Sam'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(TextButton, 'Stop'));
+    await tester.tap(find.widgetWithText(DsPillButton, 'Stop'));
     await tester.pumpAndSettle();
     expect(svc.calls.last, 'end s1');
     expect(find.text('Sharing with Sam'), findsNothing);

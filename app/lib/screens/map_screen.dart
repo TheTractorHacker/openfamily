@@ -38,6 +38,7 @@ import '../services/location_service.dart';
 import '../services/location_sharing_service.dart';
 import '../services/notification_prefs_service.dart' show NotificationNames;
 import '../services/map_start_camera.dart';
+import '../services/map_style_preference.dart';
 import '../services/perf/perf_monitor.dart';
 import '../services/perf/perf_profile.dart';
 import '../services/permission_service.dart';
@@ -57,6 +58,7 @@ import 'invite_screen.dart';
 import 'join_circle_screen.dart';
 import 'keep_alive_screen.dart';
 import '../widgets/battery_banner.dart';
+import '../widgets/ds/ds.dart';
 import 'circle_detail_screen.dart';
 import 'circles_screen.dart';
 import 'places_screen.dart';
@@ -90,6 +92,7 @@ class MapScreen extends StatefulWidget {
     this.membersSink,
     this.userIdSink,
     this.circleIdSink,
+    this.personOpenSink,
     this.circleService,
     this.placesLoader,
     this.selectionStore,
@@ -104,6 +107,9 @@ class MapScreen extends StatefulWidget {
 
   /// Receives the effective circle id (null = unscoped) for the Driving tab.
   final ValueNotifier<String?>? circleIdSink;
+
+  /// True while a person's full view is open: the shell then gives the map the whole screen.
+  final ValueNotifier<bool>? personOpenSink;
 
   /// Injected in tests; defaults to [CircleService.instance].
   final CircleService? circleService;
@@ -224,10 +230,11 @@ class _MapScreenState extends State<MapScreen>
     if (!mounted) return target;
     final Size size = _bodySize();
     // Two-pane (tablet) layouts have no sheet over the map.
-    if (LocationTabView.isTwoPaneSize(size)) return target;
-    final double textScale =
-        MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
-    final double inset = (236 * textScale).clamp(0.0, size.height * 0.5);
+    final double cover = _sheetCover(size);
+    if (cover == 0) return target;
+    // The buttons at the top take some of the map too: a full row and notices, or only the
+    // back button of the person view.
+    final double inset = math.max(0, cover - (_personId == null ? 92 : 32));
     try {
       final MapCamera cam = _mapController.camera;
       final math.Point<double> p = cam.project(target, zoom);
@@ -664,23 +671,21 @@ class _MapScreenState extends State<MapScreen>
     await BatteryOptimizationService.markSuggested();
     if (!mounted) return;
 
-    final bool? open = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext context) => AlertDialog(
-        title: const Text('Keep background updates reliable'),
-        content: const Text(
-          'To keep your location fresh when Orbitly is closed, Android '
-          'may need Orbitly exempted from battery optimization. Otherwise '
-          'the system can pause background location to save battery.',
-        ),
+    final bool? open = await showDsDialog<bool>(
+      context,
+      builder: (BuildContext context) => DsDialog(
+        title: 'Keep background updates reliable',
+        message: 'To keep your location fresh when Orbitly is closed, Android '
+            'may need Orbitly exempted from battery optimization. Otherwise '
+            'the system can pause background location to save battery.',
         actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Not now'),
-          ),
-          FilledButton(
+          DsPillButton(
+            label: 'Open checklist',
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Open checklist'),
+          ),
+          DsPillButton.text(
+            label: 'Not now',
+            onPressed: () => Navigator.of(context).pop(false),
           ),
         ],
       ),
@@ -955,15 +960,12 @@ class _MapScreenState extends State<MapScreen>
         : MediaQuery.sizeOf(context);
   }
 
-  /// Height of the bottom sheet's resting peek over the map (0 on tablets).
-  double _bottomInset() {
-    if (!mounted) return 0;
-    final Size size = _bodySize();
-    if (LocationTabView.isTwoPaneSize(size)) return 0;
-    final double textScale =
-        MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
-    return (236 * textScale).clamp(0.0, size.height * 0.5);
-  }
+  /// How much of the map the bottom sheet covers at rest (0 on tablets).
+  double _sheetCover(Size size) => LocationTabView.sheetCover(
+        size,
+        MediaQuery.textScalerOf(context).scale(1),
+        person: _personId != null,
+      );
 
   /// Frames the members of the circle the user just picked (recent,
   /// plausible positions only: never a days-old or 0,0 point).
@@ -981,7 +983,8 @@ class _MapScreenState extends State<MapScreen>
     _mapController.fitCamera(
       CameraFit.bounds(
         bounds: bounds,
-        padding: EdgeInsets.fromLTRB(80, 80, 80, 80 + _bottomInset()),
+        // Room for the avatars, the top row and the buttons at the right edge.
+        padding: EdgeInsets.fromLTRB(56, 120, 80, 48 + (mounted ? _sheetCover(_bodySize()) : 0)),
       ),
     );
   }
@@ -989,14 +992,20 @@ class _MapScreenState extends State<MapScreen>
   /// The person whose full view is open over the map, or null.
   String? _personId;
 
+  void _setPerson(String? id) {
+    if (!mounted) return;
+    setState(() => _personId = id);
+    widget.personOpenSink?.value = id != null;
+  }
+
   /// Opens the full person view over the live map (followed by the camera).
   void _openFollowedDetails() {
     final String? id = _follow.targetId;
-    if (id != null && mounted) setState(() => _personId = id);
+    if (id != null) _setPerson(id);
   }
 
   void _closePerson() {
-    if (mounted) setState(() => _personId = null);
+    _setPerson(null);
     _stopFollow();
   }
 
@@ -1129,7 +1138,7 @@ class _MapScreenState extends State<MapScreen>
   /// A member picked from the People list or tapped on the map: center on
   /// them and follow.
   void _focusMember(Member m) {
-    if (mounted) setState(() => _personId = m.id);
+    _setPerson(m.id);
     _followMember(m);
   }
 
@@ -1262,11 +1271,15 @@ class _MapScreenState extends State<MapScreen>
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           const SyncStatusChip(),
-          const BatteryBanner(),
-          InboxBanner(onOpen: _openInbox),
+          if (_personId == null) ...<Widget>[
+            const BatteryBanner(),
+            InboxBanner(onOpen: _openInbox),
+          ],
+          // While the camera is locked to the open person there is nothing to say; after the
+          // user pans away this is the way back to them.
           ValueListenableBuilder<FollowUi?>(
             valueListenable: _followUi,
-            builder: (BuildContext _, FollowUi? ui, __) => ui == null
+            builder: (BuildContext _, FollowUi? ui, __) => ui == null || ui.locked
                 ? const SizedBox.shrink()
                 : FollowPill(
                     ui: ui,
@@ -1277,9 +1290,10 @@ class _MapScreenState extends State<MapScreen>
           ),
         ],
       ),
-      map: FlutterMap(
+      map: _MapBackdrop(child: FlutterMap(
         mapController: _mapController,
         options: MapOptions(
+          backgroundColor: Colors.transparent,
           // Your last known position when there is one; otherwise a neutral
           // world view (no made-up city) until a fix or the circle arrives.
           initialCenter: _startOwn ?? const LatLng(20, 0),
@@ -1312,7 +1326,7 @@ class _MapScreenState extends State<MapScreen>
                 ? const OpenFamilyTileLayer(satellite: true)
                 : const OpenFamilyTileLayer(),
           ),
-          // Blue "range" circle for members whose location accuracy is known
+          // "Range" circle, in the person's colour, for members whose location accuracy is known
           // (or who are in the approximate GPS-accuracy state). The radius is
           // the member's real GPS accuracy in meters. Range circles and
           // member bubbles live behind the roster notifier, so a WebSocket
@@ -1328,10 +1342,9 @@ class _MapScreenState extends State<MapScreen>
                         point: _hub.sampleOf(m.id)?.position ?? m.position!,
                         radius: _rangeFor(m),
                         useRadiusInMeter: true,
-                        color: AppColors.accuracyBlue.withValues(alpha: 0.12),
-                        borderColor:
-                            AppColors.accuracyBlue.withValues(alpha: 0.5),
-                        borderStrokeWidth: 2,
+                        color: _rangeColor(context, m).withValues(alpha: 0.12),
+                        borderColor: _rangeColor(context, m).withValues(alpha: 0.5),
+                        borderStrokeWidth: 1,
                       ),
                 ],
               );
@@ -1381,9 +1394,29 @@ class _MapScreenState extends State<MapScreen>
             },
           ),
         ],
-      ),
+      )),
     );
   }
+}
+
+/// What shows until the tiles are there: the ground colour of the map style in use, so a dark
+/// app never flashes a light map.
+class _MapBackdrop extends StatelessWidget {
+  const _MapBackdrop({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<MapStylePreference>(
+        valueListenable: MapStylePreferenceService.preference,
+        child: child,
+        builder: (BuildContext context, MapStylePreference pref, Widget? child) => ColoredBox(
+          color: pref.resolveDark(appIsDark: Theme.of(context).brightness == Brightness.dark)
+              ? const Color(0xFF131316)
+              : const Color(0xFFE8E8EA),
+          child: child,
+        ),
+      );
 }
 
 /// Length of a programmatic camera move (recenter, cluster expand). Every
@@ -1395,7 +1428,7 @@ Duration cameraAnimDuration(double animationScale) => Duration(
       milliseconds: (400 * animationScale.clamp(0.3, 1.0)).round(),
     );
 
-/// Whether to draw the blue accuracy/range circle around this member: when
+/// Whether to draw the accuracy/range circle around this member: when
 /// we have a live accuracy value, or the member is in the approximate
 /// GPS-accuracy state (which implies significant uncertainty).
 bool _showRange(Member m) =>
@@ -1405,7 +1438,14 @@ bool _showRange(Member m) =>
     ((m.accuracyMeters != null && m.accuracyMeters! > 0) ||
         m.status == MemberStatus.gpsIssue);
 
-/// The radius (meters) of the blue range circle for this member — the real
+/// The person's own colour, as on their avatar.
+Color _rangeColor(BuildContext context, Member m) => m.avatarColor != AppColors.purple
+    ? m.avatarColor
+    : m.isSelf
+        ? DsColors.of(context).accent
+        : DsColors.person(m.id);
+
+/// The radius (meters) of the range circle for this member — the real
 /// GPS accuracy when known, otherwise the broader-zone fallback.
 double _rangeFor(Member m) =>
     (m.accuracyMeters != null && m.accuracyMeters! > 0)
@@ -1451,50 +1491,51 @@ class FollowPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     return Material(
-      color: cs.surface,
-      elevation: 2,
-      shape: const StadiumBorder(),
+      color: c.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        side: BorderSide(color: c.borderStrong),
+      ),
       child: Padding(
-        padding: const EdgeInsets.only(left: 12),
+        padding: const EdgeInsets.fromLTRB(AppSpace.s14, 1, AppSpace.xs, 1),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Icon(
-              ui.locked ? Icons.my_location : Icons.location_searching,
-              size: 18,
-              color: cs.primary,
-            ),
-            const SizedBox(width: 8),
             Flexible(
               child: InkWell(
                 onTap: onOpen,
-                child: Text(
-                  'Following ${ui.name}',
-                  key: const ValueKey<String>('follow-pill-label'),
-                  overflow: TextOverflow.ellipsis,
-                  maxLines: 1,
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 44),
+                  child: Center(
+                    widthFactor: 1,
+                    child: Text(
+                      'Following ${ui.name}',
+                      key: const ValueKey<String>('follow-pill-label'),
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
+                      style: AppType.label.copyWith(color: c.text),
+                    ),
                   ),
                 ),
               ),
             ),
             if (!ui.locked)
-              IconButton(
-                visualDensity: VisualDensity.compact,
+              DsIconButton(
                 key: const ValueKey<String>('follow-recenter'),
+                plain: true,
+                color: c.accentInk,
                 tooltip: 'Recenter on ${ui.name}',
-                icon: const Icon(Icons.my_location),
+                icon: OrbIcons.locate,
                 onPressed: onRecenter,
               ),
-            IconButton(
-              visualDensity: VisualDensity.compact,
+            DsIconButton(
               key: const ValueKey<String>('follow-stop'),
+              plain: true,
               tooltip: 'Stop following ${ui.name}',
-              icon: const Icon(Icons.close),
+              icon: OrbIcons.close,
+              iconSize: 18,
               onPressed: onStop,
             ),
           ],
@@ -1606,10 +1647,13 @@ class _MemberMarkerLayerState extends State<MemberMarkerLayer> {
   Widget _memberBubble(Member m, Map<Object, Widget> next) {
     // Keyed by the Member instance: a new instance (any field changed) gets
     // a freshly built bubble, an unchanged one reuses the old widget.
-    final Object key = m;
+    // The person whose view is open is drawn bigger, so that is part of the key.
+    final bool selected = m.id == widget.followId;
+    final Object key = selected ? (m, true) : m;
     final Widget bubble = _bubbles[key] ??
         MemberAvatarBubble(
           member: m,
+          selected: selected,
           onTap: () => widget.onMemberTap(m),
         );
     next[key] = bubble;

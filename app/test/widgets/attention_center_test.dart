@@ -126,7 +126,7 @@ void main() {
     r.state.value = SyncState.unreachable;
     await t.pump();
     expect(find.descendant(of: find.byKey(const Key('attention-button')), matching: find.text('3')), findsOneWidget);
-    expect(iconColor(t), const Color(0xFFC62828));
+    expect(iconColor(t), const Color(0xFFB91C1C));
   });
 
   testWidgets('the sheet has one card per item with title, reason and one primary action', (WidgetTester t) async {

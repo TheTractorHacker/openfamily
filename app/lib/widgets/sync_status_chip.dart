@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../services/offline/server_reachability.dart';
+import '../theme/app_theme.dart';
 import '../utils/member_status.dart' show formatClock;
 
 /// The small, unobtrusive "is the server there" pill on the map.
@@ -102,7 +103,7 @@ class _SyncStatusChipState extends State<SyncStatusChip> {
           return const SizedBox.shrink();
         }
         if (s == SyncState.syncing && !_syncingVisible && !widget.alwaysShow) return const SizedBox.shrink();
-        final ColorScheme cs = Theme.of(context).colorScheme;
+        final DsColors c = DsColors.of(context);
         final bool signedOut = s == SyncState.signedOut;
         final bool down = s == SyncState.unreachable || signedOut;
         final DateTime? last = _r.lastOkAt;
@@ -131,19 +132,24 @@ class _SyncStatusChipState extends State<SyncStatusChip> {
               excludeSemantics: true,
               child: Container(
                 key: const Key('sync-status-chip'),
-                margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                margin: const EdgeInsets.only(bottom: AppSpace.sm),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpace.md, vertical: 6),
                 decoration: BoxDecoration(
-                  color: down ? cs.errorContainer : cs.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(20),
+                  color: down ? c.warningSoft : c.card,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  border: Border.all(color: down ? c.warningBorder : c.border),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
                     Icon(
-                      signedOut ? Icons.lock_outline : down ? Icons.cloud_off : (s == SyncState.syncing ? Icons.sync : Icons.cloud_done_outlined),
+                      signedOut
+                          ? OrbIcons.lock
+                          : down
+                              ? OrbIcons.cloudOff
+                              : (s == SyncState.syncing ? OrbIcons.sync : OrbIcons.checkCircle),
                       size: 14,
-                      color: down ? cs.onErrorContainer : cs.onSurfaceVariant,
+                      color: down ? c.warningAccent : c.muted,
                     ),
                     const SizedBox(width: 6),
                     Flexible(
@@ -151,7 +157,10 @@ class _SyncStatusChipState extends State<SyncStatusChip> {
                         text,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: down ? cs.onErrorContainer : cs.onSurfaceVariant),
+                        style: AppType.helper.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: down ? c.warningText : c.textSecondary,
+                        ),
                       ),
                     ),
                   ],

@@ -97,9 +97,11 @@ void main() {
     expect(find.text('People'), findsOneWidget);
     expect(find.text('Places'), findsOneWidget);
     await _expand(tester);
-    expect(find.text('Driving 42 mph'), findsOneWidget);
+    expect(find.text('Driving on 4th St'), findsOneWidget);
+    expect(find.text('42 mph'), findsOneWidget);
     expect(find.text('At Home'), findsOneWidget);
-    expect(find.text('Battery 18%'), findsOneWidget);
+    expect(find.text('18%'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Battery 18%, low')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -112,7 +114,7 @@ void main() {
     await tester.tap(find.text('Check in'));
     await tester.tap(find.text('SOS'));
     await tester.tap(find.byTooltip('Settings'));
-    await tester.tap(find.byTooltip('Invite someone'));
+    await tester.tap(find.byTooltip('Invite people'));
     await tester.tap(find.byTooltip('Switch to satellite'));
     await tester.tap(find.byTooltip('Center on my location'));
     expect(calls.log, <String>[
@@ -190,11 +192,77 @@ void main() {
 
     await _expand(tester);
     expect(find.byKey(const Key('person_name')), findsNothing);
-    await tester.tap(find.text('Driving 42 mph'));
+    await tester.tap(find.text('Driving on 4th St'));
     await tester.pump();
     expect(calls.log, contains('select:u1'));
     expect(find.text('Details and history'), findsNothing);
     expect(find.byKey(const Key('person_name')), findsOneWidget);
+  });
+
+  testWidgets('back button and system back both return from a person to everyone', (tester) async {
+    _phone(tester);
+    await tester.pumpWidget(_app());
+    await tester.pump();
+    for (final bool system in <bool>[false, true]) {
+      await tester.tap(find.byKey(const ValueKey<String>('person-u1')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('person_name')), findsOneWidget);
+      if (system) {
+        await tester.binding.handlePopRoute();
+      } else {
+        await tester.tap(find.byTooltip('Back to everyone'));
+      }
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('person_name')), findsNothing);
+      expect(find.text('People'), findsOneWidget);
+    }
+  });
+
+  for (final (String state, String words, String fix, String call) in const <(String, String, String, String)>[
+    ('paused sharing', 'Sharing paused.', 'Resume', 'resume'),
+    ('location off', 'Location sharing is off', 'Enable', 'enable'),
+  ]) {
+    testWidgets('$state stays on screen, with its fix, while a person is open', (tester) async {
+      _phone(tester);
+      final calls = _Calls();
+      await tester.pumpWidget(
+          _app(calls: calls, circleSharingPaused: call == 'resume', locationOff: call == 'enable'));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey<String>('person-u1')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('person_name')), findsOneWidget);
+      expect(find.textContaining(words), findsOneWidget);
+      calls.log.clear();
+      await tester.tap(find.text(fix));
+      expect(calls.log, <String>[call]);
+    });
+  }
+
+  testWidgets('SOS stays reachable however far the list is scrolled', (tester) async {
+    _phone(tester);
+    final calls = _Calls();
+    await tester.pumpWidget(_app(
+      calls: calls,
+      members: <Member>[
+        for (int i = 0; i < 20; i++)
+          Member(
+            id: 'p$i',
+            name: 'Person $i',
+            position: kAtHome.position,
+            status: MemberStatus.normal,
+            batteryPercent: 50,
+            address: '12 Oak Ave',
+          ),
+      ],
+    ));
+    await tester.pump();
+    for (int i = 0; i < 3; i++) {
+      await tester.fling(find.text('People'), const Offset(0, -600), 3000);
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Person 0'), findsNothing);
+    await tester.tap(find.text('SOS'));
+    expect(calls.log, <String>['sos']);
   });
 
   testWidgets('own row says Location sharing paused when sharing is off', (
@@ -313,10 +381,13 @@ void main() {
       expect(side.contains(centre), isFalse);
       // Docked in the lower part of the screen, within the width.
       expect(actions.top, greaterThan(screen.height / 2));
-      expect(side.top, greaterThan(screen.height / 2 - 60));
+      // The side buttons sit between the top controls and the sheet, over neither.
+      final Rect invite = tester.getRect(find.byTooltip('Invite people'));
+      expect(side.top, greaterThan(invite.bottom));
+      expect(side.bottom, lessThan(actions.top));
       expect(actions.left, greaterThanOrEqualTo(0));
       expect(side.right, lessThanOrEqualTo(screen.width));
-      expect(actions.right, lessThanOrEqualTo(side.left));
+      expect(actions.right, lessThanOrEqualTo(screen.width));
       expect(tester.takeException(), isNull);
     });
   }
@@ -404,7 +475,9 @@ void main() {
       await tester.pump();
       // The old static "Location sharing: on" is now the family pulse (docs/user/family-pulse.md).
       expect(find.text('Location sharing: on'), findsNothing);
-      expect(find.textContaining('Sam driving'), findsOneWidget);
+      // The pill shows the name; what it stands for is read out.
+      expect(find.bySemanticsLabel(RegExp('Circle: .*Sam driving')), findsOneWidget);
+      expect(find.byKey(const Key('circle-pill-alert')), findsNothing);
 
       await tester.pumpWidget(
         _app(
@@ -415,7 +488,9 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.text('Location sharing: paused'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Circle: Soccer team. Location sharing: paused')), findsOneWidget);
+      expect(find.byKey(const Key('circle-pill-alert')), findsOneWidget);
+      expect(find.textContaining('Sharing paused.'), findsOneWidget);
     });
 
     testWidgets('the sheet row opens details of the selected circle without '
@@ -447,10 +522,10 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('Frank Family'));
       await tester.pumpAndSettle();
-      final Finder info = find.byTooltip('Open details for Soccer team');
+      final Finder info = find.byTooltip('More about Soccer team');
       expect(info, findsOneWidget);
-      expect(tester.getSize(info).shortestSide, greaterThanOrEqualTo(48));
-      await tester.tap(info);
+      // 44 dp drawn, 48 dp to touch: a tap on the edge of that area still counts.
+      await tester.tapAt(tester.getCenter(info) + const Offset(-23, 0));
       await tester.pumpAndSettle();
       expect(calls.log, <String>['circle:c2']);
     });
@@ -470,9 +545,8 @@ void main() {
       await tester.pump();
       await tester.tap(find.text('Soccer team'));
       await tester.pumpAndSettle();
-      // The pill says it once; the sheet no longer repeats it as a chip. The
-      // paused circle's row says it in its facts.
-      expect(find.text('Location sharing: paused'), findsOneWidget);
+      // The strip under the pill says it; the paused circle's row says it in its facts.
+      expect(find.textContaining('Sharing paused. People in Soccer team'), findsOneWidget);
       expect(find.textContaining('Sharing paused'), findsWidgets);
     });
 
@@ -485,7 +559,7 @@ void main() {
       await tester.tap(find.text('Frank Family'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Details for '), findsNothing);
-      expect(find.byTooltip('Open details for Soccer team'), findsOneWidget);
+      expect(find.byTooltip('More about Soccer team'), findsOneWidget);
     });
 
     testWidgets('works at 200% text without overflow', (tester) async {

@@ -16,28 +16,33 @@ import '../services/offline/server_reachability.dart';
 import '../services/server_config.dart';
 import '../theme/app_theme.dart';
 import 'add_server_sheet.dart';
-import 'ds/map_round_button.dart';
-import 'ds/sheet_scaffold.dart';
+import 'ds/ds.dart';
 import 'server_prompts.dart';
 
-/// Icon colour per severity; both pass 3:1 on the light sheet and on white.
-Color attentionColor(BuildContext context, AttentionSeverity s) => switch (s) {
-      AttentionSeverity.critical => const Color(0xFFC62828),
-      AttentionSeverity.warning => const Color(0xFFB45309),
-      AttentionSeverity.info => BrandTheme.of(context).accentInk,
+/// Icon colour per severity, readable on a card in both themes.
+Color attentionColor(BuildContext context, AttentionSeverity s) {
+  final DsColors c = DsColors.of(context);
+  return switch (s) {
+    AttentionSeverity.critical => c.dangerLink,
+    AttentionSeverity.warning => c.warningAccent,
+    AttentionSeverity.info => c.infoAccent,
+  };
+}
+
+/// The outline of a card, in the colour of its severity.
+Color _attentionLine(DsColors c, AttentionSeverity s) => switch (s) {
+      AttentionSeverity.critical => c.dangerBorder,
+      AttentionSeverity.warning => c.warningBorder,
+      AttentionSeverity.info => c.infoBorder,
     };
 
-IconData attentionIcon(AttentionSeverity s) => switch (s) {
-      AttentionSeverity.critical => Icons.error_outline,
-      AttentionSeverity.warning => Icons.warning_amber_rounded,
-      AttentionSeverity.info => Icons.info_outline,
-    };
+IconData attentionIcon(AttentionSeverity s) => s == AttentionSeverity.info ? OrbIcons.infoDot : OrbIcons.warning;
 
 String attentionLabel(int n) => n == 1 ? '1 thing needs your attention' : '$n things need your attention';
 
 /// The small status control of the top bar: a warning icon with a count, coloured
 /// by the worst item, hidden when nothing needs attention. Tapping it opens the
-/// "Needs your attention" sheet. [onMap] draws it as one of the round map buttons.
+/// "Needs your attention" sheet. [onMap] draws it as one of the map buttons.
 class AttentionButton extends StatelessWidget {
   const AttentionButton({super.key, this.onMap = false, this.service, this.actions});
 
@@ -58,7 +63,11 @@ class AttentionButton extends StatelessWidget {
         final Color color = attentionColor(context, worst);
         final String label = attentionLabel(items.length);
         void open() => showAttentionSheet(context, service: svc, actions: actions ?? const AttentionActions());
-        final Widget count = Text(items.length > 9 ? '9+' : '${items.length}');
+        final DsColors c = DsColors.of(context);
+        final Widget count = Text(
+          items.length > 9 ? '9+' : '${items.length}',
+          style: TextStyle(color: c.isDark ? const Color(0xFF0A0A0A) : Colors.white, fontWeight: FontWeight.w700),
+        );
         if (onMap) {
           return Padding(
             padding: const EdgeInsets.only(right: AppSpace.sm),
@@ -91,11 +100,8 @@ class AttentionButton extends StatelessWidget {
 /// Opens the "Needs your attention" sheet.
 Future<void> showAttentionSheet(BuildContext context, {AttentionService? service, AttentionActions actions = const AttentionActions()}) {
   final AttentionService svc = service ?? AttentionService.instance;
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
+  return showDsSheet<void>(
+    context,
     builder: (BuildContext sheet) => AttentionSheet(service: svc, actions: actions, host: context),
   );
 }
@@ -111,23 +117,33 @@ class AttentionSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
     return DsSheetScaffold(
-      title: 'Needs your attention',
+      header: Padding(
+        padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.xs, AppSpace.lg, AppSpace.md),
+        child: Semantics(
+          header: true,
+          child: Text('Needs your attention', style: AppType.title.copyWith(color: c.text)),
+        ),
+      ),
       child: ValueListenableBuilder<List<AttentionItem>>(
         valueListenable: service,
         builder: (BuildContext context, List<AttentionItem> items, _) {
           if (items.isEmpty) {
-            return const Padding(
-              key: Key('attention-empty'),
-              padding: EdgeInsets.fromLTRB(AppSpace.xl, AppSpace.sm, AppSpace.xl, AppSpace.xxl),
-              child: Text('All good. Nothing needs your attention right now.', style: AppType.body),
+            return Padding(
+              key: const Key('attention-empty'),
+              padding: const EdgeInsets.fromLTRB(AppSpace.lg, 0, AppSpace.lg, AppSpace.xxl),
+              child: Text(
+                'All good. Nothing needs your attention right now.',
+                style: AppType.text.copyWith(color: c.textSecondary),
+              ),
             );
           }
           return ListView.separated(
             shrinkWrap: true,
-            padding: EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, AppSpace.xl + MediaQuery.paddingOf(context).bottom),
+            padding: EdgeInsets.fromLTRB(AppSpace.lg, 0, AppSpace.lg, DsSheetScaffold.bottomPadding(context)),
             itemCount: items.length,
-            separatorBuilder: (_, __) => const SizedBox(height: AppSpace.sm),
+            separatorBuilder: (_, __) => const SizedBox(height: AppSpace.md),
             itemBuilder: (BuildContext context, int i) =>
                 AttentionCard(key: ValueKey<String>('attention-${items[i].id}'), item: items[i], service: service, actions: actions, host: host),
           );
@@ -172,69 +188,128 @@ class _AttentionCardState extends State<AttentionCard> {
   @override
   Widget build(BuildContext context) {
     final AttentionItem it = widget.item;
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final Color color = attentionColor(context, it.severity);
+    final DsColors c = DsColors.of(context);
+    final bool critical = it.severity == AttentionSeverity.critical;
+    final bool large = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.3;
+    final TextStyle detail = AppType.secondary.copyWith(height: 1.5, color: c.muted);
+    // One lime button at most: the thing that is broken. The rest are choices.
+    final Widget primary = DsPillButton(
+      key: Key('attention-primary-${it.id}'),
+      label: it.action,
+      style: critical ? DsPillStyle.filled : DsPillStyle.tonal,
+      height: 44,
+      fontSize: 14,
+      radius: AppRadius.button,
+      padding: AppSpace.md,
+      onPressed: _busy ? null : () => _run((AttentionContext x) => widget.actions.primary(x, it)),
+    );
+    final Widget? secondary = it.secondary == null
+        ? null
+        : DsPillButton.text(
+            key: Key('attention-secondary-${it.id}'),
+            label: it.secondary!,
+            radius: AppRadius.button,
+            padding: AppSpace.s10,
+            color: c.muted,
+            onPressed: _busy ? null : () => _run((AttentionContext x) => widget.actions.secondary(x, it)),
+          );
     return Semantics(
       container: true,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(AppSpace.md, AppSpace.md, AppSpace.sm, AppSpace.sm),
-        decoration: BoxDecoration(
-          color: cs.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          border: Border(left: BorderSide(color: color, width: 4)),
+      child: Material(
+        color: c.isDark ? c.nav : c.nested,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          side: BorderSide(color: _attentionLine(c, it.severity)),
         ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+        child: Stack(
+          children: <Widget>[
             Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Icon(attentionIcon(it.severity), color: color, semanticLabel: it.severity == AttentionSeverity.critical ? 'Problem' : 'Attention'),
-            ),
-            const SizedBox(width: AppSpace.sm),
-            Expanded(
-              child: Semantics(
-                header: true,
-                child: Text(it.title, style: AppType.body.copyWith(fontWeight: FontWeight.w800)),
+          padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 15),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Icon(
+                    attentionIcon(it.severity),
+                    size: 22,
+                    color: attentionColor(context, it.severity),
+                    semanticLabel: critical ? 'Problem' : 'Attention',
+                  ),
+                  const SizedBox(width: AppSpace.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Semantics(
+                          header: true,
+                          child: Text(it.title, style: AppType.body.copyWith(height: 1.35, color: c.text)),
+                        ),
+                        const SizedBox(height: AppSpace.xs),
+                        Text(it.why, style: detail),
+                      ],
+                    ),
+                  ),
+                  if (it.info != null) ...<Widget>[
+                    // The button lies over this corner; see the Positioned below.
+                    const SizedBox(width: AppSpace.md + 34),
+                  ],
+                ],
               ),
-            ),
-            if (it.info != null)
-              IconButton(
-                key: Key('attention-info-${it.id}'),
-                tooltip: _info ? 'Hide details' : 'More about this',
-                icon: Icon(_info ? Icons.expand_less : Icons.info_outline),
-                onPressed: () => setState(() => _info = !_info),
-              ),
-          ]),
-          Padding(
-            padding: const EdgeInsets.only(left: 32, top: AppSpace.xs, right: AppSpace.sm),
-            child: Text(it.why, style: AppType.secondary.copyWith(color: cs.onSurfaceVariant)),
-          ),
-          if (_info && it.info != null)
-            Padding(
-              padding: const EdgeInsets.only(left: 32, top: AppSpace.sm, right: AppSpace.sm),
-              child: Text(it.info!, key: Key('attention-info-text-${it.id}'), style: AppType.secondary),
-            ),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(left: 32, top: AppSpace.sm),
-              child: Text(_error!, style: AppType.secondary.copyWith(color: cs.error)),
-            ),
-          Padding(
-            padding: const EdgeInsets.only(left: 24, top: AppSpace.sm),
-            child: Wrap(spacing: AppSpace.sm, runSpacing: AppSpace.xs, crossAxisAlignment: WrapCrossAlignment.center, children: <Widget>[
-              FilledButton(
-                key: Key('attention-primary-${it.id}'),
-                onPressed: _busy ? null : () => _run((AttentionContext c) => widget.actions.primary(c, it)),
-                child: Text(it.action),
-              ),
-              if (it.secondary != null)
-                TextButton(
-                  key: Key('attention-secondary-${it.id}'),
-                  onPressed: _busy ? null : () => _run((AttentionContext c) => widget.actions.secondary(c, it)),
-                  child: Text(it.secondary!),
+              if (_info && it.info != null) ...<Widget>[
+                const SizedBox(height: AppSpace.s10),
+                Divider(height: 1, color: c.divider),
+                const SizedBox(height: AppSpace.s10),
+                Text(
+                  it.info!,
+                  key: Key('attention-info-text-${it.id}'),
+                  style: detail.copyWith(color: c.textSecondary),
                 ),
-            ]),
+              ],
+              if (_error != null) ...<Widget>[
+                const SizedBox(height: AppSpace.s10),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(_error!, style: detail.copyWith(color: c.dangerLink)),
+                ),
+              ],
+              const SizedBox(height: AppSpace.s10),
+              if (secondary == null)
+                primary
+              else if (large)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[primary, const SizedBox(height: AppSpace.xs), secondary],
+                )
+              else
+                Row(
+                  children: <Widget>[
+                    Expanded(child: primary),
+                    const SizedBox(width: AppSpace.sm),
+                    // A long second choice wraps instead of squeezing the first one away.
+                    ConstrainedBox(constraints: const BoxConstraints(maxWidth: 170), child: secondary),
+                  ],
+                ),
+            ],
           ),
-        ]),
+        ),
+            if (it.info != null)
+              PositionedDirectional(
+                top: 3,
+                end: 5,
+                width: 48,
+                height: 48,
+                child: Center(child: DsIconButton(
+                  key: Key('attention-info-${it.id}'),
+                  plain: true,
+                  icon: _info ? OrbIcons.chevronUpWide : OrbIcons.infoDotShort,
+                  tooltip: _info ? 'Hide details' : 'More about this',
+                  onPressed: () => setState(() => _info = !_info),
+                )),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -336,15 +411,13 @@ class AttentionActions {
 
   Future<void> showUpdateHelp(AttentionContext c) {
     final String host = ServerConfig.instance.apiBaseUrl;
-    return showDialog<void>(
-      context: c.sheet,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('Update Orbitly'),
-        content: Text(
-          'Open the Play Store and update Orbitly. If you installed it from your server, download it again at '
-          '${host.isEmpty ? 'your server' : host}/app.apk and install it. Your places, circles and keys stay.',
-        ),
-        actions: <Widget>[TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('OK'))],
+    return showDsDialog<void>(
+      c.sheet,
+      builder: (BuildContext ctx) => DsDialog(
+        title: 'Update Orbitly',
+        message: 'Open the Play Store and update Orbitly. If you installed it from your server, download it again at '
+            '${host.isEmpty ? 'your server' : host}/app.apk and install it. Your places, circles and keys stay.',
+        actions: <Widget>[DsPillButton(label: 'OK', onPressed: () => Navigator.of(ctx).pop())],
       ),
     );
   }

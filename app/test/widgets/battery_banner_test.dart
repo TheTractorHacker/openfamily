@@ -30,10 +30,30 @@ void main() {
     await t.pump();
     expect(find.byKey(const ValueKey<String>('battery-banner')), findsOneWidget);
     await t.tap(find.byKey(const ValueKey<String>('battery-banner-fix')));
-    await t.pump();
-    await t.pump();
+    await t.pumpAndSettle();
+    // On a Samsung the exact taps come first.
+    expect(fixes, 0);
+    expect(find.text(batteryBannerText('samsung')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey<String>('battery-banner-fix-now')));
+    await t.pumpAndSettle();
     expect(fixes, 1);
     expect(find.byKey(const ValueKey<String>('battery-banner')), findsNothing);
+  });
+
+  testWidgets('other phones go straight to the setting; the words explain and lead to all steps', (WidgetTester t) async {
+    int fixes = 0;
+    await t.pumpWidget(host(BatteryBanner(
+      read: () async => const BatteryBannerState(exempt: false, manufacturer: 'Google'),
+      onFix: () async => fixes++,
+    )));
+    await t.pump();
+    await t.tap(find.byKey(const ValueKey<String>('battery-banner-fix')));
+    await t.pumpAndSettle();
+    expect(fixes, 1);
+    await t.tap(find.text('Your updates may arrive late'));
+    await t.pumpAndSettle();
+    expect(find.text(batteryBannerText('Google')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('battery-banner-checklist')), findsOneWidget);
   });
 
   testWidgets('shows nothing when the state cannot be read', (WidgetTester t) async {

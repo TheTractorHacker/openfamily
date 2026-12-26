@@ -6,6 +6,8 @@ import '../services/battery_optimization_service.dart';
 import '../services/diagnostics/diag_model.dart' show isSamsungPhone;
 import '../services/diagnostics/diagnostics_probe.dart';
 import '../theme/app_theme.dart';
+import 'ds/ds.dart';
+import 'map_strip.dart';
 
 /// What the banner knows about this phone's battery exemption.
 class BatteryBannerState {
@@ -30,8 +32,10 @@ String batteryBannerText(String manufacturer) => isSamsungPhone(manufacturer)
     : 'Your phone may put Orbitly to sleep when the screen is off, so your family sees you late. '
         'Tap "Fix now" and allow Orbitly to run in the background.';
 
-/// A persistent banner above the map while Orbitly is still subject to battery
-/// optimisation. It re-checks whenever the app returns to the foreground (the
+/// The strip on the map while Orbitly is still subject to battery optimisation: "Your updates
+/// may arrive late   Fix". Tapping the words explains why, names the exact taps and leads to the
+/// full checklist. On Samsung, "Fix" shows that first: the system page that follows does not say
+/// which choice matters. It re-checks whenever the app returns to the foreground (the
 /// person comes back from Settings) and disappears by itself once the phone is
 /// exempt. It cannot be swiped away, on purpose: this setting decides whether
 /// the family can see you with the screen off.
@@ -99,6 +103,38 @@ class _BatteryBannerState extends State<BatteryBanner> with WidgetsBindingObserv
     if (mounted) await _check();
   }
 
+  /// Why updates may be late, what to tap, and the full checklist.
+  Future<void> _explain() async {
+    final String maker = _state?.manufacturer ?? '';
+    final String? go = await showDsSheet<String>(
+      context,
+      builder: (BuildContext ctx) => DsSheet(
+        title: 'Your updates may arrive late',
+        actions: <Widget>[
+          DsPillButton(
+            key: const ValueKey<String>('battery-banner-fix-now'),
+            label: 'Fix now',
+            onPressed: () => Navigator.of(ctx).pop('fix'),
+          ),
+          DsPillButton.secondary(
+            key: const ValueKey<String>('battery-banner-checklist'),
+            label: 'Show all steps',
+            onPressed: () => Navigator.of(ctx).pop('steps'),
+          ),
+        ],
+        children: <Widget>[
+          Text(
+            batteryBannerText(maker),
+            style: AppType.text.copyWith(color: DsColors.of(ctx).textSecondary),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (go == 'fix') await _fix();
+    if (go == 'steps') _checklist();
+  }
+
   void _checklist() {
     if (widget.onChecklist != null) {
       widget.onChecklist!();
@@ -111,51 +147,14 @@ class _BatteryBannerState extends State<BatteryBanner> with WidgetsBindingObserv
   Widget build(BuildContext context) {
     final BatteryBannerState? s = _state;
     if (!batteryBannerVisible(s)) return const SizedBox.shrink();
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpace.sm),
-      child: Material(
-        key: const ValueKey<String>('battery-banner'),
-        color: cs.errorContainer,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpace.md),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Icon(Icons.battery_alert, size: 20, color: cs.onErrorContainer),
-                  const SizedBox(width: AppSpace.sm),
-                  Expanded(
-                    child: Text(
-                      batteryBannerText(s!.manufacturer),
-                      style: AppType.secondary.copyWith(color: cs.onErrorContainer),
-                    ),
-                  ),
-                ],
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: <Widget>[
-                  TextButton(
-                    key: const ValueKey<String>('battery-banner-checklist'),
-                    onPressed: _checklist,
-                    child: const Text('Show all steps'),
-                  ),
-                  FilledButton(
-                    key: const ValueKey<String>('battery-banner-fix'),
-                    onPressed: _fix,
-                    child: const Text('Fix now'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
+    return MapStrip(
+      key: const ValueKey<String>('battery-banner'),
+      message: 'Your updates may arrive late',
+      actionLabel: 'Fix',
+      actionKey: const ValueKey<String>('battery-banner-fix'),
+      onAction: isSamsungPhone(s!.manufacturer) ? _explain : _fix,
+      onTap: _explain,
+      tapHint: 'learn why and see all steps',
     );
   }
 }
