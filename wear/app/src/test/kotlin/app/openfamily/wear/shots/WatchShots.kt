@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -86,7 +87,7 @@ abstract class WatchShots {
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { a ->
                 a.setContent {
-                    CompositionLocalProvider(LocalTimeSource provides FixedTime) {
+                    CompositionLocalProvider(LocalTimeSource provides fixedTime) {
                         Box(Modifier.fillMaxSize().background(Color(0xFF888888))) {
                             Box(Modifier.fillMaxSize().clip(CircleShape).background(Color.Black)) {
                                 OrbitlyTheme(ambient = ambient, content = content)
@@ -113,8 +114,11 @@ abstract class WatchShots {
         }
     }
 
-    private object FixedTime : TimeSource {
-        override val currentTime: String @Composable get() = "10:09"
+    /** What the clock says; a test may change it in `act`. */
+    protected val clock = mutableStateOf("10:09")
+
+    private val fixedTime = object : TimeSource {
+        override val currentTime: String @Composable get() = clock.value
     }
 
     private fun compare(name: String, shot: File) {

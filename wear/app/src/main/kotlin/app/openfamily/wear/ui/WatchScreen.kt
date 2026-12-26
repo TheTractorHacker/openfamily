@@ -62,8 +62,17 @@ fun BoxScope.TimeHeader(modifier: Modifier = Modifier) {
 /** The time, for a page that puts it somewhere else than the top (`showTime = false`). */
 @Composable
 fun ClockText(modifier: Modifier = Modifier, style: TextStyle = WatchType.Time) {
-    val source = LocalTimeSource.current ?: TimeTextDefaults.timeSource(TimeTextDefaults.timeFormat())
-    Text(source.currentTime, modifier = modifier, style = style, color = WatchColors.TextSoft, maxLines = 1)
+    ClockText(clockTime(), modifier, style)
+}
+
+/** The clock's text. What reads it is drawn again when the minute changes, also in always-on mode. */
+@Composable
+internal fun clockTime(): String =
+    (LocalTimeSource.current ?: TimeTextDefaults.timeSource(TimeTextDefaults.timeFormat())).currentTime
+
+@Composable
+internal fun ClockText(time: String, modifier: Modifier, style: TextStyle) {
+    Text(time, modifier = modifier, style = style, color = WatchColors.TextSoft, maxLines = 1)
 }
 
 /** The boards are 198 dp high; on a larger watch the empty space grows with the screen, the text and rows do not. */

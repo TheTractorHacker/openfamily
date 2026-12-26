@@ -167,6 +167,9 @@ fun IconBubble(
     }
 }
 
+/** Black or white, whichever reads better on a person's color. */
+internal fun inkOn(fill: Color): Color = if (fill.luminance() > 0.18f) WatchColors.OnLime else Color.White
+
 /** A person's initials on their color. The letters are black or white, whichever reads better on it. */
 @Composable
 fun InitialsBubble(initials: String, color: Int, modifier: Modifier = Modifier, size: Dp = WatchSizes.Bubble) {
@@ -183,7 +186,7 @@ fun InitialsBubble(initials: String, color: Int, modifier: Modifier = Modifier, 
         Text(
             initials.take(2),
             style = watchText(font, FontWeight.Bold),
-            color = if (ambient) WatchColors.TextSoft else if (fill.luminance() > 0.18f) WatchColors.OnLime else Color.White,
+            color = if (ambient) WatchColors.TextSoft else inkOn(fill),
             maxLines = 1,
             softWrap = false,
         )

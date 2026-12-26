@@ -283,8 +283,11 @@ The watch recognises these messages by how they start: keep the wording in
   end the phone's 2 s `finding` cadence.
 - Screens: People, Person (place, age, "Open on phone", distance and direction),
   SOS (hold to arm, 5 s countdown, cancel, haptics), I'm OK, Sharing pause and
-  resume, Quick replies with unread badge, Alerts. A Tile ("Circle", the people
-  nearest to you) and a Complication (nearest member, unread, sharing state).
+  resume, Quick replies with unread badge, Alerts. A Tile ("Circle", the two
+  people nearest to you, unread count) and a Complication (nearest member,
+  unread, sharing state). Their words are in `logic/Surfaces.kt`. The system
+  draws the tile in its own font, and the watch face draws the complication: the
+  app supplies two texts, a description and the tap, and no icon.
 - Distance and direction use the watch's last known location (only if the user
   grants location permission on the watch) and the member's coordinates; there
   is no map.

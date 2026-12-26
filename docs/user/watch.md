@@ -35,8 +35,10 @@ is paired with.
   emergency services yourself.
 - **Pause or resume sharing**, **quick replies** to your circle's chat (a fixed
   list such as "On my way"), unread count, and **alerts**.
-- A **tile** with the people nearest to you and a **watch face complication**
-  (nearest person, unread messages or "Sharing paused").
+- A **tile** with the two people nearest to you and your unread messages, and a
+  **watch face complication** (nearest person, unread messages or "Sharing
+  paused"). Tap either to open the app. The watch face decides the
+  complication's font, colors and shape.
 - If the phone is out of reach, the watch shows the last information it got,
   says how old it is and says "Phone not connected".
 

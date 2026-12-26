@@ -93,12 +93,15 @@ private fun SignInPage() = WatchPage {
 
 /** Always-on mode: the nearest person, or the one seen last. */
 @Composable
-private fun AmbientPage(m: Snapshot.Member?) = WatchPage(showTime = false) {
-    ClockText(Modifier.at(35.dp), style = watchText(20.sp, FontWeight.Medium))
-    ScreenTitle(m?.name ?: "Nobody yet", Modifier.at(75.dp), style = watchText(26.sp, FontWeight.Bold), sidePadding = 12.dp)
-    if (m != null) {
-        StatusText(Presenter.shortStatus(m), Modifier.at(112.dp), style = watchText(12.sp))
-        // The age belongs to the line above when that has one of its own ("Left Work", "25 min ago").
-        (m.lineAt ?: m.fixAt)?.let { StatusText(Format.age(now(), it), Modifier.at(128.dp), color = WatchColors.TextMuted) }
+private fun AmbientPage(m: Snapshot.Member?) {
+    // Reading the clock here makes the age move on with it; the phone may send nothing new for 10 minutes.
+    val time = clockTime()
+    // The age belongs to the status line when that has one of its own ("Left Work", "25 min ago").
+    val age = (m?.lineAt ?: m?.fixAt)?.let { Format.age(now(), it) }
+    WatchPage(showTime = false) {
+        ClockText(time, Modifier.at(35.dp), watchText(20.sp, FontWeight.Medium))
+        ScreenTitle(m?.name ?: "Nobody yet", Modifier.at(75.dp), style = watchText(26.sp, FontWeight.Bold), sidePadding = 12.dp)
+        if (m != null) StatusText(Presenter.shortStatus(m), Modifier.at(112.dp), style = watchText(12.sp))
+        if (age != null) StatusText(age, Modifier.at(128.dp), color = WatchColors.TextMuted)
     }
 }

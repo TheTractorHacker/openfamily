@@ -22,12 +22,12 @@ import androidx.compose.ui.unit.sp
 import app.openfamily.wear.R
 import app.openfamily.wear.logic.CommandStatus
 import app.openfamily.wear.logic.CommandTracker
-import java.util.Locale
+import app.openfamily.wear.logic.Geo
 
 internal fun now() = System.currentTimeMillis()
 
 @Composable
-fun isMetric(): Boolean = remember { Locale.getDefault().country !in setOf("US", "GB", "LR", "MM") }
+fun isMetric(): Boolean = remember { Geo.usesMetric() }
 
 /** Forgets the result of a command when its screen is left, so the screen starts afresh next time. */
 @Composable

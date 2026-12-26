@@ -30,6 +30,9 @@ object Geo {
         return (Math.toDegrees(atan2(y, x)) + 360.0) % 360.0
     }
 
+    /** Kilometres, or miles where people use those. */
+    fun usesMetric(country: String = java.util.Locale.getDefault().country): Boolean = country !in setOf("US", "GB", "LR", "MM")
+
     /** "80 m", "1.4 km", "0.3 mi", "250 ft". */
     fun formatDistance(meters: Double, metric: Boolean): String {
         if (metric) {

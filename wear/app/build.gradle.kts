@@ -145,6 +145,9 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.17")
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.84.0")
     testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.84.0")
+    // Draws the tile the way the system does. Its own resources only reach the tests through the app's.
+    testImplementation("androidx.wear.tiles:tiles-renderer:1.5.0")
+    if (shots) debugImplementation("androidx.wear.tiles:tiles-renderer:1.5.0")
     testImplementation(platform("androidx.compose:compose-bom:2025.12.01"))
     testImplementation("androidx.compose.ui:ui-test-junit4")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")

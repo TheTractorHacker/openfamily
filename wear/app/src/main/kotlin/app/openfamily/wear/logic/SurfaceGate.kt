@@ -8,7 +8,7 @@ import kotlin.math.roundToLong
  * (each redraw binds their services). They show the nearest people with a distance
  * and an age, the unread count and the sharing state, so only those are compared:
  *
- *  - hard part (signed in, unread, sharing, who has a position): redraw at once;
+ *  - hard part (signed in, unread, sharing, who has a position, their name and color): redraw at once;
  *  - soft part (positions to about 100 m, fix times to the minute): at most once
  *    per [minGapMs].
  *
@@ -48,7 +48,7 @@ class SurfaceGate(private val minGapMs: Long = 60_000L) {
 
         fun hardKey(s: Snapshot?): String =
             if (s == null || !s.signedIn) "out"
-            else "in|${s.unread}|${s.sharing}|" + shown(s).joinToString(",") { "${it.id}:${it.name}" }
+            else "in|${s.unread}|${s.sharing}|" + shown(s).joinToString(",") { "${it.id}:${it.name}:${it.initials}:${it.color}" }
 
         private fun r3(v: Double?) = if (v == null) 0L else (v * 1000).roundToLong()
 
