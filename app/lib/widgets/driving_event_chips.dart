@@ -3,14 +3,14 @@ import 'package:flutter/material.dart';
 import '../models/trip_report.dart';
 import '../services/speed_units.dart';
 import '../theme/app_theme.dart';
-import 'driving_page_widgets.dart' show driveCardDecoration;
+import 'drive_kit.dart';
 
-/// Icon and tint for each event kind (original pairing from Material icons).
+/// Icon and tint for each event kind.
 IconData eventIcon(DrivingEventKind k) => switch (k) {
-  DrivingEventKind.speeding => Icons.speed_rounded,
-  DrivingEventKind.hardBrake => Icons.car_crash_outlined,
-  DrivingEventKind.rapidAccel => Icons.bolt_rounded,
-  DrivingEventKind.phoneUse => Icons.smartphone_rounded,
+  DrivingEventKind.speeding => OrbIcons.gauge,
+  DrivingEventKind.hardBrake => OrbIcons.octagonAlert,
+  DrivingEventKind.rapidAccel => OrbIcons.bolt,
+  DrivingEventKind.phoneUse => OrbIcons.phoneW20,
 };
 
 /// One consistent colour per category across the whole Driving area:
@@ -23,6 +23,12 @@ Color eventColor(DrivingEventKind k) => switch (k) {
   DrivingEventKind.phoneUse => const Color(0xFF3CC8EE),
 };
 
+/// Text in [eventColor]'s tint, readable on a wash of that colour in both themes.
+Color eventInk(BuildContext context, DrivingEventKind k) {
+  if (!DsColors.of(context).isDark) return Color.lerp(eventColor(k), Colors.black, 0.55)!;
+  return k == DrivingEventKind.speeding ? const Color(0xFFFCA5A5) : Color.lerp(eventColor(k), Colors.white, 0.45)!;
+}
+
 /// Order the four categories are shown in.
 const List<DrivingEventKind> kEventDisplayOrder = <DrivingEventKind>[
   DrivingEventKind.speeding,
@@ -32,15 +38,16 @@ const List<DrivingEventKind> kEventDisplayOrder = <DrivingEventKind>[
 ];
 
 /// Dark glyph colour that reads on top of [eventColor].
-const Color kEventGlyphInk = Color(0xFF241A33);
+const Color kEventGlyphInk = Color(0xFF0A0A0A);
 
 /// A solid coloured disc with the category glyph, used by chips, sheets and
 /// event rows so every place looks the same.
 class EventIconDisc extends StatelessWidget {
-  const EventIconDisc({super.key, required this.kind, this.size = 32});
+  const EventIconDisc({super.key, required this.kind, this.size = 32, this.iconSize});
 
   final DrivingEventKind kind;
   final double size;
+  final double? iconSize;
 
   @override
   Widget build(BuildContext context) {
@@ -48,16 +55,17 @@ class EventIconDisc extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(color: eventColor(kind), shape: BoxShape.circle),
-      child: Icon(eventIcon(kind), size: size * 0.58, color: kEventGlyphInk),
+      child: Icon(eventIcon(kind), size: iconSize ?? size * 0.57, color: kEventGlyphInk),
     );
   }
 }
 
-IconData trendIcon(Trend t) => switch (t) {
-  Trend.fewer => Icons.trending_down_rounded,
-  Trend.more => Icons.trending_up_rounded,
-  Trend.same => Icons.trending_flat_rounded,
-  Trend.unknown => Icons.remove_rounded,
+/// The arrow next to a count; nothing when there is no earlier period to compare with.
+String trendArrow(Trend t) => switch (t) {
+  Trend.fewer => '↓',
+  Trend.more => '↑',
+  Trend.same => '→',
+  Trend.unknown => '',
 };
 
 /// "Peak 78 mph" / "Peak 8.1 mph per second" for a trip event, or null.
@@ -150,109 +158,65 @@ class DrivingEventChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final BrandTheme brand = BrandTheme.of(context);
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     final Trend trend = trendOf(count, previous);
     final String tText = trendText(trend, previous);
     final String label = count == null
         ? '${kind.label}: off. Tap to learn more.'
         : '${kind.label}: ${incidentsText(count!)} $phrase, $tText. '
             'Tap to learn more.';
-    final Color trendColor = trend == Trend.fewer
-        ? brand.accentInk
-        : trend == Trend.more
-        ? (Theme.of(context).brightness == Brightness.dark
-              ? Color.lerp(eventColor(kind), Colors.white, 0.35)!
-              : Color.lerp(eventColor(kind), Colors.black, 0.4)!)
-        : cs.onSurfaceVariant;
-    final Widget count0 = count == null
-        ? Text(
-            'Off',
-            style: AppType.secondary.copyWith(
-              fontWeight: FontWeight.w700,
-              color: cs.onSurfaceVariant,
+    final String arrow = trendArrow(trend);
+    final Widget number = count == null
+        ? Text('Off', style: inter(14, weight: FontWeight.w700, line: 24 / 14, color: c.text))
+        : Padding(
+            // The small arrow makes the mockup's line a pixel taller.
+            padding: EdgeInsets.only(bottom: arrow.isEmpty ? 0 : 1),
+            child: Text.rich(
+            TextSpan(
+              text: '$count',
+              children: <InlineSpan>[
+                if (arrow.isNotEmpty)
+                  TextSpan(text: ' $arrow', style: inter(11, weight: FontWeight.w700, line: 24 / 11, color: c.muted)),
+              ],
             ),
-          )
-        : Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text(
-                '$count',
-                style: AppType.title.copyWith(
-                  fontSize: 22,
-                  fontFeatures: const <FontFeature>[
-                    FontFeature.tabularFigures(),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 2),
-              Icon(trendIcon(trend), size: 16, color: trendColor),
-            ],
-          );
+            style: inter(20, weight: FontWeight.w700, line: 24 / 20, color: c.text),
+          ));
     final Widget name = FittedBox(
       fit: BoxFit.scaleDown,
       child: Text(
         kind == DrivingEventKind.rapidAccel ? 'Rapid accel' : kind.label,
         maxLines: 1,
-        style: AppType.secondary.copyWith(
-          color: cs.onSurfaceVariant,
-          fontSize: 12,
-        ),
+        style: inter(11, color: c.muted),
       ),
     );
-    return Semantics(
-      button: true,
-      label: label,
-      excludeSemantics: true,
+    return TapCard(
       onTap: onTap,
-      child: Material(
-        color: Colors.transparent,
-        child: Ink(
-          decoration: driveCardDecoration(context, radius: 22),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(22),
-            onTap: onTap,
-            child: Container(
-              constraints: const BoxConstraints(minHeight: kMinTarget),
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpace.xs + 2,
-                vertical: AppSpace.md,
-              ),
-              child: compact
-                  ? Row(
-                      children: <Widget>[
-                        const SizedBox(width: AppSpace.xs),
-                        EventIconDisc(kind: kind),
-                        const SizedBox(width: AppSpace.sm),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              count0,
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: name,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    )
-                  : Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        EventIconDisc(kind: kind),
-                        const SizedBox(height: AppSpace.sm),
-                        count0,
-                        const SizedBox(height: AppSpace.xxs),
-                        name,
-                      ],
-                    ),
+      label: label,
+      padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 4, vertical: 10),
+      child: compact
+          ? Row(
+              children: <Widget>[
+                EventIconDisc(kind: kind, size: 30, iconSize: 17),
+                const SizedBox(width: AppSpace.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[number, Align(alignment: Alignment.centerLeft, child: name)],
+                  ),
+                ),
+              ],
+            )
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                EventIconDisc(kind: kind, size: 30, iconSize: 17),
+                const SizedBox(height: AppSpace.xs),
+                number,
+                const SizedBox(height: AppSpace.xs),
+                name,
+              ],
             ),
-          ),
-        ),
-      ),
     );
   }
 }

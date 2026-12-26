@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../models/member.dart';
 import '../models/trip_report.dart';
 import '../screens/driving_detection_screen.dart';
 import '../services/speed_units.dart';
 import '../theme/app_theme.dart';
-import 'ds/ds.dart';
+import 'drive_kit.dart';
 import 'driving_event_chips.dart';
+import 'ds/ds.dart';
+import 'member_avatar_bubble.dart';
 
 /// Shown instead of a count while phone-use tracking is off.
 const String phoneUseOffText =
@@ -57,18 +60,17 @@ Future<void> showDrivingEventSheet(
   required UnitSystem units,
   required String phrase,
   required String Function(MemberReport) nameOf,
+  Member Function(MemberReport)? memberOf,
 }) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
+  return showDsSheet<void>(
+    context,
     builder: (BuildContext ctx) => DrivingEventSheet(
       report: report,
       kind: kind,
       units: units,
       phrase: phrase,
       nameOf: nameOf,
+      memberOf: memberOf,
     ),
   );
 }
@@ -81,6 +83,7 @@ class DrivingEventSheet extends StatelessWidget {
     required this.units,
     required this.phrase,
     required this.nameOf,
+    this.memberOf,
   });
 
   final TripReport report;
@@ -89,135 +92,96 @@ class DrivingEventSheet extends StatelessWidget {
   final String phrase;
   final String Function(MemberReport) nameOf;
 
+  /// For the photo and colour of each person in the list.
+  final Member Function(MemberReport)? memberOf;
+
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     final int? count = report.totals.events.of(kind);
     final List<MemberReport> who = report.membersWith(kind);
-    final bool brakeOrAccel =
-        kind == DrivingEventKind.hardBrake || kind == DrivingEventKind.rapidAccel;
-    return DsSheetScaffold(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpace.xl,
-          AppSpace.sm,
-          AppSpace.xl,
-          AppSpace.xl,
+    final bool brakeOrAccel = kind == DrivingEventKind.hardBrake || kind == DrivingEventKind.rapidAccel;
+    return DsSheet(
+      children: <Widget>[
+        // The handle leaves 12 dp; the mockup's disc sits 20 dp under it.
+        const DsGap(8),
+        Center(child: EventIconDisc(kind: kind, size: 64, iconSize: 34)),
+        const DsGap(8),
+        Semantics(
+          header: true,
+          child: Text(kind.label, textAlign: TextAlign.center, style: inter(24, weight: FontWeight.w700, color: c.text)),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Center(
-              child: EventIconDisc(kind: kind, size: 64),
-            ),
-            const SizedBox(height: AppSpace.md),
-            Center(
-              child: Semantics(
-                header: true,
-                child: Text(
-                  kind.label,
-                  textAlign: TextAlign.center,
-                  style: AppType.title,
-                ),
-              ),
-            ),
-            const SizedBox(height: AppSpace.xs),
-            Center(
-              child: Text(
-                count == null
-                    ? 'Off'
-                    : '${incidentsText(count)} $phrase',
-                textAlign: TextAlign.center,
-                style: AppType.body.copyWith(color: cs.onSurfaceVariant),
-              ),
-            ),
-            if (who.length > 1) ...<Widget>[
-              const SizedBox(height: AppSpace.lg),
+        const DsGap(8),
+        Text(
+          count == null ? 'Off' : '${incidentsText(count)} $phrase',
+          textAlign: TextAlign.center,
+          style: inter(14, color: c.muted),
+        ),
+        if (who.length > 1)
+          PlainRows(
+            nested: true,
+            dividers: false,
+            children: <Widget>[
               for (final MemberReport m in who)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
-                  child: Semantics(
-                    container: true,
-                    label: '${nameOf(m)}: ${incidentsText(m.events.of(kind)!)}',
-                    excludeSemantics: true,
-                    child: Row(
-                      children: <Widget>[
-                        Expanded(
-                          child: Text(nameOf(m), style: AppType.body),
-                        ),
-                        Text(
-                          incidentsText(m.events.of(kind)!),
-                          style: AppType.body.copyWith(
-                            color: cs.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                PlainRow(
+                  minHeight: 48,
+                  title: nameOf(m),
+                  titleStyle: inter(14, weight: FontWeight.w600, color: c.text),
+                  leading: memberOf == null
+                      ? DsAvatar(name: m.name, id: m.userId, size: 32, fontSize: 13)
+                      : StatusAvatar(member: memberOf!(m), size: 32, plain: true, fontSize: 13),
+                  trailing: Text(incidentsText(m.events.of(kind)!), style: inter(13, color: c.muted)),
+                  semanticLabel: '${nameOf(m)}: ${incidentsText(m.events.of(kind)!)}',
                 ),
             ],
-            const SizedBox(height: AppSpace.xl),
-            Semantics(
-              header: true,
-              child: Text('What is ${kind.label.toLowerCase()}?',
-                  style: AppType.headline),
-            ),
-            const SizedBox(height: AppSpace.sm),
-            Text(
-              eventExplanation(kind, report.thresholds, units, off: count == null),
-              style: AppType.body.copyWith(
-                fontWeight: FontWeight.w500,
-                height: 1.4,
-              ),
-            ),
-            if (brakeOrAccel || kind == DrivingEventKind.speeding) ...<Widget>[
-              const SizedBox(height: AppSpace.md),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Icon(Icons.info_outline, size: 18, color: cs.onSurfaceVariant),
-                  const SizedBox(width: AppSpace.sm),
-                  Expanded(
-                    child: Text(
-                      brakeOrAccel
-                          ? 'These are estimates from GPS, so a phone in a '
-                              'weak signal area can read a little off.'
-                          : 'Speeds come from GPS and are estimates.',
-                      style: AppType.secondary.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            if (count == null) ...<Widget>[
-              const SizedBox(height: AppSpace.lg),
-              SizedBox(
-                width: double.infinity,
-                child: DsPillButton(
-                  label: 'Open Driving detection',
-                  onPressed: () {
-                    final NavigatorState nav = Navigator.of(context);
-                    nav.pop();
-                    nav.push(MaterialPageRoute<void>(
-                      builder: (_) => const DrivingDetectionScreen(),
-                    ));
-                  },
-                ),
-              ),
-            ],
-            const SizedBox(height: AppSpace.xl),
-            SizedBox(
-              width: double.infinity,
-              child: DsPillButton(
-                label: 'Got it',
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-            ),
-          ],
+          ),
+        const DsGap(20),
+        Semantics(
+          header: true,
+          child: Text(
+            'What is ${kind.label.toLowerCase()}?',
+            style: inter(15, weight: FontWeight.w700, color: c.text),
+          ),
         ),
-      ),
+        Text(
+          eventExplanation(kind, report.thresholds, units, off: count == null),
+          style: AppType.text.copyWith(color: c.textSecondary),
+        ),
+        if (brakeOrAccel || kind == DrivingEventKind.speeding)
+          Row(
+            children: <Widget>[
+              Icon(OrbIcons.infoDot, size: 16, color: c.muted),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(
+                child: Text(
+                  brakeOrAccel
+                      ? 'These are estimates from GPS, so a phone in a '
+                          'weak signal area can read a little off.'
+                      : 'Speeds come from GPS and are estimates.',
+                  style: inter(12, color: c.muted),
+                ),
+              ),
+            ],
+          ),
+        if (count == null)
+          DsPillButton.secondary(
+            label: 'Open Driving detection',
+            height: 54,
+            onPressed: () {
+              final NavigatorState nav = Navigator.of(context);
+              nav.pop();
+              nav.push(MaterialPageRoute<void>(
+                builder: (_) => const DrivingDetectionScreen(),
+              ));
+            },
+          ),
+        DsPillButton(
+          label: 'Got it',
+          height: 52,
+          fontSize: 15,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+      ],
     );
   }
 }

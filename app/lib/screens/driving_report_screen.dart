@@ -1,4 +1,3 @@
-import '../widgets/driving_page_widgets.dart' show driveCardDecoration;
 import 'package:flutter/material.dart';
 import 'encryption_keys_screen.dart';
 
@@ -13,6 +12,7 @@ import '../services/processing/primary_lanes.dart';
 import '../services/processing/processing_source.dart';
 import '../widgets/phone_driving_widgets.dart';
 import '../widgets/private_circle_widgets.dart';
+import '../widgets/drive_kit.dart';
 import '../widgets/ds/ds.dart';
 import '../widgets/trip_widgets.dart';
 
@@ -87,22 +87,21 @@ class _DrivingReportScreenState extends State<DrivingReportScreen> {
         builder: (BuildContext context, bool isPrivate, _) {
           if (!isPrivate) return _buildScreen(context);
           if (_lanesLoading) {
-            return Scaffold(appBar: AppBar(title: Text('${widget.member.name}\'s driving')), body: const Center(child: CircularProgressIndicator()));
+            return DsScreen(title: '${widget.member.name}\'s driving', backSize: 46, body: const Center(child: CircularProgressIndicator()));
           }
           if (_serverView) return _buildScreen(context);
           final MemberProcessing? p = _proc;
           if (p == null) {
-            return Scaffold(
-              appBar: AppBar(title: const Text('Driving report')),
-              body: SafeArea(
-                child: LanesUnavailable(
+            return DsScreen(
+              title: 'Driving report',
+              backSize: 46,
+              body: LanesUnavailable(
                   title: 'Could not load the driving report',
                   detail: 'This phone could not read the circle\'s encrypted data. Check Encryption keys (use Repair encryption if it asks), then try again.',
                   onRetry: _loadLanes,
                   actionLabel: 'Encryption keys',
                   onAction: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const EncryptionKeysScreen())),
                 ),
-              ),
             );
           }
           if (p.origin == ProcessingOrigin.server) return _buildScreen(context);
@@ -114,86 +113,79 @@ class _DrivingReportScreenState extends State<DrivingReportScreen> {
   Widget _buildPhoneOnly(BuildContext context, MemberProcessing p) {
     final String name = _procName.isEmpty ? widget.member.name : _procName;
     final DateTime now = widget.clock?.call() ?? DateTime.now();
-    return DefaultTabController(
-      length: kReportPeriods.length,
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text('$name\'s driving'),
-          bottom: const TabBar(tabs: <Widget>[Tab(text: 'Day'), Tab(text: 'Week'), Tab(text: 'Month')]),
-        ),
-        body: SafeArea(
-          child: ValueListenableBuilder<UnitSystem>(
-            valueListenable: UnitPreferenceService.units,
-            builder: (BuildContext context, UnitSystem units, _) => TabBarView(
-              key: const Key('driving-phone-only'),
-              children: <Widget>[
-                for (final String period in kReportPeriods)
-                  ListView(padding: const EdgeInsets.all(AppSpace.lg), children: <Widget>[
-                    PhoneDrivingCard(
-                      name: name,
-                      member: p,
-                      from: periodStartForKind(period, now),
-                      to: periodEndOf(period, periodStartForKind(period, now)),
-                      units: units,
-                      now: now,
-                    ),
-                  ]),
-              ],
-            ),
+    return ValueListenableBuilder<UnitSystem>(
+      valueListenable: UnitPreferenceService.units,
+      builder: (BuildContext context, UnitSystem units, _) => DsScreen(
+        title: '$name\'s driving',
+        backSize: 46,
+        listKey: const Key('driving-phone-only'),
+        children: <Widget>[
+          _periods(),
+          PhoneDrivingCard(
+            name: name,
+            member: p,
+            from: periodStartForKind(_period, now),
+            to: periodEndOf(_period, periodStartForKind(_period, now)),
+            units: units,
+            now: now,
           ),
-        ),
+        ],
       ),
     );
   }
 
-  Widget _buildScreen(BuildContext context) {
-    return DefaultTabController(
-      length: kReportPeriods.length,
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text('${widget.member.name}\'s driving'),
-          bottom: const TabBar(
-            tabs: <Widget>[
-              Tab(text: 'Day'),
-              Tab(text: 'Week'),
-              Tab(text: 'Month'),
-            ],
-          ),
-        ),
-        body: DsBody(child: ValueListenableBuilder<UnitSystem>(
-          valueListenable: UnitPreferenceService.units,
-          builder: (BuildContext context, UnitSystem units, _) {
-            return Column(
+  /// The chosen period, and those opened before (they keep what they loaded).
+  String _period = kReportPeriods.first;
+  final Set<String> _opened = <String>{kReportPeriods.first};
+  final Map<String, GlobalKey<_ReportPeriodViewState>> _views = <String, GlobalKey<_ReportPeriodViewState>>{
+    for (final String p in kReportPeriods) p: GlobalKey<_ReportPeriodViewState>(),
+  };
+
+  Widget _periods() => DsSegmented<String>(
+        options: const <String, String>{'day': 'Day', 'week': 'Week', 'month': 'Month'},
+        selected: _period,
+        onChanged: (String p) => setState(() {
+          _period = p;
+          _opened.add(p);
+        }),
+      );
+
+  Widget _buildScreen(BuildContext context) => ValueListenableBuilder<UnitSystem>(
+        valueListenable: UnitPreferenceService.units,
+        builder: (BuildContext context, UnitSystem units, _) => DsScreen(
+          title: '${widget.member.name}\'s driving',
+          backSize: 46,
+          onRefresh: () async => _views[_period]?.currentState?.refresh(),
+          children: <Widget>[
+            _periods(),
+            _ThresholdControl(
+              units: units,
+              thresholdMps: _thresholdMps,
+              dragValue: _dragValue,
+              onChanged: (double v) => setState(() => _dragValue = v),
+              onChangeEnd: (double v) => _commit(units, v),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                _ThresholdControl(
-                  units: units,
-                  thresholdMps: _thresholdMps,
-                  dragValue: _dragValue,
-                  onChanged: (double v) => setState(() => _dragValue = v),
-                  onChangeEnd: (double v) => _commit(units, v),
-                ),
-                Expanded(
-                  child: TabBarView(
-                    children: <Widget>[
-                      for (final String p in kReportPeriods)
-                        ReportPeriodView(
-                          key: ValueKey<String>(p),
-                          member: widget.member,
-                          period: p,
-                          thresholdMps: _thresholdMps,
-                          units: units,
-                          api: widget.api ?? TripsService.instance,
-                        ),
-                    ],
-                  ),
-                ),
+                for (final String p in kReportPeriods)
+                  if (_opened.contains(p))
+                    Offstage(
+                      offstage: p != _period,
+                      child: ReportPeriodView(
+                        key: _views[p],
+                        member: widget.member,
+                        period: p,
+                        thresholdMps: _thresholdMps,
+                        units: units,
+                        api: widget.api ?? TripsService.instance,
+                      ),
+                    ),
               ],
-            );
-          },
-        )),
-      ),
-    );
-  }
+            ),
+          ],
+        ),
+      );
 }
 
 class _ThresholdControl extends StatelessWidget {
@@ -213,55 +205,53 @@ class _ThresholdControl extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
     final bool imperial = units == UnitSystem.imperial;
     final double min = imperial ? 30 : 50;
     final double max = imperial ? 100 : 160;
     final double current =
         (dragValue ?? units.speedFromMps(thresholdMps)).clamp(min, max);
     final String shown = '${current.round()} ${units.speedLabel}';
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpace.lg,
-        AppSpace.sm,
-        AppSpace.lg,
-        0,
-      ),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpace.lg,
-          AppSpace.md,
-          AppSpace.lg,
-          AppSpace.xs,
-        ),
-        decoration: BoxDecoration(
-          color: BrandTheme.of(context).sheet,
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text('Speed event threshold: $shown', style: AppType.body),
-            Semantics(
-              label: 'Speed event threshold',
-              value: shown,
-              child: Slider(
-                min: min,
-                max: max,
-                divisions: (max - min).round() ~/ 5,
-                value: current,
-                label: shown,
-                onChanged: onChanged,
-                onChangeEnd: onChangeEnd,
+    return DsCard(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          ExcludeSemantics(
+            child: Row(
+              children: <Widget>[
+                Expanded(child: Text('Speed event threshold', style: inter(14, color: c.text))),
+                const SizedBox(width: AppSpace.sm),
+                Text(shown, style: inter(14, weight: FontWeight.w700, color: c.text)),
+              ],
+            ),
+          ),
+          SizedBox(
+            height: 44,
+            child: DsTapTarget(
+              child: MergeSemantics(
+                child: Semantics(
+                  label: 'Speed event threshold',
+                  child: Slider(
+                    min: min,
+                    max: max,
+                    divisions: (max - min).round() ~/ 5,
+                    value: current,
+                    semanticFormatterCallback: (double _) => shown,
+                    onChanged: onChanged,
+                    onChangeEnd: onChangeEnd,
+                  ),
+                ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 }
 
-/// One tab of the report. Reloads when the threshold changes.
+/// One period of the report, inside the page's scroll view. Reloads when the threshold changes.
 class ReportPeriodView extends StatefulWidget {
   const ReportPeriodView({
     super.key,
@@ -282,15 +272,13 @@ class ReportPeriodView extends StatefulWidget {
   State<ReportPeriodView> createState() => _ReportPeriodViewState();
 }
 
-class _ReportPeriodViewState extends State<ReportPeriodView>
-    with AutomaticKeepAliveClientMixin {
+class _ReportPeriodViewState extends State<ReportPeriodView> {
   TripSummary? _summary;
   TripsException? _error;
   bool _loading = true;
   int _seq = 0;
 
-  @override
-  bool get wantKeepAlive => true;
+  Future<void> refresh() => _load(silent: true);
 
   @override
   void initState() {
@@ -334,177 +322,99 @@ class _ReportPeriodViewState extends State<ReportPeriodView>
   }
 
   @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    if (_loading) {
-      return Semantics(
-        label: 'Loading report',
-        child: const Padding(
-          padding: EdgeInsets.all(AppSpace.lg),
-          child: DsSkeletonList(rows: 4, avatar: false),
-        ),
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: _loading
+            ? <Widget>[
+                Semantics(label: 'Loading report', child: const DsSkeletonList(rows: 4, avatar: false)),
+              ]
+            : dsSpaced(_body(context), AppSpace.md),
       );
-    }
-    return RefreshIndicator(onRefresh: () => _load(silent: true), child: _body());
-  }
 
-  Widget _body() {
+  List<Widget> _body(BuildContext context) {
     if (_error != null && _summary == null) {
-      return TripsMessageView.error(_error!, onRetry: _load);
+      return <Widget>[TripsMessageView.error(_error!, onRetry: _load)];
     }
     final TripSummary s = _summary!;
     if (s.tripCount == 0) {
-      return const TripsMessageView(
-        icon: Icons.route_rounded,
-        title: 'No trips yet',
-        message: 'There are no trips in this period.',
-      );
+      return const <Widget>[
+        TripsMessageView(
+          icon: OrbIcons.route,
+          title: 'No trips yet',
+          message: 'There are no trips in this period.',
+        ),
+      ];
     }
     final UnitSystem u = widget.units;
     final DrivingStats d = s.driving;
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     final MaterialLocalizations loc = MaterialLocalizations.of(context);
     final String range = widget.period == 'day'
         ? loc.formatFullDate(s.from)
         : '${loc.formatShortDate(s.from)} - '
             '${loc.formatShortDate(s.to.subtract(const Duration(seconds: 1)))}';
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(
-        AppSpace.lg,
-        AppSpace.sm,
-        AppSpace.lg,
-        AppSpace.xxl,
+    return <Widget>[
+      Text(range, style: inter(13, color: c.muted)),
+      if (_error != null) RetryStrip(message: '${_error!.message} Showing the last loaded report.', onRetry: _load),
+      DsCard(
+        child: StatGrid(
+          columns: 2,
+          gap: 0,
+          rowGap: 16,
+          valueSize: 18,
+          labelSize: 12,
+          minColumnWidth: 110,
+          stats: <DsStat>[
+            DsStat(label: 'Driving distance', value: u.formatDistance(d.distanceM)),
+            DsStat(
+              label: 'Drive time',
+              value: formatTripDuration(Duration(seconds: d.driveTimeS.round())),
+            ),
+            DsStat(label: 'Driving trips', value: '${d.tripCount}'),
+            DsStat(label: 'All trips', value: '${s.tripCount}'),
+            DsStat(label: 'Top GPS speed', value: d.tripCount == 0 ? 'n/a' : u.formatSpeed(d.maxSpeedMps)),
+            DsStat(label: 'Avg GPS speed', value: d.tripCount == 0 ? 'n/a' : u.formatSpeed(d.avgSpeedMps)),
+            DsStat(
+              label: 'Over ${u.formatSpeed(s.speedThresholdMps)}',
+              value: '${d.speedEvents}${d.speedEventsTruncated ? '+' : ''} ${d.speedEvents == 1 ? 'event' : 'events'}',
+            ),
+            DsStat(label: 'Stops', value: '${s.stops.length}'),
+          ],
+        ),
       ),
-      children: <Widget>[
-        Text(
-          range,
-          style: AppType.body.copyWith(color: cs.onSurfaceVariant),
+      if (d.speedEventsTruncated)
+        const PageNote(
+          'Very busy period: speed events were counted for only part of '
+          'the trips, so the real number may be higher.',
         ),
-        const SizedBox(height: AppSpace.md),
-        if (_error != null)
-          Semantics(
-            liveRegion: true,
-            container: true,
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: AppSpace.sm),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  const Icon(Icons.cloud_off_rounded, size: 20),
-                  const SizedBox(width: AppSpace.sm),
-                  Expanded(
-                    child: Text(
-                      '${_error!.message} Showing the last loaded report.',
-                      style: AppType.body.copyWith(fontWeight: FontWeight.w500),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        Container(
-          padding: const EdgeInsets.all(AppSpace.lg),
-          decoration: driveCardDecoration(context),
-          child: Wrap(
-            spacing: AppSpace.xxl,
-            runSpacing: AppSpace.lg,
-            children: <Widget>[
-              TripStat(label: 'All trips', value: '${s.tripCount}'),
-              TripStat(label: 'Driving trips', value: '${d.tripCount}'),
-              TripStat(
-                label: 'Driving distance',
-                value: u.formatDistance(d.distanceM),
-              ),
-              TripStat(
-                label: 'Drive time',
-                value: formatTripDuration(
-                  Duration(seconds: d.driveTimeS.round()),
+      if (s.stops.isNotEmpty) ...<Widget>[
+        const DsSectionHeader('Stops'),
+        PlainRows(
+          children: <Widget>[
+            for (final TripStop st in s.stops)
+              PlainRow(
+                minHeight: 48,
+                icon: OrbIcons.pauseCircle,
+                iconColor: c.muted,
+                title: '${tripClock(context, st.arrivedAt)} - ${tripClock(context, st.departedAt)}',
+                titleStyle: inter(14, color: c.text),
+                trailing: Text(
+                  formatTripDuration(Duration(seconds: st.durationS.round())),
+                  style: inter(14, weight: FontWeight.w600, color: c.text),
                 ),
-              ),
-              TripStat(
-                label: 'Top GPS speed',
-                value: d.tripCount == 0 ? 'n/a' : u.formatSpeed(d.maxSpeedMps),
-              ),
-              TripStat(
-                label: 'Avg GPS speed',
-                value: d.tripCount == 0 ? 'n/a' : u.formatSpeed(d.avgSpeedMps),
-              ),
-              TripStat(
-                label: 'Over ${u.formatSpeed(s.speedThresholdMps)}',
-                value: '${d.speedEvents}'
-                    '${d.speedEventsTruncated ? '+' : ''}'
-                    ' ${d.speedEvents == 1 ? 'event' : 'events'}',
-              ),
-              TripStat(label: 'Stops', value: '${s.stops.length}'),
-            ],
-          ),
-        ),
-        if (d.speedEventsTruncated)
-          Padding(
-            padding: const EdgeInsets.only(top: AppSpace.sm),
-            child: Text(
-              'Very busy period: speed events were counted for only part of '
-              'the trips, so the real number may be higher.',
-              style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
-            ),
-          ),
-        if (s.stops.isNotEmpty) ...<Widget>[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpace.xs,
-              AppSpace.xl,
-              AppSpace.xs,
-              AppSpace.sm,
-            ),
-            child: Semantics(
-              header: true,
-              child: const Text('Stops', style: AppType.headline),
-            ),
-          ),
-          for (final TripStop st in s.stops)
-            ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: kMinTarget),
-              child: Semantics(
-                container: true,
-                excludeSemantics: true,
-                label: 'Stop for '
+                semanticLabel: 'Stop for '
                     '${formatTripDuration(Duration(seconds: st.durationS.round()))}'
                     ', arrived ${tripClock(context, st.arrivedAt)}, left '
                     '${tripClock(context, st.departedAt)}',
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
-                  child: Row(
-                    children: <Widget>[
-                      const Icon(Icons.pause_circle_outline_rounded),
-                      const SizedBox(width: AppSpace.md),
-                      Expanded(
-                        child: Text(
-                          '${tripClock(context, st.arrivedAt)} - '
-                          '${tripClock(context, st.departedAt)}',
-                        ),
-                      ),
-                      Text(
-                        formatTripDuration(
-                          Duration(seconds: st.durationS.round()),
-                        ),
-                        style: AppType.body,
-                      ),
-                    ],
-                  ),
-                ),
               ),
-            ),
-        ],
-        const SizedBox(height: AppSpace.lg),
-        const GpsSpeedNote(),
-        const SizedBox(height: AppSpace.xs),
-        Text(
-          'Periods follow server time (UTC), so a day or week may start '
-          'part-way through your local day.',
-          style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
+          ],
         ),
       ],
-    );
+      const GpsSpeedNote(),
+      const PageNote(
+        'Periods follow server time (UTC), so a day or week may start '
+        'part-way through your local day.',
+      ),
+    ];
   }
 }

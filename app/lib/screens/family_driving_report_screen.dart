@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import '../models/member.dart';
 import '../models/trip.dart';
 import '../models/trip_report.dart';
+import '../services/attention_service.dart';
 import '../services/circle_selection.dart' show kAllCircles;
 import '../services/driving/driving_settings.dart';
 import '../services/driving_presence.dart';
@@ -21,11 +22,11 @@ import '../services/processing/processing_source.dart';
 import '../services/offline/offline_cache.dart' show Cached;
 import '../widgets/phone_driving_widgets.dart';
 import '../widgets/processing_widgets.dart';
+import '../widgets/drive_kit.dart';
 import '../widgets/driving_event_chips.dart';
 import '../widgets/driving_event_sheet.dart';
 import '../widgets/driving_page_widgets.dart';
 import '../widgets/driving_report_cards.dart';
-import '../widgets/driving_member_dock.dart';
 import '../widgets/ds/ds.dart';
 import 'driving_detection_screen.dart';
 import 'inbox_screen.dart';
@@ -398,24 +399,18 @@ class _State extends State<FamilyDrivingReportScreen> {
           if (_lanesLoading && _lanes == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
           if (_lanes == null) {
             // Never a dead end: the lanes could not be read just now (offline, keys still loading). Say so and retry.
-            return Scaffold(
-              appBar: AppBar(title: const Text('Driving report')),
-              body: SafeArea(
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpace.xl),
-                    child: Column(mainAxisSize: MainAxisSize.min, children: <Widget>[
-                      const Icon(Icons.cloud_off_outlined, size: 40),
-                      const SizedBox(height: AppSpace.md),
-                      Text('Could not load the driving report', key: const Key('driving-lanes-failed'), style: AppType.headline, textAlign: TextAlign.center),
-                      const SizedBox(height: AppSpace.sm),
-                      Text('Try again in a moment. Your data is not affected.', style: AppType.secondary, textAlign: TextAlign.center),
-                      const SizedBox(height: AppSpace.lg),
-                      DsPillButton(label: 'Try again', icon: Icons.refresh, onPressed: _loadLanes),
-                    ]),
-                  ),
+            return DsScreen(
+              title: 'Driving',
+              root: true,
+              children: <Widget>[
+                QuietEmpty(
+                  key: const Key('driving-lanes-failed'),
+                  icon: OrbIcons.cloudOff,
+                  title: 'Could not load the driving report',
+                  message: 'Try again in a moment. Your data is not affected.',
+                  action: DsPillButton(label: 'Try again', icon: OrbIcons.refresh, onPressed: _loadLanes),
                 ),
-              ),
+              ],
             );
           }
           return _buildScreen(context);
@@ -423,157 +418,110 @@ class _State extends State<FamilyDrivingReportScreen> {
       );
 
   Widget _buildScreen(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: ValueListenableBuilder<UnitSystem>(
-          valueListenable: UnitPreferenceService.units,
-          builder: (BuildContext context, UnitSystem units, _) {
-            return Column(children: <Widget>[
-              Expanded(child: RefreshIndicator(
-              onRefresh: () => _lanesMode ? _loadLanes() : _load(),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth:
-                        MediaQuery.sizeOf(context).width >= 840 ? 640 : 560,
-                  ),
-                  child: ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpace.gutter,
-                      AppSpace.lg,
-                      AppSpace.gutter,
-                      AppSpace.xl,
-                    ),
-                    children: <Widget>[
-                      if (!_disclosureSeen && _detectionOn == true) ...<Widget>[
-                        DrivingNoticeCard(
-                          icon: Icons.shield_outlined,
-                          title: 'Driving detection is on',
-                          message:
-                              'Your phone reads its motion sensor only while '
-                              'you are driving, to notice hard braking and '
-                              'sudden acceleration. Only the detected events '
-                              'are uploaded, never the raw sensor data. You '
-                              'can turn it off at any time.',
-                          actionLabel: 'Okay',
-                          onAction: _dismissDisclosure,
-                          secondaryLabel: 'Change in Settings',
-                          onSecondary: () =>
-                              _dismissDisclosure(openSettings: true),
-                        ),
-                        const SizedBox(height: AppSpace.lg),
-                      ],
-                      Row(
-                        children: <Widget>[
-                          Expanded(child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: ActionChip(
-                            key: const ValueKey<String>('weekly-summary-link'),
-                            avatar: const Icon(Icons.insights_outlined, size: 18),
-                            label: const Text(
-                              'Weekly summary',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            side: BorderSide.none,
-                            backgroundColor:
-                                Theme.of(context).colorScheme.surfaceContainerHighest,
-                            onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => WeeklySummaryScreen(
-                                    selfId: widget.userId.value),
-                              ),
-                            ),
-                          ),
-                          )),
-                          const AttentionButton(),
-                          IconButton(
-                            key: const ValueKey<String>('driving-inbox'),
-                            tooltip: 'Inbox',
-                            icon: const Icon(Icons.mail_outline_rounded),
-                            onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => const InboxScreen(),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpace.lg),
-                      Semantics(
-                        header: true,
-                        child: Text(
-                          _period == 'month'
-                              ? 'Monthly Driving Report'
-                              : 'Weekly Driving Report',
-                          style: AppType.title.copyWith(
-                            fontSize: 30,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: -0.6,
-                            height: 1.1,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: AppSpace.lg),
-                      DrivingPeriodBar(
-                        period: _period,
-                        title: periodTitle(_period, _anchor, now: _now),
-                        caption: _caption(),
-                        canNext: _canNext,
-                        onPeriod: (String p) {
-                          if (p != _period) _goTo(p, _anchor);
-                        },
-                        onPrev: () =>
-                            _goTo(_period, shiftPeriod(_period, _anchor, -1)),
-                        onNext: () =>
-                            _goTo(_period, shiftPeriod(_period, _anchor, 1)),
-                        onThis: () => _goTo(_period, _now),
-                        onLast: () => _goTo(
-                          _period,
-                          shiftPeriod(_period, periodStartOf(_period, _now), -1),
-                        ),
-                        onPick: _pickDate,
-                      ),
-                      const SizedBox(height: AppSpace.xl),
-                      ValueListenableBuilder<List<Member>>(
-                        valueListenable: widget.members,
-                        builder: (BuildContext context, List<Member> all, _) =>
-                            DrivingNowStrip(
-                          driving: <Member>[
-                            ...all.where((Member m) =>
-                                m.drivingView().isDriving &&
-                                m.id == widget.userId.value),
-                            ...all.where((Member m) =>
-                                m.drivingView().isDriving &&
-                                m.id != widget.userId.value),
-                          ],
-                          selfId: widget.userId.value,
-                          units: units,
-                          onTap: _openMember,
-                        ),
-                      ),
-                      ..._content(context, units),
-                    ],
-                  ),
-                ),
+    // The mockups space the page of notices a little wider than the page of figures.
+    final bool empty = _viewReport?.isEmpty ?? false;
+    final double gap = empty ? AppSpace.s10 : AppSpace.sm;
+    return ValueListenableBuilder<UnitSystem>(
+      valueListenable: UnitPreferenceService.units,
+      builder: (BuildContext context, UnitSystem units, _) => DsScreen(
+        title: 'Driving',
+        root: true,
+        gap: gap,
+        topGap: gap,
+        bottomPadding: AppSpace.lg,
+        onRefresh: () => _lanesMode ? _loadLanes() : _load(),
+        header: ValueListenableBuilder<List<AttentionItem>>(
+          valueListenable: AttentionService.instance,
+          builder: (BuildContext context, List<AttentionItem> items, _) => DrivingHeader(
+          period: _period,
+          onPeriod: (String p) {
+            if (p != _period) _goTo(p, _anchor);
+          },
+          trailing: <Widget>[
+            if (items.isNotEmpty) const AttentionButton(),
+            DsIconButton(
+              key: const ValueKey<String>('driving-inbox'),
+              tooltip: 'Inbox',
+              icon: OrbIcons.mail,
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const InboxScreen()),
               ),
-              )),
-              if (_viewReport != null && _viewReport!.members.length > 1)
-                DrivingMemberDock(
-                  members: <Member>[
-                    for (final MemberReport m in _viewReport!.members)
-                      _memberFor(m.userId, m.name),
-                  ],
+            ),
+          ],
+        )),
+        children: <Widget>[
+          if (!_disclosureSeen && _detectionOn == true)
+            DrivingNoticeCard(
+              icon: OrbIcons.shield,
+              title: 'Driving detection is on',
+              message: 'Your phone reads its motion sensor only while '
+                  'you are driving, to notice hard braking and '
+                  'sudden acceleration. Only the detected events '
+                  'are uploaded, never the raw sensor data. You '
+                  'can turn it off at any time.',
+              actionLabel: 'Okay',
+              onAction: _dismissDisclosure,
+              secondaryLabel: 'Change in Settings',
+              onSecondary: () => _dismissDisclosure(openSettings: true),
+            ),
+          ValueListenableBuilder<List<Member>>(
+            valueListenable: widget.members,
+            builder: (BuildContext context, List<Member> all, _) {
+              final List<Member> driving = <Member>[
+                ...all.where((Member m) => m.drivingView().isDriving && m.id == widget.userId.value),
+                ...all.where((Member m) => m.drivingView().isDriving && m.id != widget.userId.value),
+              ];
+              if (driving.isEmpty) return const SizedBox.shrink();
+              return Padding(
+                padding: EdgeInsets.only(bottom: gap),
+                child: DrivingNowStrip(
+                  driving: driving,
+                  selfId: widget.userId.value,
+                  units: units,
                   onTap: _openMember,
                 ),
-            ]);
-          },
-        ),
+              );
+            },
+          ),
+          const DsGap(0),
+          DrivingPeriodBar(
+            period: _period,
+            title: periodTitle(_period, _anchor, now: _now),
+            caption: _caption(),
+            canNext: _canNext,
+            gap: gap,
+            onPrev: () => _goTo(_period, shiftPeriod(_period, _anchor, -1)),
+            onNext: () => _goTo(_period, shiftPeriod(_period, _anchor, 1)),
+            onThis: () => _goTo(_period, _now),
+            onLast: () => _goTo(
+              _period,
+              shiftPeriod(_period, periodStartOf(_period, _now), -1),
+            ),
+            onPick: _pickDate,
+          ),
+          ..._content(context, units),
+        ],
       ),
     );
   }
+
+  /// The way to "this week against last week", on every state of the page.
+  Widget _weeklyLink() => PlainRows(
+        children: <Widget>[
+          PlainRow(
+            key: const ValueKey<String>('weekly-summary-link'),
+            icon: OrbIcons.chart,
+            title: 'Weekly summary',
+            subtitle: 'This week against last week',
+            chevron: true,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => WeeklySummaryScreen(selfId: widget.userId.value, members: widget.members.value),
+              ),
+            ),
+          ),
+        ],
+      );
 
   Widget _phoneCard(MemberProcessing mp, String name, bool mine, UnitSystem units) {
     void openMine() => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => const MyProcessingScreen()));
@@ -586,6 +534,7 @@ class _State extends State<FamilyDrivingReportScreen> {
       now: _now,
       onUseServer: mine ? openMine : null,
       onComputeOnPhone: mine ? openMine : null,
+      onTap: () => _openMember(_memberFor(mp.userId, _lanes?.nameOf(mp.userId) ?? name)),
     );
   }
 
@@ -603,10 +552,9 @@ class _State extends State<FamilyDrivingReportScreen> {
       if (_loading) return const <Widget>[DrivingReportSkeleton()];
       final TripsException e = _error ?? const TripsException(TripsFailure.other, 'Please try again in a moment.');
       return <Widget>[
-        const SizedBox(height: AppSpace.xl),
         if (e.kind == TripsFailure.offline)
           DsErrorState(
-            icon: Icons.cloud_off_rounded,
+            icon: OrbIcons.cloudOff,
             title: 'You are offline',
             message:
                 'The driving report needs a connection to the server. '
@@ -622,10 +570,8 @@ class _State extends State<FamilyDrivingReportScreen> {
         // People who keep their data on their phone do not need the server.
         if (_private)
           for (final MemberProcessing mp in _phoneMembers)
-            Padding(
-              padding: const EdgeInsets.only(top: AppSpace.md),
-              child: _phoneCard(mp, mp.userId == widget.userId.value ? 'You' : _lanes!.nameOf(mp.userId), mp.userId == widget.userId.value, units),
-            ),
+            _phoneCard(mp, mp.userId == widget.userId.value ? 'You' : _lanes!.nameOf(mp.userId), mp.userId == widget.userId.value, units),
+        _weeklyLink(),
       ];
     }
     final String phrase = periodPhraseFor(_period, _anchor, _now);
@@ -672,10 +618,7 @@ class _State extends State<FamilyDrivingReportScreen> {
       if (priv)
         for (final MemberProcessing mp in _phoneMembers)
           if (mp.placeholder != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppSpace.md),
-              child: _phoneCard(mp, mp.userId == me ? 'You' : _lanes!.nameOf(mp.userId), mp.userId == me, units),
-            ),
+            _phoneCard(mp, mp.userId == me ? 'You' : _lanes!.nameOf(mp.userId), mp.userId == me, units),
     ];
 
     final List<RecentTrip> shown = _day == null
@@ -692,116 +635,86 @@ class _State extends State<FamilyDrivingReportScreen> {
 
     return <Widget>[
       if (_error != null || _cachedAt != null)
-        Padding(
-          padding: const EdgeInsets.only(bottom: AppSpace.md),
-          child: DsOfflineBanner(
-            key: const Key('driving-offline-banner'),
-            message: _cachedAt != null
-                ? 'You are offline. Showing the report saved ${sinceText(_cachedAt!, _now)}.'
-                : (_error!.kind == TripsFailure.offline
-                    ? 'You are offline. Showing the last report.'
-                    : 'Could not refresh. Showing the last report.'),
-            onRetry: _reload,
-          ),
+        RetryStrip(
+          key: const Key('driving-offline-banner'),
+          message: _cachedAt != null
+              ? 'You are offline. Showing the report saved ${sinceText(_cachedAt!, _now)}.'
+              : (_error!.kind == TripsFailure.offline
+                  ? 'You are offline. Showing the last report.'
+                  : 'Could not refresh. Showing the last report.'),
+          onRetry: _reload,
         ),
-      if (_loading)
-        const Padding(
-          padding: EdgeInsets.only(bottom: AppSpace.sm),
-          child: LinearProgressIndicator(minHeight: 3),
-        ),
+      if (_loading) const LinearProgressIndicator(minHeight: 3),
       if (sharingPaused)
-        const Padding(
-          padding: EdgeInsets.only(bottom: AppSpace.md),
-          child: DrivingNoticeCard(
-            icon: Icons.pause_circle_outline,
-            title: 'Your location sharing is paused',
-            message:
-                'Drives are not recorded for you while sharing is paused. '
-                'Turn sharing back on from the Location tab.',
-          ),
+        const DrivingNoticeCard(
+          icon: OrbIcons.pauseCircle,
+          warning: true,
+          title: 'Your location sharing is paused',
+          message: 'Drives are not recorded for you while sharing is paused. '
+              'Turn sharing back on from the Map tab.',
         ),
       if (_detectionOn == false)
-        Padding(
-          padding: const EdgeInsets.only(bottom: AppSpace.md),
-          child: DrivingNoticeCard(
-            icon: Icons.sensors_off_outlined,
-            title: 'Hard braking and phone use need Driving detection',
-            message:
-                'Driving detection is turned off on this phone, so braking '
-                'and acceleration are only estimated from GPS.',
-            actionLabel: 'Open Driving detection',
-            onAction: _openDetection,
-          ),
+        DrivingNoticeCard(
+          icon: OrbIcons.phone,
+          warning: true,
+          title: 'Hard braking and phone use need Driving detection',
+          message: 'Driving detection is turned off on this phone, so braking '
+              'and acceleration are only estimated from GPS.',
+          actionLabel: 'Open Driving detection',
+          onAction: _openDetection,
         ),
-      DrivingEventChips(
-        report: r,
-        phrase: phrase,
-        onTap: (DrivingEventKind k) => showDrivingEventSheet(
-          context,
-          report: r,
-          kind: k,
-          units: units,
-          phrase: phrase,
-          nameOf: _nameOf,
-        ),
-      ),
-      if (noPhone)
-        const Padding(
-          padding: EdgeInsets.only(top: AppSpace.sm),
-          child: DrivingHint(
-            'Phone use is off, so it shows Off rather than a zero. Turn it on '
-            'in Settings > Driving detection.',
-          ),
-        ),
-      const SizedBox(height: AppSpace.lg),
       if (r.isEmpty) ...<Widget>[
-        const SizedBox(height: AppSpace.lg),
-        DsEmptyState(
-          icon: Icons.directions_car_outlined,
+        QuietEmpty(
+          icon: OrbIcons.car,
           title: 'No drives yet $phrase'.replaceAll('yet in this', 'in this'),
-          message:
-              'Drives appear automatically when someone is moving faster '
+          message: 'Drives appear automatically when someone is moving faster '
               'than walking.',
         ),
-        if (waiting.isNotEmpty) ...<Widget>[
-          const SizedBox(height: AppSpace.lg),
-          ...waiting,
-        ],
-        if (idle.isNotEmpty) ...<Widget>[
-          const SizedBox(height: AppSpace.lg),
+        ...waiting,
+        if (idle.isNotEmpty)
           NoDrivesGroup(
             names: idle.map(_nameOf).toList(),
+            members: <Member>[for (final MemberReport m in idle) _memberFor(m.userId, m.name)],
             children: idle.map(card).toList(),
           ),
-        ],
+        _weeklyLink(),
       ] else ...<Widget>[
+        DrivingEventChips(
+          report: r,
+          phrase: phrase,
+          onTap: (DrivingEventKind k) => showDrivingEventSheet(
+            context,
+            report: r,
+            kind: k,
+            units: units,
+            phrase: phrase,
+            nameOf: _nameOf,
+            memberOf: (MemberReport m) => _memberFor(m.userId, m.name),
+          ),
+        ),
+        if (noPhone)
+          LinkSentence(
+            before: 'Phone use is off, so it shows Off rather than a zero. Turn it on in ',
+            link: 'Driving detection',
+            after: '.',
+            onTap: _openDetection,
+          ),
         DrivingSummaryCards(
           report: r,
           units: units,
           topSpeedMember: topM == null ? null : _memberFor(topM.userId, topM.name),
         ),
-        const SizedBox(height: AppSpace.lg),
-        Semantics(
-          header: true,
-          child: Text(
-            sorted.length == 1 ? 'Driver' : 'Drivers',
-            style: AppType.headline,
-          ),
-        ),
-        const SizedBox(height: AppSpace.md),
-        for (final MemberReport m in active)
-          Padding(
-            padding: const EdgeInsets.only(bottom: AppSpace.md),
-            child: card(m),
-          ),
+        _weeklyLink(),
+        DsSectionHeader(sorted.length == 1 ? 'Driver' : 'Drivers'),
+        for (final MemberReport m in active) card(m),
         ...waiting,
         if (idle.isNotEmpty)
           NoDrivesGroup(
             names: idle.map(_nameOf).toList(),
+            members: <Member>[for (final MemberReport m in idle) _memberFor(m.userId, m.name)],
             children: idle.map(card).toList(),
           ),
-        const SizedBox(height: AppSpace.lg),
-        if (r.days.isNotEmpty) ...<Widget>[
+        if (r.days.isNotEmpty)
           DrivingDaysChart(
             days: r.days,
             units: units,
@@ -809,72 +722,44 @@ class _State extends State<FamilyDrivingReportScreen> {
             selected: _day,
             onSelect: (DateTime? d) => setState(() => _day = d),
           ),
-          const SizedBox(height: AppSpace.lg),
-        ],
         if (r.recentTrips.isNotEmpty) ...<Widget>[
-          Semantics(
-            header: true,
-            child: Text(
-              _day == null ? 'Recent drives' : 'Drives on ${dayText(_day!)}',
-              style: AppType.headline,
-            ),
-          ),
+          DsSectionHeader(_day == null ? 'Recent drives' : 'Drives on ${dayText(_day!)}'),
           if (_day != null)
             Align(
               alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: () => setState(() => _day = null),
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(kMinTarget, kMinTarget),
-                ),
-                child: const Text('Show all drives'),
-              ),
+              child: DsPillButton.small(label: 'Show all drives', onPressed: () => setState(() => _day = null)),
             ),
-          const SizedBox(height: AppSpace.sm),
           if (shown.isEmpty)
             DrivingHint(
               dayInfo != null && dayInfo.drives > 0
                   ? 'This day is older than the latest ${r.recentTrips.length} '
-                      'drives listed here. Open a driver below for every trip.'
+                      'drives listed here. Open a driver above for every trip.'
                   : 'No drives on this day.',
             ),
           for (final RecentTrip t in shown)
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppSpace.md),
-              child: RecentDriveTile(
-                trip: t,
-                member: _memberFor(t.userId, t.name),
-                name: t.userId == me ? selfLabel(t.name) : (t.name.isEmpty ? 'Member' : t.name),
-                units: units,
-                now: _now,
-                onTap: () => _openTrip(t),
-              ),
+            RecentDriveTile(
+              trip: t,
+              member: _memberFor(t.userId, t.name),
+              name: t.userId == me ? selfLabel(t.name) : (t.name.isEmpty ? 'Member' : t.name),
+              units: units,
+              now: _now,
+              onTap: () => _openTrip(t),
             ),
-          const SizedBox(height: AppSpace.sm),
         ],
         if (anyPhoneFigures)
-          const Padding(
-            padding: EdgeInsets.only(top: AppSpace.md),
-            child: ProcessingNote(
-              noteKey: Key('driving-private-note'),
-              icon: Icons.info_outline,
-              text: 'People who keep their data on their phone are counted from the figures their phone shares. '
-                  'Place names and route maps for those drives stay on their phone.',
-            ),
+          const ProcessingNote(
+            noteKey: Key('driving-private-note'),
+            icon: OrbIcons.infoDot,
+            text: 'People who keep their data on their phone are counted from the figures their phone shares. '
+                'Place names and route maps for those drives stay on their phone.',
           ),
         if (r.gpsOnly)
-          const Padding(
-            padding: EdgeInsets.only(top: AppSpace.md),
-            child: DrivingHint(
-              'Braking and acceleration here are estimated from GPS, which '
-              'can miss short events. Speeds are GPS speed.',
-            ),
+          const DrivingHint(
+            'Braking and acceleration here are estimated from GPS, which '
+            'can miss short events. Speeds are GPS speed.',
           )
         else if (r.estimated)
-          const Padding(
-            padding: EdgeInsets.only(top: AppSpace.md),
-            child: DrivingHint('Speeds, braking and acceleration are GPS estimates.'),
-          ),
+          const DrivingHint('Speeds, braking and acceleration are GPS estimates.'),
       ],
     ];
   }

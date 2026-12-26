@@ -1,4 +1,3 @@
-import '../widgets/driving_page_widgets.dart' show driveCardDecoration;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -9,6 +8,7 @@ import '../models/trip_report.dart';
 import '../services/speed_units.dart';
 import '../services/trips_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/drive_kit.dart';
 import '../widgets/driving_event_chips.dart';
 import '../widgets/ds/ds.dart';
 import '../widgets/trip_widgets.dart';
@@ -137,29 +137,18 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final Trip t = _detail?.trip ?? widget.trip;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('${tripModeLabel(t.mode)} trip'),
+    return ValueListenableBuilder<UnitSystem>(
+      valueListenable: UnitPreferenceService.units,
+      builder: (BuildContext context, UnitSystem units, _) => DsScreen(
+        title: '${tripModeLabel(t.mode)} trip',
+        backSize: 46,
+        onRefresh: _load,
+        children: <Widget>[
+          _routeSection(t),
+          _summary(context, t, units),
+          const GpsSpeedNote(),
+        ],
       ),
-      body: DsBody(maxWidth: 760, child: ValueListenableBuilder<UnitSystem>(
-        valueListenable: UnitPreferenceService.units,
-        builder: (BuildContext context, UnitSystem units, _) {
-          return RefreshIndicator(
-            onRefresh: _load,
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(AppSpace.lg),
-              children: <Widget>[
-                _routeSection(t),
-                const SizedBox(height: AppSpace.lg),
-                _summary(context, t, units),
-                const SizedBox(height: AppSpace.md),
-                const GpsSpeedNote(),
-              ],
-            ),
-          );
-        },
-      )),
     );
   }
 
@@ -167,14 +156,10 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
     if (_loading) {
       return Semantics(
         label: 'Loading route',
-        child: const DsSkeleton(height: 260, radius: AppRadius.lg),
+        child: const DsSkeleton(height: 262, radius: AppRadius.lg),
       );
     }
-    if (_error != null) {
-      final TripsMessageView v =
-          TripsMessageView.error(_error!, onRetry: _load);
-      return SizedBox(height: 300, child: v);
-    }
+    if (_error != null) return TripsMessageView.error(_error!, onRetry: _load);
     return TripRouteMap(
       trip: t,
       route: _detail!.route,
@@ -184,210 +169,175 @@ class _TripDetailScreenState extends State<TripDetailScreen> {
     );
   }
 
+  /// A part of the card under a hairline.
+  Widget _part(BuildContext context, List<Widget> children) => Container(
+        padding: const EdgeInsets.only(top: AppSpace.md),
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: DsColors.of(context).divider))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+      );
+
   Widget _summary(BuildContext context, Trip t, UnitSystem units) {
-    return Container(
-      padding: const EdgeInsets.all(AppSpace.lg),
-      decoration: driveCardDecoration(context),
+    final DsColors c = DsColors.of(context);
+    final Widget time = Text(tripTimeRange(context, t), style: inter(16, weight: FontWeight.w700, color: c.text));
+    return DsCard(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: dsSpaced(<Widget>[
           // Large text: the time range goes under the badge instead of wrapping beside it.
-          if (MediaQuery.textScalerOf(context).scale(1) > 1.3) ...<Widget>[
+          if (largeText(context)) ...<Widget>[
             Align(alignment: Alignment.centerLeft, child: TripModeBadge(mode: t.mode)),
-            const SizedBox(height: AppSpace.sm),
-            Text(tripTimeRange(context, t), style: AppType.headline),
+            const DsGap(8),
+            time,
           ] else
             Row(
               children: <Widget>[
                 TripModeBadge(mode: t.mode),
                 const SizedBox(width: AppSpace.md),
-                Expanded(child: Text(tripTimeRange(context, t), style: AppType.headline)),
+                Expanded(child: time),
               ],
             ),
-          const SizedBox(height: 16),
-          DsStatStrip(stats: tripStats(t, units)),
-          if (_isSelf && t.mode == TripMode.driving)
-            ..._passengerSection(context),
+          StatGrid(stats: tripStats(t, units)),
+          if (_isSelf && t.mode == TripMode.driving) _passengerSection(context),
           if (_actionError != null)
-            Padding(
-              padding: const EdgeInsets.only(top: AppSpace.sm),
-              child: Semantics(
-                liveRegion: true,
-                child: Text(
-                  _actionError!,
-                  style:
-                      AppType.secondary.copyWith(color: AppColors.statusRed),
-                ),
-              ),
-            ),
-          if (_detail != null && _detail!.events.isNotEmpty)
-            ..._eventsSection(context, _detail!.events, units),
-          if (_stops.isNotEmpty) ...<Widget>[
-            const SizedBox(height: AppSpace.lg),
             Semantics(
-              header: true,
-              child: const Text(
-                'Stops next to this trip',
-                style: AppType.headline,
-              ),
+              liveRegion: true,
+              child: Text(_actionError!, style: inter(13, line: 1.45, color: c.dangerLink)),
             ),
-            for (final TripStop s in _stops)
-              Padding(
-                padding: const EdgeInsets.only(top: AppSpace.sm),
-                child: Row(
-                  children: <Widget>[
-                    const Icon(Icons.pause_circle_outline_rounded, size: 20),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '${formatTripDuration(Duration(seconds: s.durationS.round()))}'
-                        ' stop, ${tripClock(context, s.arrivedAt)} - '
-                        '${tripClock(context, s.departedAt)}',
-                        style: AppType.body.copyWith(
-                          fontWeight: FontWeight.w500,
+          if (_detail != null && _detail!.events.isNotEmpty) _eventsSection(context, _detail!.events, units),
+          if (_stops.isNotEmpty)
+            _part(context, <Widget>[
+              _partTitle(context, 'Stops next to this trip'),
+              for (final TripStop s in _stops)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpace.sm),
+                  child: Row(
+                    children: <Widget>[
+                      Icon(OrbIcons.pauseCircle, size: 18, color: c.warningAccent),
+                      const SizedBox(width: AppSpace.sm),
+                      Expanded(
+                        child: Text(
+                          '${formatTripDuration(Duration(seconds: s.durationS.round()))}'
+                          ' stop, ${tripClock(context, s.arrivedAt)} - '
+                          '${tripClock(context, s.departedAt)}',
+                          style: inter(14, color: c.text),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-          ],
-        ],
+            ]),
+        ], 14),
       ),
     );
   }
-}
 
-extension on _TripDetailScreenState {
-  List<Widget> _passengerSection(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+  Widget _partTitle(BuildContext context, String text) => Semantics(
+        header: true,
+        child: Text(text, style: inter(15, weight: FontWeight.w700, color: DsColors.of(context).text)),
+      );
+
+  Widget _passengerSection(BuildContext context) {
     final bool p = _passenger;
-    return <Widget>[
-      const SizedBox(height: AppSpace.lg),
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Icon(
-            p ? Icons.airline_seat_recline_normal : Icons.directions_car_outlined,
-            size: 20,
-            color: cs.onSurfaceVariant,
-          ),
-          const SizedBox(width: AppSpace.sm),
-          Expanded(
-            child: Text(
-              p
-                  ? 'Marked as passenger. Braking, speeding and phone use '
-                      'from this drive are not counted in your report or '
-                      'score.'
-                  : 'Were you a passenger? Mark it and this drive\'s events '
-                      'will not count against you.',
-              style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
-            ),
-          ),
-        ],
+    return _part(context, <Widget>[
+      Text(
+        p
+            ? 'Marked as passenger. Braking, speeding and phone use '
+                'from this drive are not counted in your report or '
+                'score.'
+            : 'Were you a passenger? Mark it and this drive\'s events '
+                'will not count against you.',
+        style: inter(13, line: 1.45, color: DsColors.of(context).textSecondary),
       ),
-      const SizedBox(height: AppSpace.sm),
+      const SizedBox(height: AppSpace.s10),
       Align(
         alignment: Alignment.centerLeft,
-        child: DsPillButton(
+        child: DsPillButton.small(
           label: p ? 'Undo passenger' : 'I was a passenger',
-          style: DsPillStyle.tonal,
+          fontSize: 14,
+          padding: 17,
           onPressed: _busy ? null : _togglePassenger,
         ),
       ),
-    ];
+    ]);
   }
 
-  List<Widget> _eventsSection(
-    BuildContext context,
-    List<TripEvent> events,
-    UnitSystem units,
-  ) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final bool anyPhone =
-        events.any((TripEvent e) => e.kind == DrivingEventKind.phoneUse);
-    return <Widget>[
-      const SizedBox(height: AppSpace.lg),
-      Semantics(
-        header: true,
-        child: const Text('Driving events', style: AppType.headline),
-      ),
+  Widget _eventsSection(BuildContext context, List<TripEvent> events, UnitSystem units) {
+    final bool anyPhone = events.any((TripEvent e) => e.kind == DrivingEventKind.phoneUse);
+    return _part(context, <Widget>[
+      _partTitle(context, 'Driving events'),
       for (final TripEvent e in events) _eventRow(context, e, units),
-      Padding(
-        padding: const EdgeInsets.only(top: AppSpace.xs),
-        child: Text(
-          anyPhone
-              ? 'Braking and speeding are estimated from GPS. Phone use is '
-                  'an estimate from screen unlocks and phone motion while '
-                  'the car moves; no apps or content are seen.'
-              : 'Estimated from GPS',
-          style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
-        ),
+      const SizedBox(height: AppSpace.s10),
+      PageNote(
+        anyPhone
+            ? 'Braking and speeding are estimated from GPS. Phone use is '
+                'an estimate from screen unlocks and phone motion while '
+                'the car moves; no apps or content are seen.'
+            : 'Estimated from GPS',
       ),
-    ];
+    ]);
   }
 
   Widget _eventRow(BuildContext context, TripEvent e, UnitSystem units) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     final String? detail = eventMagnitudeText(e, units);
     final bool phone = e.kind == DrivingEventKind.phoneUse;
     final bool dismissed = phone && _isDismissed(e);
+    final Widget? note = dismissed
+        ? Text('False alarm, not counted', style: inter(12, color: c.muted))
+        : phone && e.possibleFalseAlarm
+            ? Text('Possible false alarm', style: inter(12, color: c.warningAccent))
+            : null;
+    final Widget? action = phone && _isSelf
+        ? DsPillButton.small(
+            label: dismissed ? 'Count it again' : 'Not me / false alarm',
+            fontSize: 14,
+            padding: 13,
+            onPressed: _busy ? null : () => _toggleDismiss(e),
+          )
+        : null;
     return Padding(
-      padding: const EdgeInsets.only(top: AppSpace.sm),
-      child: Column(
+      padding: const EdgeInsets.only(top: AppSpace.s10),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Semantics(
-            container: true,
-            excludeSemantics: true,
-            label: '${e.kind.label} at ${tripClock(context, e.startedAt)}'
-                '${detail == null ? '' : ', $detail'}'
-                '${phone ? '' : ', estimated from GPS'}'
-                '${dismissed ? ', marked as false alarm, not counted' : ''}'
-                '${!dismissed && e.possibleFalseAlarm ? ', possible false alarm' : ''}',
-            child: Row(
+          ExcludeSemantics(child: EventIconDisc(kind: e.kind, size: 28, iconSize: 16)),
+          const SizedBox(width: AppSpace.s10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                EventIconDisc(kind: e.kind, size: 28),
-                const SizedBox(width: AppSpace.sm),
-                Expanded(
-                  child: Text(
-                    '${e.kind.label}, ${tripClock(context, e.startedAt)}'
-                    '${detail == null ? '' : ' \u00b7 $detail'}',
-                    style: AppType.body.copyWith(
-                      fontWeight: FontWeight.w500,
-                      decoration:
-                          dismissed ? TextDecoration.lineThrough : null,
+                Semantics(
+                  container: true,
+                  excludeSemantics: true,
+                  label: '${e.kind.label} at ${tripClock(context, e.startedAt)}'
+                      '${detail == null ? '' : ', $detail'}'
+                      '${phone ? '' : ', estimated from GPS'}'
+                      '${dismissed ? ', marked as false alarm, not counted' : ''}'
+                      '${!dismissed && e.possibleFalseAlarm ? ', possible false alarm' : ''}',
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: AppSpace.xs),
+                    child: Text(
+                      '${e.kind.label}, ${tripClock(context, e.startedAt)}'
+                      '${detail == null ? '' : ' \u00b7 $detail'}',
+                      style: inter(14, weight: FontWeight.w600, line: 1.4, color: dismissed ? c.muted : c.text)
+                          .copyWith(decoration: dismissed ? TextDecoration.lineThrough : null),
                     ),
                   ),
                 ),
+                if (note != null || action != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpace.xs),
+                    child: Wrap(
+                      spacing: AppSpace.sm,
+                      runSpacing: AppSpace.xs,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: <Widget>[note ?? const SizedBox.shrink(), if (action != null) action],
+                    ),
+                  ),
               ],
             ),
           ),
-          if (phone && (dismissed || e.possibleFalseAlarm || _isSelf))
-            Padding(
-              padding: const EdgeInsets.only(left: 36),
-              child: Wrap(
-                spacing: AppSpace.sm,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: <Widget>[
-                  if (dismissed)
-                    Text('False alarm, not counted',
-                        style: AppType.secondary
-                            .copyWith(color: cs.onSurfaceVariant))
-                  else if (e.possibleFalseAlarm)
-                    Text('Possible false alarm',
-                        style: AppType.secondary
-                            .copyWith(color: AppColors.statusOrange)),
-                  if (_isSelf)
-                    TextButton(
-                      onPressed: _busy ? null : () => _toggleDismiss(e),
-                      child: Text(dismissed
-                          ? 'Count it again'
-                          : 'Not me / false alarm'),
-                    ),
-                ],
-              ),
-            ),
         ],
       ),
     );
@@ -403,7 +353,7 @@ class TripRouteMap extends StatelessWidget {
     required this.route,
     this.stops = const <TripStop>[],
     this.events = const <TripEvent>[],
-    this.height = 280,
+    this.height = 260,
   });
 
   final Trip trip;
@@ -437,8 +387,9 @@ class TripRouteMap extends StatelessWidget {
     return Semantics(
       label: 'Map of the ${tripModeLabel(trip.mode).toLowerCase()} trip route '
           'from start to end',
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(AppRadius.lg),
+      child: DsCard(
+        clip: true,
+        padding: EdgeInsets.zero,
         child: SizedBox(
           height: height,
           child: FlutterMap(
@@ -467,9 +418,9 @@ class TripRouteMap extends StatelessWidget {
                 polylines: <Polyline>[
                   Polyline(
                     points: line,
-                    color: AppColors.historyTrail,
-                    strokeWidth: 4.5,
-                    borderColor: Colors.white,
+                    color: DsColors.of(context).trail,
+                    strokeWidth: 5,
+                    borderColor: const Color(0xFFFAFAFA),
                     borderStrokeWidth: 1.5,
                   ),
                 ],
@@ -479,11 +430,11 @@ class TripRouteMap extends StatelessWidget {
                   for (final TripStop s in stops)
                     Marker(
                       point: s.position,
-                      width: 32,
-                      height: 32,
+                      width: 26,
+                      height: 26,
                       child: const _Pin(
-                        icon: Icons.pause_rounded,
-                        color: AppColors.statusOrange,
+                        icon: OrbIcons.pauseCircle,
+                        color: Color(0xFFFBBF24),
                         label: 'Stop',
                       ),
                     ),
@@ -491,8 +442,8 @@ class TripRouteMap extends StatelessWidget {
                     if (e.position != null)
                       Marker(
                         point: e.position!,
-                        width: 28,
-                        height: 28,
+                        width: 26,
+                        height: 26,
                         child: _Pin(
                           icon: eventIcon(e.kind),
                           color: eventColor(e.kind),
@@ -501,21 +452,21 @@ class TripRouteMap extends StatelessWidget {
                       ),
                   Marker(
                     point: start,
-                    width: 36,
-                    height: 36,
+                    width: 26,
+                    height: 26,
                     child: const _Pin(
-                      icon: Icons.play_arrow_rounded,
-                      color: AppColors.statusGreen,
+                      icon: OrbIcons.play,
+                      color: Color(0xFF22C55E),
                       label: 'Trip start',
                     ),
                   ),
                   Marker(
                     point: end,
-                    width: 36,
-                    height: 36,
+                    width: 26,
+                    height: 26,
                     child: const _Pin(
-                      icon: Icons.flag_rounded,
-                      color: AppColors.statusRed,
+                      icon: OrbIcons.check,
+                      color: Color(0xFFF87171),
                       label: 'Trip end',
                     ),
                   ),
@@ -545,12 +496,9 @@ class _Pin extends StatelessWidget {
         decoration: BoxDecoration(
           color: color,
           shape: BoxShape.circle,
-          border: Border.all(color: Colors.white, width: 2),
-          boxShadow: const <BoxShadow>[
-            BoxShadow(color: Color(0x44000000), blurRadius: 4),
-          ],
+          border: Border.all(color: const Color(0xFFFAFAFA), width: 2),
         ),
-        child: Icon(icon, color: Colors.white, size: 20),
+        child: Icon(icon, color: const Color(0xFF0A0A0A), size: 16),
       ),
     );
   }

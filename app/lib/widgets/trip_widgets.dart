@@ -1,10 +1,10 @@
-import 'driving_page_widgets.dart' show driveCardDecoration;
 import 'package:flutter/material.dart';
 
 import '../models/trip.dart';
 import '../services/speed_units.dart';
 import '../services/trips_service.dart';
 import '../theme/app_theme.dart';
+import 'drive_kit.dart';
 import 'ds/ds.dart';
 
 String tripClock(BuildContext context, DateTime t) =>
@@ -25,24 +25,24 @@ String tripModeLabel(TripMode m) {
 IconData tripModeIcon(TripMode m) {
   switch (m) {
     case TripMode.driving:
-      return Icons.directions_car_filled_rounded;
+      return OrbIcons.car;
     case TripMode.walking:
-      return Icons.directions_walk_rounded;
+      return OrbIcons.walk;
     case TripMode.other:
-      return Icons.moving_rounded;
+      return OrbIcons.route;
   }
 }
 
 Color _modeColor(BuildContext context, TripMode m) {
   switch (m) {
     case TripMode.driving:
-      return Theme.of(context).brightness == Brightness.dark
+      return DsColors.of(context).isDark
           ? const Color(0xFF7DD3FC)
           : AppColors.sky;
     case TripMode.walking:
-      return BrandTheme.of(context).accentInk;
+      return DsColors.of(context).accentInk;
     case TripMode.other:
-      return Theme.of(context).colorScheme.onSurfaceVariant;
+      return DsColors.of(context).muted;
   }
 }
 
@@ -62,35 +62,25 @@ class TripModeBadge extends StatelessWidget {
             ? BorderRadius.circular(AppRadius.pill)
             : BorderRadius.circular(AppSpace.xxs);
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpace.sm + AppSpace.xxs,
-        vertical: AppSpace.xs,
-      ),
+      constraints: const BoxConstraints(minHeight: 29),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.s10, vertical: AppSpace.xxs),
       decoration: BoxDecoration(
-        color: c.withValues(alpha: 0.12),
         border: Border.all(color: c, width: 1.5),
         borderRadius: radius,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Icon(tripModeIcon(mode), size: 16, color: c),
-          const SizedBox(width: AppSpace.xs + AppSpace.xxs),
-          Text(
-            tripModeLabel(mode),
-            style: AppType.secondary.copyWith(
-              fontSize: 13,
-              color: c,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
+          Icon(tripModeIcon(mode), size: 14, color: c),
+          const SizedBox(width: 6),
+          Text(tripModeLabel(mode), style: inter(12, weight: FontWeight.w700, color: c)),
         ],
       ),
     );
   }
 }
 
-/// A short "label / value" pair used in cards and reports.
+/// A short "label / value" pair, for a row of figures that wraps.
 class TripStat extends StatelessWidget {
   const TripStat({super.key, required this.label, required this.value});
 
@@ -99,7 +89,7 @@ class TripStat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     return Semantics(
       container: true,
       label: '$label: $value',
@@ -108,11 +98,8 @@ class TripStat extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Text(value, style: AppType.headline),
-          Text(
-            label,
-            style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
-          ),
+          Text(value, style: inter(14, weight: FontWeight.w700, color: c.text)),
+          Text(label, style: inter(11, color: c.muted)),
         ],
       ),
     );
@@ -159,69 +146,49 @@ class TripCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     // At large text the badge and the time range no longer fit side by side:
     // the time goes on its own line instead of wrapping inside its column.
-    final bool stacked = MediaQuery.textScalerOf(context).scale(1) > 1.3;
-    final Widget time = Text(
-      tripTimeRange(context, trip),
-      style: AppType.body.copyWith(color: cs.onSurface),
-    );
-    final Widget chevron = onTap == null
-        ? const SizedBox.shrink()
-        : Icon(Icons.chevron_right, color: cs.onSurfaceVariant);
+    final bool stacked = largeText(context);
+    final Widget time = Text(tripTimeRange(context, trip), style: inter(13, color: c.text));
+    final Widget chevron =
+        onTap == null ? const SizedBox.shrink() : Icon(OrbIcons.chevronRight, size: 16, color: c.faint);
     return Semantics(
+      container: true,
       button: onTap != null,
       label: tripSemanticLabel(context, trip, units),
       excludeSemantics: true,
-      child: Material(
-        color: Colors.transparent,
-        child: Ink(
-          decoration: driveCardDecoration(context, radius: AppRadius.lg),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(AppRadius.lg),
-            onTap: onTap,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: kMinTarget),
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpace.lg),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    if (stacked) ...<Widget>[
-                      Row(
-                        children: <Widget>[
-                          TripModeBadge(mode: trip.mode),
-                          const Spacer(),
-                          chevron,
-                        ],
-                      ),
-                      const SizedBox(height: AppSpace.sm),
-                      time,
-                    ] else
-                      Row(
-                        children: <Widget>[
-                          TripModeBadge(mode: trip.mode),
-                          const SizedBox(width: AppSpace.sm),
-                          Expanded(child: time),
-                          chevron,
-                        ],
-                      ),
-                    const SizedBox(height: AppSpace.md),
-                    DsStatStrip(stats: tripStats(trip, units)),
-                  ],
-                ),
+      onTap: onTap,
+      child: DsCard(
+        onTap: onTap,
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            if (stacked) ...<Widget>[
+              Row(children: <Widget>[TripModeBadge(mode: trip.mode), const Spacer(), chevron]),
+              const SizedBox(height: AppSpace.sm),
+              time,
+            ] else
+              Row(
+                children: <Widget>[
+                  TripModeBadge(mode: trip.mode),
+                  const SizedBox(width: AppSpace.s10),
+                  Expanded(child: time),
+                  const SizedBox(width: AppSpace.s10),
+                  chevron,
+                ],
               ),
-            ),
-          ),
+            const SizedBox(height: AppSpace.md),
+            StatGrid(stats: tripStats(trip, units)),
+          ],
         ),
       ),
     );
   }
 }
 
-/// Full-area message for empty / offline / forbidden / error states. Scrolls
-/// so pull-to-refresh still works on it.
+/// Message for empty / offline / forbidden / error states, inside a scrolling page.
 class TripsMessageView extends StatelessWidget {
   const TripsMessageView({
     super.key,
@@ -229,41 +196,36 @@ class TripsMessageView extends StatelessWidget {
     required this.title,
     this.message,
     this.onRetry,
-    this.header,
   });
 
-  factory TripsMessageView.error(TripsException e, {VoidCallback? onRetry, Widget? header}) {
+  factory TripsMessageView.error(TripsException e, {VoidCallback? onRetry}) {
     switch (e.kind) {
       case TripsFailure.offline:
         return TripsMessageView(
-          icon: Icons.cloud_off_rounded,
+          icon: OrbIcons.cloudOff,
           title: 'You are offline',
           message: 'Trips need a connection to the server. Pull down or '
               'tap Retry once you are back online.',
           onRetry: onRetry,
-          header: header,
         );
       case TripsFailure.forbidden:
         return TripsMessageView(
-          header: header,
-          icon: Icons.lock_outline_rounded,
+          icon: OrbIcons.lock,
           title: 'Trips are not available',
           message: 'You do not have permission to see this member\'s trips.',
         );
       case TripsFailure.notFound:
         return TripsMessageView(
-          header: header,
-          icon: Icons.search_off_rounded,
+          icon: OrbIcons.search,
           title: 'Not found',
           message: 'This member or trip is no longer available.',
         );
       case TripsFailure.other:
         return TripsMessageView(
-          icon: Icons.error_outline_rounded,
+          icon: OrbIcons.errorCircle,
           title: 'Could not load trips',
           message: e.message,
           onRetry: onRetry,
-          header: header,
         );
     }
   }
@@ -273,61 +235,15 @@ class TripsMessageView extends StatelessWidget {
   final String? message;
   final VoidCallback? onRetry;
 
-  /// Scrolls above the message, on the page gutter (the chips and the report row of the trips list).
-  final Widget? header;
-
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    // The message keeps its wide side margin; the header sits on the 16 dp gutter.
-    const double extra = AppSpace.xxxl - AppSpace.lg;
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.fromLTRB(AppSpace.lg, header == null ? AppSpace.xxxl : AppSpace.sm, AppSpace.lg, AppSpace.xxxl),
-      children: <Widget>[
-        if (header != null) header!,
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: extra),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              const SizedBox(height: AppSpace.xxxl),
-              Icon(icon, size: 48, color: cs.onSurfaceVariant),
-              const SizedBox(height: AppSpace.lg),
-              Semantics(
-                header: true,
-                child: Text(
-                  title,
-                  textAlign: TextAlign.center,
-                  style: AppType.headline.copyWith(fontSize: 19),
-                ),
-              ),
-              if (message != null) ...<Widget>[
-                const SizedBox(height: AppSpace.sm),
-                Text(
-                  message!,
-                  textAlign: TextAlign.center,
-                  style: AppType.body.copyWith(
-                    fontWeight: FontWeight.w500,
-                    height: 1.4,
-                    color: cs.onSurfaceVariant,
-                  ),
-                ),
-              ],
-              if (onRetry != null) ...<Widget>[
-                const SizedBox(height: AppSpace.xl),
-                Center(
-                  child: DsPillButton(
-                    label: 'Retry',
-                    icon: Icons.refresh,
-                    onPressed: onRetry,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ],
+    return QuietEmpty(
+      icon: icon,
+      title: title,
+      message: message,
+      action: onRetry == null
+          ? null
+          : DsPillButton.small(label: 'Retry', icon: OrbIcons.refresh, onPressed: onRetry, fontSize: 14),
     );
   }
 }
@@ -337,13 +253,7 @@ class GpsSpeedNote extends StatelessWidget {
   const GpsSpeedNote({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return Text(
-      'GPS speed is an estimate from phone location fixes, not a measured '
-      'vehicle speed.',
-      style: AppType.secondary.copyWith(
-        color: Theme.of(context).colorScheme.onSurfaceVariant,
-      ),
-    );
-  }
+  Widget build(BuildContext context) => const PageNote(
+        'GPS speed is an estimate from phone location fixes, not a measured vehicle speed.',
+      );
 }

@@ -6,27 +6,24 @@ import '../models/trip_report.dart';
 import '../services/driving_presence.dart';
 import '../services/speed_units.dart';
 import '../theme/app_theme.dart';
+import 'drive_kit.dart';
 import 'driving_event_chips.dart';
 import 'ds/ds.dart';
 import 'member_avatar_bubble.dart';
 
-/// Corner radius of the big rounded cards on the Driving pages.
-const double kDriveCardRadius = 28;
+/// Corner radius of the cards on the Driving pages.
+const double kDriveCardRadius = AppRadius.lg;
 
-/// Flat card used across the Driving area, the same surface as a [DsRowGroup]: the sheet
-/// colour on the page, rounded, no border and no shadow (an offset shadow left a grey crescent
-/// at the bottom corners of every card in the light theme).
-BoxDecoration driveCardDecoration(
-  BuildContext context, {
-  double radius = kDriveCardRadius,
-}) {
+/// The card surface of the Driving area as a plain decoration, for the few places that cannot
+/// use a [DsCard].
+BoxDecoration driveCardDecoration(BuildContext context, {double radius = kDriveCardRadius}) {
+  final DsColors c = DsColors.of(context);
   return BoxDecoration(
-    color: BrandTheme.of(context).sheet,
+    color: c.card,
     borderRadius: BorderRadius.circular(radius),
+    border: Border.all(color: c.border),
   );
 }
-
-BoxDecoration _cardBox(BuildContext context) => driveCardDecoration(context);
 
 // ---------------------------------------------------------------------------
 // Times and numbers
@@ -103,110 +100,116 @@ class DrivingNowStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (driving.isEmpty) return const SizedBox.shrink();
-    final ColorScheme cs = Theme.of(context).colorScheme;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         const DsSectionHeader('Driving now'),
-        for (final Member m in driving)
-          Padding(
-            padding: const EdgeInsets.only(bottom: AppSpace.sm),
-            child: _NowRow(
-              member: m,
-              name: m.id == selfId ? selfLabel(m.name) : m.name,
-              units: units,
-              cs: cs,
-              onTap: () => onTap(m),
-            ),
+        for (final Member m in driving) ...<Widget>[
+          const SizedBox(height: AppSpace.sm),
+          _NowRow(
+            member: m,
+            name: m.id == selfId ? selfLabel(m.name) : m.name,
+            units: units,
+            onTap: () => onTap(m),
           ),
+        ],
       ],
     );
   }
 }
 
 class _NowRow extends StatelessWidget {
-  const _NowRow({
-    required this.member,
-    required this.name,
-    required this.units,
-    required this.cs,
-    required this.onTap,
-  });
+  const _NowRow({required this.member, required this.name, required this.units, required this.onTap});
 
   final Member member;
   final String name;
   final UnitSystem units;
-  final ColorScheme cs;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
     final DrivingView view = member.drivingView();
     final double? mps = view.speedMps;
-    final String speed = view.isDriving ? view.line(units) : 'Driving';
-    return Semantics(
-      button: true,
-      label: '$name. $speed${mps == null ? '' : ', GPS speed'}. Opens trips.',
-      excludeSemantics: true,
+    final String speed = view.isDriving ? view.line(units, separator: ' · ') : 'Driving';
+    return TapCard(
       onTap: onTap,
-      child: Material(
-        color: BrandTheme.of(context).sheet,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: kMinTarget),
-            padding: const EdgeInsets.all(AppSpace.md),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(AppRadius.lg),
-              border: Border.all(color: cs.outlineVariant),
-            ),
-            child: Row(
+      label: '$name. ${view.isDriving ? view.line(units) : 'Driving'}${mps == null ? '' : ', GPS speed'}. Opens trips.',
+      child: Row(
+        children: <Widget>[
+          StatusAvatar(member: member, size: 44, plain: true, fontSize: 16),
+          const SizedBox(width: AppSpace.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                StatusAvatar(member: member, size: 44),
-                const SizedBox(width: AppSpace.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(name, style: AppType.headline),
-                      Text(
-                        speed,
-                        style: AppType.body.copyWith(
-                          color: BrandTheme.of(context).accentInk,
-                        ),
-                      ),
-                      if (mps != null)
-                        Text(
-                          'GPS speed',
-                          style: AppType.secondary.copyWith(
-                            color: cs.onSurfaceVariant,
-                            fontSize: 11,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                Icon(Icons.directions_car_filled_rounded,
-                    color: cs.onSurfaceVariant),
+                Text(name, style: inter(15, weight: FontWeight.w600, color: c.text)),
+                Text(speed, style: inter(13, color: c.accentInk)),
+                if (mps != null) Text('GPS speed', style: inter(11, color: c.muted)),
               ],
             ),
           ),
-        ),
+          Icon(OrbIcons.car, size: 22, color: c.muted),
+        ],
       ),
     );
   }
 }
 
 // ---------------------------------------------------------------------------
-// Period navigation
+// Header and period navigation
 // ---------------------------------------------------------------------------
 
-/// One period control: a horizontally scrolling pill row ("This week",
-/// "Last week", a calendar pill that opens the date picker), and beneath it
-/// the selected range with small previous / next arrows next to a compact
-/// Week / Month switch. [canNext] is false at the current period.
+/// Header of the Driving tab: title, Week / Month and the page's square buttons. On a narrow
+/// screen or at large text the switch moves to its own line.
+class DrivingHeader extends StatelessWidget {
+  const DrivingHeader({super.key, required this.period, required this.onPeriod, this.trailing = const <Widget>[]});
+
+  final String period;
+  final ValueChanged<String> onPeriod;
+  final List<Widget> trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget title = Semantics(
+      header: true,
+      child: Text('Driving', style: AppType.rootTitle.copyWith(color: DsColors.of(context).text)),
+    );
+    final Widget mode = DsSegmented<String>(
+      options: const <String, String>{'week': 'Week', 'month': 'Month'},
+      selected: period,
+      height: 36,
+      onChanged: onPeriod,
+    );
+    final List<Widget> end = <Widget>[
+      for (final Widget w in trailing) ...<Widget>[const SizedBox(width: AppSpace.sm), w],
+    ];
+    return LayoutBuilder(builder: (BuildContext context, BoxConstraints box) {
+      if (largeText(context, 1.15) || box.maxWidth < 340) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Row(children: <Widget>[Expanded(child: title), ...end]),
+            const SizedBox(height: AppSpace.sm),
+            mode,
+          ],
+        );
+      }
+      return Row(
+        children: <Widget>[
+          Expanded(child: title),
+          const SizedBox(width: AppSpace.sm),
+          SizedBox(width: 140, child: mode),
+          ...end,
+        ],
+      );
+    });
+  }
+}
+
+/// The period chips ("This week", "Last week", "Custom", which opens the date picker), and
+/// under them the selected range between a previous and a next button. [canNext] is false at
+/// the current period.
 class DrivingPeriodBar extends StatelessWidget {
   const DrivingPeriodBar({
     super.key,
@@ -214,23 +217,22 @@ class DrivingPeriodBar extends StatelessWidget {
     required this.title,
     required this.caption,
     required this.canNext,
-    required this.onPeriod,
     required this.onPrev,
     required this.onNext,
     required this.onPick,
     this.onThis,
     this.onLast,
+    this.gap = AppSpace.sm,
   });
 
   final String period;
 
-  /// The selected range, e.g. "Oct 19 – Oct 25".
+  /// The selected range, e.g. "Oct 19 – 25".
   final String title;
 
   /// "This week" / "Last week" / null (a custom range is selected).
   final String? caption;
   final bool canNext;
-  final ValueChanged<String> onPeriod;
   final VoidCallback onPrev;
   final VoidCallback onNext;
   final VoidCallback onPick;
@@ -239,34 +241,48 @@ class DrivingPeriodBar extends StatelessWidget {
   final VoidCallback? onThis;
   final VoidCallback? onLast;
 
+  /// Between the chips and the range.
+  final double gap;
+
   @override
   Widget build(BuildContext context) {
     final String unit = period == 'month' ? 'month' : 'week';
     final bool custom = caption == null;
-    final ColorScheme cs = Theme.of(context).colorScheme;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           clipBehavior: Clip.none,
           child: Row(
             children: <Widget>[
-              DrivingChoiceChip(
+              DsChoiceChip(
                 label: 'This $unit',
+                padding: 15,
                 selected: caption == 'This $unit',
                 onTap: onThis ?? () {},
               ),
               const SizedBox(width: AppSpace.sm),
-              DrivingChoiceChip(
+              DsChoiceChip(
                 label: 'Last $unit',
+                padding: 15,
                 selected: caption == 'Last $unit',
                 onTap: onLast ?? onPrev,
               ),
               const SizedBox(width: AppSpace.sm),
-              DrivingChoiceChip(
-                label: custom ? title : 'Custom',
-                icon: Icons.calendar_month_outlined,
+              DsChoiceChip(
+                label: 'Custom',
+                padding: 15,
+                // 6 dp to the label where the shared chip leaves 8.
+                leading: SizedBox(
+                  width: 14,
+                  height: 16,
+                  child: OverflowBox(
+                    maxWidth: 16,
+                    alignment: Alignment.centerLeft,
+                    child: Icon(OrbIcons.calendar, size: 16, color: DsColors.of(context).text),
+                  ),
+                ),
                 selected: custom,
                 semanticLabel: 'Pick a $unit from the calendar',
                 onTap: onPick,
@@ -274,223 +290,32 @@ class DrivingPeriodBar extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: AppSpace.md),
-        Builder(builder: (BuildContext context) {
-          final bool big =
-              MediaQuery.textScalerOf(context).scale(16) > 16 * 1.15;
-          final Widget nav = Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              _ArrowButton(
-                tooltip: 'Previous $unit',
-                icon: Icons.chevron_left_rounded,
-                onPressed: onPrev,
-              ),
-              Flexible(
-                child: Semantics(
-                  liveRegion: true,
-                  label: caption == null ? title : '$caption, $title',
-                  excludeSemantics: true,
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppType.body.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: cs.onSurface,
-                    ),
-                  ),
+        SizedBox(height: gap),
+        Row(
+          children: <Widget>[
+            DsIconButton(tooltip: 'Previous $unit', icon: OrbIcons.backW18, onPressed: onPrev),
+            const SizedBox(width: AppSpace.sm),
+            Expanded(
+              child: Semantics(
+                liveRegion: true,
+                label: caption == null ? title : '$caption, $title',
+                excludeSemantics: true,
+                child: Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: inter(15, weight: FontWeight.w600, color: DsColors.of(context).text),
                 ),
               ),
-              _ArrowButton(
-                tooltip:
-                    canNext ? 'Next $unit' : 'Next $unit (this is the latest)',
-                icon: Icons.chevron_right_rounded,
-                onPressed: canNext ? onNext : null,
-              ),
-            ],
-          );
-          final Widget toggle = _ModeToggle(period: period, onPeriod: onPeriod);
-          if (big) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                nav,
-                const SizedBox(height: AppSpace.sm),
-                toggle
-              ],
-            );
-          }
-          return Row(
-            children: <Widget>[
-              Expanded(
-                child: Align(alignment: Alignment.centerLeft, child: nav),
-              ),
-              const SizedBox(width: AppSpace.sm),
-              toggle,
-            ],
-          );
-        }),
+            ),
+            const SizedBox(width: AppSpace.sm),
+            DsIconButton(
+              tooltip: canNext ? 'Next $unit' : 'Next $unit (this is the latest)',
+              icon: OrbIcons.chevronRightW18,
+              onPressed: canNext ? onNext : null,
+            ),
+          ],
+        ),
       ],
-    );
-  }
-}
-
-/// Compact Week / Month switch.
-class _ModeToggle extends StatelessWidget {
-  const _ModeToggle({required this.period, required this.onPeriod});
-
-  final String period;
-  final ValueChanged<String> onPeriod;
-
-  @override
-  Widget build(BuildContext context) {
-    final BrandTheme brand = BrandTheme.of(context);
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    Widget seg(String value, String label) {
-      final bool sel = period == value;
-      return Semantics(
-        button: true,
-        selected: sel,
-        label: label,
-        excludeSemantics: true,
-        onTap: () => onPeriod(value),
-        child: InkWell(
-          customBorder: const StadiumBorder(),
-          onTap: () => onPeriod(value),
-          child: Container(
-            height: kMinTarget,
-            padding: const EdgeInsets.symmetric(horizontal: 2),
-            alignment: Alignment.center,
-            child: Container(
-              height: 34,
-              padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
-              alignment: Alignment.center,
-              decoration: ShapeDecoration(
-                shape: StadiumBorder(
-                  side: sel
-                      ? BorderSide.none
-                      : BorderSide(color: cs.outlineVariant),
-                ),
-                color: sel ? brand.accent : Colors.transparent,
-              ),
-              child: Text(
-                label,
-                style: AppType.body.copyWith(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: sel ? brand.onAccent : cs.onSurface,
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[seg('week', 'Week'), seg('month', 'Month')],
-    );
-  }
-}
-
-class _ArrowButton extends StatelessWidget {
-  const _ArrowButton({
-    required this.tooltip,
-    required this.icon,
-    required this.onPressed,
-  });
-
-  final String tooltip;
-  final IconData icon;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) => IconButton(
-        tooltip: tooltip,
-        visualDensity: VisualDensity.compact,
-        constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-        padding: EdgeInsets.zero,
-        onPressed: onPressed,
-        icon: Icon(icon),
-      );
-}
-
-/// Pill chip with a 48dp target.
-class DrivingChoiceChip extends StatelessWidget {
-  const DrivingChoiceChip({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.icon,
-    this.semanticLabel,
-    this.quiet = false,
-  });
-
-  /// Smaller, flat variant for secondary switches (Week / Month).
-  final bool quiet;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  final IconData? icon;
-  final String? semanticLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    final BrandTheme brand = BrandTheme.of(context);
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final Color fg = selected ? brand.onAccent : cs.onSurface;
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: semanticLabel ?? label,
-      excludeSemantics: true,
-      onTap: onTap,
-      child: Material(
-        color: selected
-            ? brand.accent
-            : (quiet ? Colors.transparent : cs.surfaceContainerHighest),
-        elevation: selected && !quiet ? 3 : 0,
-        shadowColor: brand.accent.withValues(alpha: 0.45),
-        shape: StadiumBorder(
-          side: quiet && !selected
-              ? BorderSide(color: cs.outlineVariant)
-              : BorderSide.none,
-        ),
-        child: InkWell(
-          customBorder: const StadiumBorder(),
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 40),
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: quiet ? AppSpace.md : AppSpace.lg,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  if (icon != null) ...<Widget>[
-                    Icon(icon, size: 18, color: fg),
-                    const SizedBox(width: AppSpace.sm),
-                  ],
-                  Flexible(
-                    child: Text(
-                      label,
-                      style: AppType.body.copyWith(
-                        fontWeight: FontWeight.w700,
-                        fontSize: quiet ? 13 : 15,
-                        color: fg,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
@@ -516,14 +341,9 @@ double niceAxisMax(double v) {
   return 10 * scale;
 }
 
-String _axisNumber(double v) {
-  if (v == v.roundToDouble()) return v.round().toString();
-  return v.toStringAsFixed(1);
-}
-
-/// Distance per day for the period. Bars are drawn to scale against a round
-/// axis maximum in the user's unit; today is highlighted; tapping a bar
-/// selects that day ([onSelect] with null clears it).
+/// Distance per day for the period. The longest day fills the plot and the others are drawn to
+/// scale against it, each with its own number; tapping a bar selects that day ([onSelect] with
+/// null clears it).
 class DrivingDaysChart extends StatelessWidget {
   const DrivingDaysChart({
     super.key,
@@ -540,12 +360,11 @@ class DrivingDaysChart extends StatelessWidget {
   final DateTime? selected;
   final ValueChanged<DateTime?> onSelect;
 
-  static const double plotHeight = 120;
+  static const double plotHeight = 70;
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final BrandTheme brand = BrandTheme.of(context);
+    final DsColors c = DsColors.of(context);
     final List<double> vals = <double>[
       for (final ReportDay d in days) units.distanceFromMeters(d.distanceM),
     ];
@@ -553,139 +372,54 @@ class DrivingDaysChart extends StatelessWidget {
     for (final double v in vals) {
       if (v > maxV) maxV = v;
     }
-    final double axis = niceAxisMax(maxV);
     final bool month = days.length > 8;
     final DateTime t0 = DateTime(today.year, today.month, today.day);
-    final TextStyle small = AppType.secondary.copyWith(
-      color: cs.onSurfaceVariant,
-      fontSize: 11,
-    );
     final int total = days.fold<int>(0, (int a, ReportDay d) => a + d.drives);
 
-    Widget gridLine(double frac) => Positioned(
-          left: 0,
-          right: 0,
-          bottom: frac * plotHeight,
-          child: Container(
-            height: 1,
-            color: cs.outlineVariant.withValues(alpha: 0.45),
-          ),
-        );
-
-    // Axis labels live in their own gutter so they never sit under a bar.
-    Widget axisLabel(double frac, String label) => Positioned(
-          left: 0,
-          right: 4,
-          bottom: frac * plotHeight - 7,
-          child: Text(
-            label,
-            maxLines: 1,
-            textAlign: TextAlign.right,
-            style: small,
-          ),
-        );
-
-    return Container(
-      padding: const EdgeInsets.all(AppSpace.lg),
-      decoration: _cardBox(context),
+    return DsCard(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Semantics(
             header: true,
             child: Text(
               'Distance per day (${units.distanceLabel})',
-              style: AppType.headline,
+              style: inter(15, weight: FontWeight.w700, color: c.text),
             ),
           ),
           Text(
-            total == 0
-                ? 'No drives in this period'
-                : 'Tap a day to list only its drives',
-            style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
+            total == 0 ? 'No drives in this period' : 'Tap a day to list only its drives',
+            style: inter(12, color: c.muted),
           ),
-          const SizedBox(height: AppSpace.xl),
+          const SizedBox(height: 10),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              SizedBox(
-                width: 34,
-                height: plotHeight,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: <Widget>[
-                    axisLabel(1, _axisNumber(axis)),
-                    axisLabel(0.5, _axisNumber(axis / 2)),
-                    axisLabel(0, '0'),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: Stack(
-                  children: <Widget>[
-                    SizedBox(
-                      height: plotHeight,
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: <Widget>[
-                          gridLine(1),
-                          gridLine(0.5),
-                          gridLine(0),
-                        ],
-                      ),
-                    ),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      for (int i = 0; i < days.length; i++)
-                        Expanded(
-                          child: _Bar(
-                            day: days[i],
-                            value: vals[i],
-                            frac: (vals[i] / axis).clamp(0.0, 1.0),
-                            isToday: days[i].date == t0,
-                            isSelected: selected == days[i].date,
-                            label: month
-                                ? (days[i].date.day % 7 == 1 || days[i].date == t0
-                                    ? '${days[i].date.day}'
-                                    : '')
-                                : _weekdays[days[i].date.weekday - 1],
-                            units: units,
-                            showValue: !month || selected == days[i].date,
-                            fill: _barFill(
-                              brand.accentInk,
-                              isToday: days[i].date == t0,
-                              isSelected: selected == days[i].date,
-                              anySelected: selected != null,
-                            ),
-                            onTap: () => onSelect(
-                              selected == days[i].date ? null : days[i].date,
-                            ),
-                          ),
-                        ),
-                    ],
+              for (int i = 0; i < days.length; i++)
+                Expanded(
+                  child: _Bar(
+                    day: days[i],
+                    value: vals[i],
+                    frac: maxV <= 0 ? 0 : vals[i] / maxV,
+                    isToday: days[i].date == t0,
+                    isSelected: selected == days[i].date,
+                    label: month
+                        ? (days[i].date.day % 7 == 1 ? '${days[i].date.day}' : '')
+                        : _weekdays[days[i].date.weekday - 1],
+                    units: units,
+                    showValue: !month || selected == days[i].date,
+                    fill: selected == null || selected == days[i].date
+                        ? c.accent
+                        : c.accent.withValues(alpha: 0.4),
+                    onTap: () => onSelect(selected == days[i].date ? null : days[i].date),
                   ),
-                  ],
                 ),
-              ),
             ],
           ),
         ],
       ),
     );
   }
-}
-
-/// Bar colour: today and the selected day are solid; the rest are softened
-/// (less so when nothing is selected) but stay clearly readable.
-Color _barFill(
-  Color base, {
-  required bool isToday,
-  required bool isSelected,
-  required bool anySelected,
-}) {
-  if (isSelected || (isToday && !anySelected)) return base;
-  return base.withValues(alpha: anySelected ? 0.5 : 0.7);
 }
 
 /// Compact value shown above a bar ("52", "8.4").
@@ -721,13 +455,12 @@ class _Bar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     final String drives = day.drives == 1 ? '1 drive' : '${day.drives} drives';
     final String sem = '${dayText(day.date)}${isToday ? ', today' : ''}: '
         '${day.drives == 0 ? 'no drives' : '${units.formatDistance(day.distanceM)}, $drives'}'
         '${isSelected ? ', selected' : ''}';
-    final bool narrow =
-        label.length < 3 && MediaQuery.sizeOf(context).width < 900;
+    final double height = frac.clamp(0.06, 1.0);
     return Semantics(
       button: true,
       selected: isSelected,
@@ -739,76 +472,71 @@ class _Bar extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadius.sm),
         child: Column(
           children: <Widget>[
-            SizedBox(
-              height: DrivingDaysChart.plotHeight,
-              child: Stack(
-                alignment: Alignment.bottomCenter,
-                clipBehavior: Clip.none,
-                children: <Widget>[
-                  // Faint full-height rail so empty days still read as a slot.
-                  FractionallySizedBox(
-                    widthFactor: narrow ? 0.62 : 0.5,
-                    heightFactor: 1,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: cs.onSurface.withValues(alpha: 0.05),
-                        borderRadius: BorderRadius.circular(AppRadius.sm),
-                      ),
-                    ),
-                  ),
-                  if (day.drives > 0)
-                    FractionallySizedBox(
-                      widthFactor: narrow ? 0.62 : 0.5,
-                      heightFactor: frac.clamp(0.05, 1.0),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: fill,
-                          borderRadius: BorderRadius.circular(AppRadius.sm),
-                          border: isSelected
-                              ? Border.all(color: cs.onSurface, width: 2)
-                              : null,
+            // The number above the bar, then the bar.
+            Padding(
+              padding: EdgeInsets.only(top: MediaQuery.textScalerOf(context).scale(14)),
+              child: SizedBox(
+                height: DrivingDaysChart.plotHeight,
+                child: Stack(
+                  alignment: Alignment.bottomCenter,
+                  clipBehavior: Clip.none,
+                  children: <Widget>[
+                    if (day.drives > 0)
+                      FractionallySizedBox(
+                        widthFactor: 0.72,
+                        heightFactor: height,
+                        child: Center(
+                          child: Container(
+                            constraints: const BoxConstraints(maxWidth: 28),
+                            decoration: BoxDecoration(
+                              color: fill,
+                              borderRadius: BorderRadius.circular(AppRadius.sm - 2),
+                              border: isSelected ? Border.all(color: c.text, width: 2) : null,
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      FractionallySizedBox(
+                        widthFactor: 0.72,
+                        child: Center(
+                          heightFactor: 1,
+                          child: Container(
+                            height: 4,
+                            constraints: const BoxConstraints(maxWidth: 28),
+                            decoration: BoxDecoration(
+                              color: isSelected ? c.text : c.selected,
+                              borderRadius: BorderRadius.circular(AppSpace.xxs),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  if (day.drives > 0 && showValue)
-                    Positioned(
-                      left: -8,
-                      right: -8,
-                      bottom:
-                          frac.clamp(0.05, 1.0) * DrivingDaysChart.plotHeight +
-                              2,
-                      child: Text(
-                        barValueLabel(value),
-                        key: ValueKey<String>(
-                            'bar-value-${day.date.toIso8601String()}'),
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        style: AppType.secondary.copyWith(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: cs.onSurface,
+                    if (day.drives > 0 && showValue)
+                      Positioned(
+                        left: -8,
+                        right: -8,
+                        bottom: height * DrivingDaysChart.plotHeight + 2,
+                        child: Text(
+                          barValueLabel(value),
+                          key: ValueKey<String>('bar-value-${day.date.toIso8601String()}'),
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          style: inter(11, weight: FontWeight.w700, color: c.text),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
-            const SizedBox(height: AppSpace.xs),
+            const SizedBox(height: 6),
             Text(
               label,
               maxLines: 1,
-              overflow: TextOverflow.clip,
-              style: AppType.secondary.copyWith(
-                fontSize: 11,
-                fontWeight:
-                    isToday || isSelected ? FontWeight.w800 : FontWeight.w500,
-                color:
-                    isToday || isSelected ? cs.onSurface : cs.onSurfaceVariant,
-                decoration:
-                    isToday ? TextDecoration.underline : TextDecoration.none,
-              ),
+              softWrap: false,
+              overflow: TextOverflow.visible,
+              style: inter(11, weight: isSelected ? FontWeight.w700 : FontWeight.w400, color: isSelected ? c.text : c.muted),
             ),
-            const SizedBox(height: AppSpace.sm),
+            const SizedBox(height: 1),
           ],
         ),
       ),
@@ -839,16 +567,17 @@ class RecentDriveTile extends StatelessWidget {
   final DateTime now;
   final VoidCallback onTap;
 
-  List<Widget> _badges() {
+  List<Widget> _badges(BuildContext context) {
     final List<Widget> out = <Widget>[];
     for (final DrivingEventKind k in DrivingEventKind.values) {
       final int n = trip.events.of(k) ?? 0;
       if (n == 0) continue;
       out.add(
-        DsStatusChip(
-          label: '$n ${k.label.toLowerCase()}',
-          icon: eventIcon(k),
-          color: eventColor(k),
+        TintPill(
+          '$n ${k.label.toLowerCase()}',
+          icon: k == DrivingEventKind.speeding ? OrbIcons.gaugeW18 : eventIcon(k),
+          fill: eventColor(k).withValues(alpha: 0.14),
+          ink: eventInk(context, k),
         ),
       );
     }
@@ -866,63 +595,36 @@ class RecentDriveTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     final String when = driveWhen(context, trip.startedAt, now);
     final String facts = '${units.formatDistance(trip.distanceM)} · '
         '${formatTripDuration(trip.duration)} · '
         'top ${units.formatSpeed(trip.maxSpeedMps)}';
-    final List<Widget> badges = _badges();
-    return Semantics(
-      button: true,
-      label: '$name, $when. $facts, GPS speed. ${_eventSemantics()}. '
-          'Opens the trip.',
-      excludeSemantics: true,
+    final List<Widget> badges = _badges(context);
+    return TapCard(
       onTap: onTap,
-      child: Material(
-        color: BrandTheme.of(context).sheet,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 72),
-            padding: const EdgeInsets.all(AppSpace.md),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(AppRadius.lg),
-              border: Border.all(color: cs.outlineVariant),
-            ),
-            child: Row(
+      label: '$name, $when. $facts, GPS speed. ${_eventSemantics()}. Opens the trip.',
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          StatusAvatar(member: member, size: 36, plain: true, fontSize: 13),
+          const SizedBox(width: AppSpace.md),
+          Expanded(
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                StatusAvatar(member: member, size: 40),
-                const SizedBox(width: AppSpace.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text('$name · $when', style: AppType.headline),
-                      const SizedBox(height: AppSpace.xxs),
-                      Text(
-                        facts,
-                        style: AppType.secondary
-                            .copyWith(color: cs.onSurfaceVariant),
-                      ),
-                      if (badges.isNotEmpty) ...<Widget>[
-                        const SizedBox(height: AppSpace.sm),
-                        Wrap(
-                          spacing: AppSpace.sm,
-                          runSpacing: AppSpace.xs,
-                          children: badges,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                Icon(Icons.chevron_right, color: cs.onSurfaceVariant),
+                Text('$name · $when', style: inter(14, weight: FontWeight.w600, color: c.text)),
+                Text(facts, style: inter(12, color: c.muted)),
+                if (badges.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 6),
+                  Wrap(spacing: 6, runSpacing: 6, children: badges),
+                ],
               ],
             ),
           ),
-        ),
+          const SizedBox(width: AppSpace.md),
+          Icon(OrbIcons.chevronRight, size: 16, color: c.faint),
+        ],
       ),
     );
   }
@@ -944,61 +646,56 @@ class DrivingNoticeCard extends StatelessWidget {
     this.onAction,
     this.secondaryLabel,
     this.onSecondary,
+    this.warning = false,
   });
 
   final IconData icon;
   final String title;
   final String? message;
+
+  /// Alone it is one wide button; with [secondaryLabel] the two stand side by side.
   final String? actionLabel;
   final VoidCallback? onAction;
   final String? secondaryLabel;
   final VoidCallback? onSecondary;
 
+  /// Amber icon instead of the accent: something is off.
+  final bool warning;
+
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     return Semantics(
       container: true,
-      child: Container(
-        padding: const EdgeInsets.all(AppSpace.lg),
-        decoration: _cardBox(context),
+      child: DsCard(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Icon(icon, color: BrandTheme.of(context).accentInk),
-                const SizedBox(width: AppSpace.md),
-                Expanded(child: Text(title, style: AppType.headline)),
+                Icon(icon, size: 20, color: warning ? c.warningAccent : c.accentInk),
+                const SizedBox(width: AppSpace.s10),
+                Expanded(child: Text(title, style: inter(15, weight: FontWeight.w700, color: c.text))),
               ],
             ),
             if (message != null) ...<Widget>[
               const SizedBox(height: AppSpace.sm),
-              Text(
-                message!,
-                style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
-              ),
+              Text(message!, style: inter(13, line: 1.45, color: c.muted)),
             ],
-            if (actionLabel != null || secondaryLabel != null) ...<Widget>[
-              const SizedBox(height: AppSpace.md),
+            if (actionLabel != null && secondaryLabel != null) ...<Widget>[
+              const SizedBox(height: AppSpace.sm),
               Wrap(
                 spacing: AppSpace.sm,
                 runSpacing: AppSpace.sm,
                 children: <Widget>[
-                  if (actionLabel != null)
-                    DsPillButton(
-                      label: actionLabel!,
-                      onPressed: onAction,
-                    ),
-                  if (secondaryLabel != null)
-                    DsPillButton(
-                      label: secondaryLabel!,
-                      onPressed: onSecondary,
-                      style: DsPillStyle.outlined,
-                    ),
+                  DsPillButton.small(label: actionLabel!, onPressed: onAction, fontSize: 14, padding: 17),
+                  _Outline(label: secondaryLabel!, onPressed: onSecondary),
                 ],
               ),
+            ] else if (actionLabel != null) ...<Widget>[
+              const SizedBox(height: AppSpace.sm),
+              DsPillButton.small(label: actionLabel!, onPressed: onAction, fontSize: 14, height: 46),
             ],
           ],
         ),
@@ -1007,16 +704,26 @@ class DrivingNoticeCard extends StatelessWidget {
   }
 }
 
+/// A 44 dp button with only an outline.
+class _Outline extends StatelessWidget {
+  const _Outline({required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => DsSurface(
+        // The card's own colour, so only the outline shows.
+        raised: false,
+        child: DsPillButton.small(label: label, onPressed: onPressed, fontSize: 14, height: 46, padding: 15, style: DsPillStyle.outlined),
+      );
+}
+
 /// A plain one-line hint under a section.
 class DrivingHint extends StatelessWidget {
   const DrivingHint(this.text, {super.key});
   final String text;
 
   @override
-  Widget build(BuildContext context) => Text(
-        text,
-        style: AppType.secondary.copyWith(
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-        ),
-      );
+  Widget build(BuildContext context) => PageNote(text);
 }
