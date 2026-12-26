@@ -18,8 +18,8 @@ import '../services/server_config.dart';
 import '../services/map_style_preference.dart';
 import '../services/theme_preference.dart';
 import '../theme/app_theme.dart';
-import '../widgets/dot_grid.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/settings_parts.dart';
 import '../widgets/units_setting_tile.dart';
 import 'about_screen.dart';
 import 'profile_screen.dart';
@@ -517,14 +517,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return _query.split(RegExp(r'\s+')).every(hay.contains);
   }
 
-  /// A section header plus its rows, filtered by the search box.
+  /// A section label plus the card with its rows, filtered by the search box.
   List<Widget> _section(String name, List<(String, Widget)> rows) {
     final List<Widget> shown = <Widget>[
       for (final (String keys, Widget w) in rows)
         if (w is! SizedBox && _matches(keys, w)) w,
     ];
     if (shown.isEmpty) return const <Widget>[];
-    return <Widget>[DsSectionHeader(name), ...shown];
+    return <Widget>[DsSectionHeader(name), DsRowGroup(children: shown)];
   }
 
   static String _titleOf(Widget w) =>
@@ -536,18 +536,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (_query.isNotEmpty) return _section('Advanced', rows);
     return <Widget>[
       const DsSectionHeader('More'),
-      DsListRow(
-        key: const Key('settings-advanced'),
-        leading: DsListRow.iconTile(context, Icons.tune_outlined, decorative: true),
-        title: 'Advanced',
-        subtitle: 'Rarely needed settings',
-        semanticLabel: _advancedOpen ? 'Advanced, expanded' : 'Advanced, collapsed',
-        trailing: Icon(_advancedOpen ? Icons.expand_less : Icons.expand_more),
-        onTap: () => setState(() => _advancedOpen = !_advancedOpen),
+      DsRowGroup(
+        children: <Widget>[
+          DsListRow(
+            key: const Key('settings-advanced'),
+            title: 'Advanced',
+            subtitle: 'Rarely needed settings',
+            semanticLabel: _advancedOpen ? 'Advanced, expanded' : 'Advanced, collapsed',
+            trailing: Icon(
+              _advancedOpen ? OrbIcons.chevronUp : OrbIcons.chevronDown,
+              size: 18,
+              color: DsColors.of(context).faint,
+            ),
+            onTap: () => setState(() => _advancedOpen = !_advancedOpen),
+          ),
+          if (_advancedOpen)
+            for (final (String _, Widget w) in rows)
+              if (w is! SizedBox) w,
+        ],
       ),
-      if (_advancedOpen)
-        for (final (String _, Widget w) in rows)
-          if (w is! SizedBox) w,
     ];
   }
 
@@ -555,13 +562,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     void push(Widget page) =>
         Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+    final DsColors c = DsColors.of(context);
     final bool busy = _loggingOut || _deletingAccount;
+    final String host = settingsHost(ServerConfig.instance.apiBaseUrl);
     final List<(String, List<(String, Widget)>)> sections = <(String, List<(String, Widget)>)>[
       (
         'Account',
         <(String, Widget)>[
           ('profile name photo', DsListRow(
-            leading: DsListRow.iconTile(context, Icons.person_outline, decorative: true),
             title: 'Profile',
             subtitle: 'Your name and photo',
             chevron: true,
@@ -569,19 +577,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
           )),
           ('theme dark light appearance night ice', const _AppearanceTile()),
           ('keep signed in automatically password', DsToggleRow(
-            icon: Icons.lock_clock_outlined,
             title: 'Keep me signed in',
             subtitle: _keepSignedIn
                 ? keepSignedInSubtitle(_keepStatus)
                 : keepSignedInSubtitle(KeepSignedInStatus.off),
             info: keepSignedInInfo(iOS: PlatformFeatures.isIOS),
+            minHeight: 70,
             value: _keepSignedIn,
             onChanged: _setKeepSignedIn,
           )),
           ('log out sign out', DsListRow(
-            leading: DsListRow.iconTile(context, Icons.logout, color: AppColors.sosRed, decorative: true),
             title: 'Log out',
             destructive: true,
+            minHeight: 52,
             onTap: busy ? null : _logout,
           )),
         ],
@@ -590,20 +598,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
         'Circle',
         <(String, Widget)>[
           ('circles sharing who sees you', DsListRow(
-            leading: DsListRow.iconTile(context, Icons.groups_outlined, decorative: true),
             title: 'Circles',
             subtitle: 'Who sees you',
             chevron: true,
             onTap: () => push(const CirclesScreen()),
           )),
           ('family friends people', DsListRow(
-            leading: DsListRow.iconTile(context, Icons.group_outlined, decorative: true),
             title: 'Family & friends',
             chevron: true,
             onTap: () => push(const FamiliesScreen()),
           )),
           ('location sharing pause hide', DsToggleRow(
-            icon: Icons.location_on_outlined,
             title: 'Location sharing',
             subtitle: _locationSharing ? 'On: your circles see you' : 'Off: you are hidden',
             info: 'When off, this phone stops reporting your position to all of your circles.',
@@ -616,7 +621,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         'Notifications',
         <(String, Widget)>[
           ('push notifications', DsToggleRow(
-            icon: Icons.notifications_outlined,
             title: 'Push notifications',
             subtitle: _notifications ? 'On' : 'Off',
             info: pushNotificationsSubtitle(isWeb: kIsWeb),
@@ -624,7 +628,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onChanged: _notificationsLoading ? null : _setPushNotifications,
           )),
           ('notification settings alerts check-ins quiet hours', DsListRow(
-            leading: DsListRow.iconTile(context, Icons.tune_outlined, decorative: true),
             title: 'Notification settings',
             subtitle: 'Places, drives, quiet hours',
             chevron: true,
@@ -636,17 +639,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
         'Privacy and security',
         <(String, Widget)>[
           ('security password two-factor sessions export', DsListRow(
-            leading: DsListRow.iconTile(context, Icons.shield_outlined, decorative: true),
             title: 'Security',
             subtitle: 'Password, two-factor, sessions',
             chevron: true,
             onTap: () => push(const SecurityScreen()),
           )),
           ('biometric fingerprint face lock', DsToggleRow(
-            icon: Icons.fingerprint,
             title: 'Biometric unlock',
             subtitle: _biometricSubtitle,
-            subtitleColor: _biometricError == null ? null : AppColors.statusRed,
+            subtitleColor: _biometricError == null ? null : c.dangerLink,
             info: 'Asks for $_biometricMethod when you open or return to the app, to protect your private family map.',
             value: _biometricEnabled,
             onChanged: !_biometricLoading &&
@@ -659,7 +660,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ('lock delay', _LockDelayRow(value: _lockGrace, onChanged: _biometricUpdating ? null : _setLockGrace)),
           ('server processing where my data is processed phone only opt out switch off', DsListRow(
             key: const Key('settings-processing'),
-            leading: DsListRow.iconTile(context, Icons.smartphone, decorative: true),
             title: 'Server processing',
             subtitle: 'On by default, off per circle',
             info: 'Where your data is processed, circle by circle: by the server (maps, history, trips, driving '
@@ -669,7 +669,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onTap: () => push(const MyProcessingScreen()),
           )),
           ('privacy policy', DsListRow(
-            leading: DsListRow.iconTile(context, Icons.privacy_tip_outlined, decorative: true),
             title: 'Privacy policy',
             chevron: true,
             onTap: () => push(const PrivacyPolicyScreen()),
@@ -681,7 +680,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         <(String, Widget)>[
           ('link another phone new phone encryption keys', DsListRow(
             key: const Key('settings-link-phone'),
-            leading: DsListRow.iconTile(context, Icons.phonelink_setup_outlined, decorative: true),
             title: 'Link another phone',
             subtitle: 'Open your circles on a second phone',
             chevron: true,
@@ -689,7 +687,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           )),
           ('watch companion', WatchBridge.platformSupported
               ? DsListRow(
-                  leading: DsListRow.iconTile(context, Icons.watch_outlined, decorative: true),
                   title: 'Watch',
                   subtitle: WatchBridge.isApple ? 'Apple Watch' : 'Wear OS',
                   chevron: true,
@@ -698,7 +695,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
               : const SizedBox.shrink()),
           ('widget home screen', PlatformFeatures.homeWidget
               ? DsToggleRow(
-                  icon: Icons.widgets_outlined,
                   title: 'Home screen widget',
                   subtitle: 'Show people on the widget',
                   info: 'Names and status are stored on this phone for the widget. Turning this off removes them.',
@@ -710,36 +706,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 )
               : const SizedBox.shrink()),
           ('driving detection braking', DsListRow(
-            leading: DsListRow.iconTile(context, Icons.speed_outlined, decorative: true),
             title: 'Driving detection',
             subtitle: PlatformFeatures.drivingSensors ? 'Hard braking and fast starts' : PlatformFeatures.notOnIphone,
             chevron: true,
             onTap: () => push(const DrivingDetectionScreen()),
           )),
-          ('background battery updates', BatteryOptimizationService.isSupported
-              ? DsListRow(
-                  leading: DsListRow.iconTile(context, Icons.battery_alert_outlined, decorative: true),
-                  title: 'Background updates',
-                  subtitle: 'Keep location fresh',
-                  chevron: true,
-                  onTap: () => push(const KeepAliveScreen()),
-                )
-              : const SizedBox.shrink()),
+          // "Background updates" (Devices) and "Keep tracking alive" (Advanced) opened the same checklist: one row now.
+          ('keep tracking alive background battery updates unrestricted sleep samsung',
+              BatteryOptimizationService.isSupported
+                  ? DsListRow(
+                      title: 'Keep tracking alive',
+                      subtitle: 'Battery and background checklist',
+                      chevron: true,
+                      onTap: () => push(const KeepAliveScreen()),
+                    )
+                  : const SizedBox.shrink()),
         ],
       ),
       (
         'About',
         <(String, Widget)>[
           ('about credits licenses', DsListRow(
-            leading: DsListRow.iconTile(context, Icons.info_outline, decorative: true),
             title: 'About Orbitly',
             subtitle: 'Credits and licenses',
             chevron: true,
             onTap: () => push(const AboutScreen()),
           )),
           ('walkthrough tour', DsListRow(
-            leading: DsListRow.iconTile(context, Icons.slideshow_outlined, decorative: true),
             title: 'Replay walkthrough',
+            minHeight: 52,
             chevron: true,
             onTap: _replayWalkthrough,
           )),
@@ -747,26 +742,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ),
     ];
     final List<(String, Widget)> advanced = <(String, Widget)>[
-      ('keep tracking alive battery unrestricted sleep samsung background', BatteryOptimizationService.isSupported
-          ? DsListRow(
-              leading: DsListRow.iconTile(context, Icons.battery_charging_full_outlined, decorative: true),
-              title: 'Keep tracking alive',
-              subtitle: 'Battery and background checklist',
-              chevron: true,
-              onTap: () => push(const KeepAliveScreen()),
-            )
-          : const SizedBox.shrink()),
       ('diagnostics not reporting problems', DsListRow(
-        leading: DsListRow.iconTile(context, Icons.health_and_safety_outlined, decorative: true),
         title: 'Diagnostics',
         subtitle: 'Why updates are missing',
         chevron: true,
         onTap: () => push(const DiagnosticsScreen()),
       )),
       ('server address change', DsListRow(
-        leading: DsListRow.iconTile(context, Icons.dns_outlined, decorative: true),
         title: 'Server address',
-        subtitle: ServerConfig.instance.apiBaseUrl.isEmpty ? 'Not set' : ServerConfig.instance.apiBaseUrl,
+        subtitle: host.isEmpty ? 'Not set' : '$host · changing it signs you out',
+        minHeight: 70,
         chevron: true,
         onTap: _changeServer,
       )),
@@ -774,132 +759,105 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ('accent color colour', const _AccentTile()),
       ('units miles kilometres kilometers distance speed', const UnitsSettingTile()),
       ('delete account remove', DsListRow(
-        leading: DsListRow.iconTile(context, Icons.delete_forever, color: AppColors.sosRed, decorative: true),
         title: 'Delete account',
+        subtitle: 'Opens Security',
         destructive: true,
+        chevron: true,
         onTap: busy ? null : _deleteAccount,
       )),
     ];
-    return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
-      body: DotGridBackground(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: kContentMaxWidth),
-            child: Column(
-              children: <Widget>[
-                // The search field stays put above the list. Inside the list it
-                // was recreated every time it scrolled back into view, and each
-                // new text field asks the platform for its clipboard, Live Text
-                // and text-processing apps (Android answers on the UI thread).
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.sm, AppSpace.lg, AppSpace.xs),
-                  child: TextField(
-                    key: const Key('settings-search'),
-                    controller: _search,
-                    onChanged: (String v) => setState(() => _query = v.trim().toLowerCase()),
-                    decoration: InputDecoration(
-                      prefixIcon: const Icon(Icons.search),
-                      hintText: 'Search settings',
-                      isDense: true,
-                      suffixIcon: _query.isEmpty
-                          ? null
-                          : IconButton(
-                              tooltip: 'Clear search',
-                              icon: const Icon(Icons.close),
-                              onPressed: () => setState(() {
-                                _search.clear();
-                                _query = '';
-                              }),
-                            ),
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: ListView(
-                    children: <Widget>[
-                      UpdateCard(serverHost: ServerConfig.instance.apiBaseUrl),
-                      for (final (String name, List<(String, Widget)> rows) in sections) ..._section(name, rows),
-                      ..._advanced(advanced),
-                      // Seven quick taps open the hidden Performance screen. A bare
-                      // GestureDetector keeps the row visually and semantically a plain
-                      // static row.
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: _onVersionTap,
-                        child: DsListRow(
-                          leading: DsListRow.iconTile(context, Icons.info_outline, decorative: true),
-                          title: 'Orbitly',
-                          subtitle: _versionText,
+    final double inset = DsRowScope.insetFor(context);
+    return DsScreen(
+      title: 'Settings',
+      backSize: 46,
+      body: DsRowScope(
+        inset: inset,
+        gapped: true,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            // The search field stays put above the list. Inside the list it
+            // was recreated every time it scrolled back into view, and each
+            // new text field asks the platform for its clipboard, Live Text
+            // and text-processing apps (Android answers on the UI thread).
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpace.gutter, AppSpace.s10, AppSpace.gutter, 0),
+              child: DsSearchField(
+                fieldKey: const Key('settings-search'),
+                controller: _search,
+                hint: 'Search settings',
+                onChanged: (String v) => setState(() => _query = v.trim().toLowerCase()),
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.fromLTRB(
+                    AppSpace.gutter, AppSpace.s10, AppSpace.gutter, dsPageBottom(context, AppSpace.xxl)),
+                children: <Widget>[
+                  UpdateCard(serverHost: ServerConfig.instance.apiBaseUrl),
+                  ...dsSpaced(<Widget>[
+                    for (final (String name, List<(String, Widget)> rows) in sections) ..._section(name, rows),
+                    ..._advanced(advanced),
+                    // Seven quick taps open the hidden Performance screen. A bare
+                    // GestureDetector keeps the line visually and semantically plain
+                    // static text.
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _onVersionTap,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        child: Center(
+                          child: Text(
+                            'Orbitly\n$_versionText',
+                            textAlign: TextAlign.center,
+                            style: AppType.helper.copyWith(height: 1.5, color: c.muted),
+                          ),
                         ),
                       ),
-                      const SizedBox(height: AppSpace.xxl),
-                    ],
-                  ),
-                ),
-              ],
+                    ),
+                  ], AppSpace.s10),
+                ],
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );
   }
 }
 
-/// The lock delay: a title, one dropdown, and the long explanation behind (i).
+/// The lock delay: a title, one picker button, and the long explanation behind (i).
 class _LockDelayRow extends StatelessWidget {
   const _LockDelayRow({required this.value, required this.onChanged});
 
   final Duration value;
   final ValueChanged<Duration?>? onChanged;
 
-  static const List<(Duration, String)> _options = [
-    (Duration.zero, 'Immediately'),
-    (Duration(seconds: 30), '30 seconds'),
-    (Duration(minutes: 1), '1 minute'),
-    (Duration(minutes: 5), '5 minutes'),
-    (Duration(minutes: 15), '15 minutes'),
-  ];
+  static final Map<Duration, String> _options = <Duration, String>{
+    Duration.zero: 'Immediately',
+    const Duration(seconds: 30): '30 seconds',
+    const Duration(minutes: 1): '1 minute',
+    const Duration(minutes: 5): '5 minutes',
+    const Duration(minutes: 15): '15 minutes',
+  };
 
   @override
   Widget build(BuildContext context) {
-    final bool compact = DsListRow.compactFor(context);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        compact ? AppSpace.lg : AppSpace.xl,
-        AppSpace.sm,
-        compact ? AppSpace.lg : AppSpace.xl,
-        AppSpace.md,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              if (!compact) ...[
-                DsListRow.iconTile(context, Icons.lock_clock_outlined, decorative: true),
-                const SizedBox(width: AppSpace.md),
-              ],
-              const Expanded(child: Text('Lock delay', style: AppType.body)),
-              const InfoHint(
-                title: 'Lock delay',
-                body: 'How long the app can stay in the background before it locks. '
-                    'Longer delays are convenient but let the recents screen show your family map.',
-              ),
-            ],
-          ),
-          DropdownButtonFormField<Duration>(
-            initialValue: value,
-            isExpanded: true,
-            onChanged: onChanged,
-            decoration: const InputDecoration(labelText: 'Lock after'),
-            items: [
-              for (final (Duration, String) o in _options)
-                DropdownMenuItem(value: o.$1, child: Text(o.$2)),
-            ],
-          ),
-        ],
-      ),
+    final ValueChanged<Duration?>? cb = onChanged;
+    return SettingsSelectRow(
+      title: 'Lock delay',
+      subtitle: 'Lock after',
+      value: _options[value] ?? '${value.inSeconds} seconds',
+      info: 'How long the app can stay in the background before it locks. '
+          'Longer delays are convenient but let the recents screen show your family map.',
+      onTap: cb == null
+          ? null
+          : () async => cb(await showDsPicker<Duration>(
+                context,
+                title: 'Lock after',
+                options: _options,
+                selected: value,
+              )),
     );
   }
 }
@@ -909,76 +867,85 @@ class _LockDelayRow extends StatelessWidget {
 class _AccentTile extends StatelessWidget {
   const _AccentTile();
 
+  static const int _perRow = 4;
+
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
+    final double side = DsRowScope.maybeOf(context)?.inset ?? AppSpace.lg;
     return ValueListenableBuilder<Color?>(
       valueListenable: AccentPreferenceService.user,
       builder: (context, mine, _) {
         final int? mineRgb = mine == null ? null : mine.toARGB32() & 0xFFFFFF;
-        Widget swatch(Color c, String name) {
-          final bool on = mineRgb == (c.toARGB32() & 0xFFFFFF);
-          return Semantics(
-            button: true,
-            selected: on,
-            label: name,
-            child: InkResponse(
-              onTap: () => AccentPreferenceService.setUser(c),
-              radius: 28,
-              child: Container(
-                width: kMinTarget - 8,
-                height: kMinTarget - 8,
-                decoration: BoxDecoration(
-                  color: c,
-                  shape: BoxShape.circle,
-                  border: Border.all(
-                    color: on ? cs.onSurface : cs.outlineVariant,
-                    width: on ? 3 : 1.5,
+        Widget swatch(Color color, String name) {
+          final bool on = mineRgb == (color.toARGB32() & 0xFFFFFF);
+          return DsTapTarget(
+            child: Semantics(
+              button: true,
+              selected: on,
+              label: name,
+              child: InkResponse(
+                onTap: () => AccentPreferenceService.setUser(color),
+                radius: 28,
+                child: Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: on ? c.text : c.text.withValues(alpha: 0.2),
+                      width: on ? 3 : 1.5,
+                    ),
                   ),
+                  child: on ? Icon(OrbIcons.checkMarkW25, size: 20, color: onAccentFor(color)) : null,
                 ),
-                child: on
-                    ? Icon(Icons.check, size: 20, color: onAccentFor(c))
-                    : null,
               ),
             ),
           );
         }
 
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpace.lg,
-            AppSpace.sm,
-            AppSpace.lg,
-            AppSpace.lg,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Semantics(
-                header: true,
-                child: const Text('Accent colour', style: AppType.body),
-              ),
-              const SizedBox(height: AppSpace.xs),
-              Text(
-                mine == null ? 'Set by your server' : 'Your own colour',
-                style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
-              ),
-              const SizedBox(height: AppSpace.md),
-              Wrap(
-                spacing: AppSpace.md,
-                runSpacing: AppSpace.md,
-                children: <Widget>[
-                  for (final c in kAccentChoices) swatch(c.color, c.name),
+        return ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 209),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(side, AppSpace.s10, side, AppSpace.xs),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Semantics(
+                  header: true,
+                  child: Text('Accent colour', style: AppType.body.copyWith(color: c.text)),
+                ),
+                Text(
+                  mine == null ? 'Set by your server' : 'Your own colour',
+                  style: AppType.helper.copyWith(color: c.muted),
+                ),
+                for (int row = 0; row < kAccentChoices.length; row += _perRow) ...<Widget>[
+                  const SizedBox(height: AppSpace.s10),
+                  Row(
+                    children: <Widget>[
+                      for (int i = row; i < row + _perRow; i++)
+                        Expanded(
+                          child: i < kAccentChoices.length
+                              ? Center(child: swatch(kAccentChoices[i].color, kAccentChoices[i].name))
+                              : const SizedBox.shrink(),
+                        ),
+                    ],
+                  ),
                 ],
-              ),
-              const SizedBox(height: AppSpace.sm),
-              TextButton(
-                onPressed: mine == null
-                    ? null
-                    : () => AccentPreferenceService.setUser(null),
-                child: const Text('Use server default'),
-              ),
-            ],
+                const SizedBox(height: AppSpace.xs),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: DsPillButton.text(
+                    label: 'Use server default',
+                    fontSize: 13,
+                    padding: 0,
+                    color: c.accentInk,
+                    onPressed: mine == null ? null : () => AccentPreferenceService.setUser(null),
+                  ),
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -994,16 +961,13 @@ class _AppearanceTile extends StatelessWidget {
     return ValueListenableBuilder<ThemePreference>(
       valueListenable: ThemePreferenceService.preference,
       builder: (context, preference, _) {
-        return DsChoiceSetting<ThemePreference>(
+        return SettingsChoiceBlock<ThemePreference>(
           title: 'Theme',
-          options: const [
-            DsChoice(ThemePreference.system, 'System',
-                icon: Icons.brightness_auto),
-            DsChoice(ThemePreference.light, 'Light',
-                icon: Icons.light_mode_outlined),
-            DsChoice(ThemePreference.dark, 'Dark',
-                icon: Icons.dark_mode_outlined),
-          ],
+          options: const <ThemePreference, String>{
+            ThemePreference.system: 'System',
+            ThemePreference.light: 'Light',
+            ThemePreference.dark: 'Dark',
+          },
           selected: preference,
           onChanged: ThemePreferenceService.setPreference,
         );
@@ -1020,16 +984,13 @@ class _MapStyleTile extends StatelessWidget {
     return ValueListenableBuilder<MapStylePreference>(
       valueListenable: MapStylePreferenceService.preference,
       builder: (context, preference, _) {
-        return DsChoiceSetting<MapStylePreference>(
+        return SettingsChoiceBlock<MapStylePreference>(
           title: 'Map style',
-          options: const [
-            DsChoice(MapStylePreference.light, 'Light',
-                icon: Icons.light_mode_outlined),
-            DsChoice(MapStylePreference.dark, 'Dark',
-                icon: Icons.dark_mode_outlined),
-            DsChoice(MapStylePreference.matchApp, 'Match app',
-                icon: Icons.brightness_auto),
-          ],
+          options: const <MapStylePreference, String>{
+            MapStylePreference.light: 'Light',
+            MapStylePreference.dark: 'Dark',
+            MapStylePreference.matchApp: 'Match app',
+          },
           selected: preference,
           onChanged: MapStylePreferenceService.setPreference,
         );

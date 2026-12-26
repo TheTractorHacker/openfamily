@@ -5,6 +5,7 @@ import '../services/place_alert_rules_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/drive_kit.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/settings_parts.dart';
 import 'security_widgets.dart';
 
 /// Per-place choice of which of one member's place alerts you get.
@@ -276,7 +277,6 @@ class _QuietHoursSectionState extends State<QuietHoursSection> {
     return Column(children: <Widget>[
       DsToggleRow(
         key: q == null ? const Key('quiet-hours-placeholder') : null,
-        icon: OrbIcons.moon,
         title: 'Quiet hours',
         subtitle: q == null
             // While loading it reads like the loaded "off" row (same words, so
@@ -295,30 +295,34 @@ class _QuietHoursSectionState extends State<QuietHoursSection> {
         alignment: Alignment.topCenter,
         child: Column(children: <Widget>[
           if (q != null && q.enabled) ...<Widget>[
-            DsListRow(
-              leading: DsListRow.iconTile(context, OrbIcons.moon),
-              title: 'From',
-              subtitle: q.start,
-              chevron: true,
-              onTap: () => _pick(true),
+            Divider(
+              height: 1,
+              indent: DsRowScope.maybeOf(context)?.inset ?? AppSpace.lg,
+              endIndent: DsRowScope.maybeOf(context)?.inset ?? AppSpace.lg,
+              color: DsColors.of(context).divider,
             ),
-            DsListRow(
-              leading: DsListRow.iconTile(context, OrbIcons.sun),
-              title: 'Until',
-              subtitle: q.end,
-              chevron: true,
-              onTap: () => _pick(false),
+            QuietTimesRow(
+              from: q.start!,
+              until: q.end!,
+              onFrom: () => _pick(true),
+              onUntil: () => _pick(false),
             ),
           ],
         ]),
       ),
-      if (_error != null) ErrorText(_error!),
-      if (q == null && _error != null)
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
-            child: TextButton(onPressed: _load, child: const Text('Try again')),
+      if (_error != null)
+        Padding(
+          padding: EdgeInsets.fromLTRB(DsRowScope.maybeOf(context)?.inset ?? AppSpace.lg, 0,
+              DsRowScope.maybeOf(context)?.inset ?? AppSpace.lg, AppSpace.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              DsMessage(_error!, topGap: 0),
+              if (q == null) ...<Widget>[
+                const SizedBox(height: AppSpace.sm),
+                DsPillButton.small(label: 'Try again', onPressed: _load),
+              ],
+            ],
           ),
         ),
     ]);

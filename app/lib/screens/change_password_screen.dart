@@ -4,7 +4,9 @@ import '../services/api_client.dart';
 import '../services/security_api.dart';
 import '../services/security_format.dart';
 import '../theme/app_theme.dart';
-import 'security_widgets.dart';
+import '../widgets/ds/ds.dart';
+import '../widgets/settings_parts.dart';
+import 'security_widgets.dart' show errorText;
 
 /// Change password. Requires the current password, plus a code when
 /// two-factor is on. Other devices are signed out; this one stays signed in.
@@ -83,38 +85,41 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return SecurityPage(
+    return DsScreen(
       title: 'Change password',
-      heading: 'Choose a new password',
-      subtitle: 'Other devices are signed out when you change it. This one '
-          'stays signed in.',
+      backSize: 46,
       actions: <Widget>[
-        BusyButton(label: 'Change password', onPressed: _submit, busy: _busy),
+        DsBusyButton(label: 'Change password', height: 56, onPressed: _submit, busy: _busy),
       ],
       children: <Widget>[
-        SecurePasswordField(
+        const SettingsIntro('Other devices are signed out when you change it. This one stays signed in.'),
+        DsTextField(
           controller: _current,
           label: 'Current password',
+          obscure: true,
           enabled: !_busy,
         ),
-        const SizedBox(height: AppSpace.lg),
-        SecurePasswordField(
+        const DsGap(AppSpace.s14),
+        DsTextField(
           controller: _next,
           label: 'New password',
+          helper: 'At least $minPasswordLength characters',
+          obscure: true,
           enabled: !_busy,
         ),
-        const SizedBox(height: AppSpace.lg),
-        SecurePasswordField(
+        const DsGap(AppSpace.s14),
+        DsTextField(
           controller: _confirm,
           label: 'Confirm new password',
+          obscure: true,
           enabled: !_busy,
-          onSubmitted: widget.totpEnabled ? null : _submit,
+          onSubmitted: widget.totpEnabled ? null : (_) => _submit(),
         ),
         if (widget.totpEnabled) ...<Widget>[
-          const SizedBox(height: AppSpace.lg),
-          CodeField(controller: _code, enabled: !_busy, onSubmitted: _submit),
+          const DsGap(AppSpace.s14),
+          SettingsCodeField(controller: _code, enabled: !_busy, onSubmitted: _submit),
         ],
-        if (_error != null) ErrorText(_error!),
+        if (_error != null) DsMessage(_error!, topGap: 0),
       ],
     );
   }

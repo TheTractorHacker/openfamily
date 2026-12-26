@@ -30,6 +30,8 @@ void main() {
       (WidgetTester tester) async {
     await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
 
+    await tester.ensureVisible(find.text('Family & friends'));
+    await tester.pump();
     await tester.tap(find.text('Family & friends'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));

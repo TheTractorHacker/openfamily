@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openfamily/models/security_models.dart';
 import 'package:openfamily/screens/sessions_screen.dart';
 import 'package:openfamily/screens/settings_screen.dart';
+import 'package:openfamily/theme/orb_icons.dart';
 import 'package:openfamily/widgets/ds/ds.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -81,8 +82,8 @@ void main() {
         ..currentId = 'a';
       await t.pumpWidget(_wrap(SessionsScreen(api: api), scale: 1.5));
       await t.pumpAndSettle();
-      expect(find.text('This device'), findsOneWidget);
-      expect(find.byIcon(Icons.desktop_windows_outlined), findsOneWidget); // the recent browser
+      expect(find.textContaining('This device'), findsOneWidget);
+      expect(find.byIcon(OrbIcons.monitor), findsOneWidget); // the recent browser
       expect(find.byKey(const Key('session-c')), findsNothing, reason: 'older sessions are collapsed');
       expect(find.text('Older sessions (2)'), findsOneWidget);
       await t.ensureVisible(find.text('Older sessions (2)'));
@@ -118,7 +119,7 @@ void main() {
       final FakeSecurityApi api = FakeSecurityApi(sessions: <SessionInfo>[s('a', 'Dart/3.5', 0), s('b', 'Chrome', 1)]);
       await t.pumpWidget(_wrap(SessionsScreen(api: api)));
       await t.pumpAndSettle();
-      expect(find.text('This device'), findsNothing);
+      expect(find.textContaining('This device'), findsNothing);
       expect(find.text('Sign out other sessions'), findsNothing);
     });
   });

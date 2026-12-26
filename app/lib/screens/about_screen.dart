@@ -7,7 +7,7 @@ import '../brand.dart';
 import '../services/api_client.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
-import '../widgets/openfamily_brand.dart';
+import '../widgets/settings_parts.dart';
 
 /// Settings > About: name, versions, the credit to the upstream project and the
 /// AGPL-3.0 source offer. Kept in its own file so the credit does not depend on
@@ -81,66 +81,73 @@ class _AboutScreenState extends State<AboutScreen> {
         .showSnackBar(SnackBar(content: Text('$label link copied')));
   }
 
+  /// One project link with its own Copy button.
+  Widget _link(String title, String url, String copyLabel, String copied) => DsListRow(
+        title: title,
+        subtitle: settingsHost(url),
+        minHeight: 72,
+        trailing: DsPillButton.small(
+          label: 'Copy',
+          semanticLabel: copyLabel,
+          padding: 13,
+          onPressed: () => _copy(copied, url),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return DsPage(
+    final DsColors c = DsColors.of(context);
+    return DsScreen(
       title: 'About',
+      backSize: 46,
       children: <Widget>[
-        const Center(child: OpenFamilyMark(size: 88)),
-        const SizedBox(height: AppSpace.md),
-        const Center(child: Text(Brand.name, style: AppType.title)),
-        const SizedBox(height: AppSpace.xs),
-        Center(
-          child: Text(
-            Brand.tagline,
-            style: AppType.body.copyWith(color: cs.onSurfaceVariant),
-          ),
+        Column(
+          children: <Widget>[
+            ExcludeSemantics(child: Icon(OrbIcons.orbit, size: 80, color: c.accentInk)),
+            const SizedBox(height: 6),
+            Text(Brand.name, style: AppType.pageTitle.copyWith(height: 28 / 24, color: c.text)),
+            const SizedBox(height: 8),
+            Text(
+              Brand.tagline,
+              textAlign: TextAlign.center,
+              style: AppType.text.copyWith(height: 20 / 14, color: c.muted),
+            ),
+          ],
         ),
-        const SizedBox(height: AppSpace.lg),
-        DsListRow(
-          leading: DsListRow.iconTile(context, Icons.phone_android_outlined),
-          title: 'App version',
-          subtitle: _app.isEmpty ? 'Unknown' : _app,
-        ),
-        DsListRow(
-          leading: DsListRow.iconTile(context, Icons.dns_outlined),
-          title: 'Server version',
-          subtitle: _server.isEmpty ? 'Not reported' : _server,
+        DsRowGroup(
+          children: <Widget>[
+            DsListRow(title: 'App version', value: _app.isEmpty ? 'Unknown' : _app, minHeight: 52),
+            DsListRow(title: 'Server version', value: _server.isEmpty ? 'Not reported' : _server, minHeight: 52),
+          ],
         ),
         const DsSectionHeader('Credits and license'),
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
-          child: SelectableText(
-            '${Brand.upstreamCredit}. ${Brand.name} is free software under the '
-            '${Brand.licenseName}. Everyone who uses an ${Brand.name} server may '
-            'get the source code of the version it runs.',
-            style: AppType.body.copyWith(height: 1.5),
-          ),
+        SelectableText(
+          '${Brand.upstreamCredit}. ${Brand.name} is free software under the '
+          '${Brand.licenseName}. Everyone who uses an ${Brand.name} server may '
+          'get the source code of the version it runs.',
+          style: AppType.text.copyWith(color: c.textSecondary),
         ),
-        DsListRow(
-          leading: DsListRow.iconTile(context, Icons.code),
-          title: 'Source code (${Brand.name})',
-          subtitle: '${Brand.sourceUrl}\nTap to copy the link',
-          onTap: () => _copy('Source code', Brand.sourceUrl),
-        ),
-        DsListRow(
-          leading: DsListRow.iconTile(context, Icons.favorite_outline),
-          title: 'Original project (${Brand.upstreamName})',
-          subtitle: '${Brand.upstreamUrl}\nTap to copy the link',
-          onTap: () => _copy('${Brand.upstreamName} project', Brand.upstreamUrl),
-        ),
-        DsListRow(
-          leading: DsListRow.iconTile(context, Icons.description_outlined),
-          title: 'Open-source licenses',
-          chevron: true,
-          onTap: () => showLicensePage(
-            context: context,
-            applicationName: Brand.name,
-            applicationVersion: _app.isEmpty ? null : _app,
-            applicationLegalese:
-                '${Brand.upstreamCredit}\n${Brand.sourceUrl}',
-          ),
+        DsRowGroup(
+          children: <Widget>[
+            _link('Source code (${Brand.name})', Brand.sourceUrl, 'Copy source code link', 'Source code'),
+            _link(
+              'Original project (${Brand.upstreamName})',
+              Brand.upstreamUrl,
+              'Copy ${Brand.upstreamName} project link',
+              '${Brand.upstreamName} project',
+            ),
+            DsListRow(
+              title: 'Open-source licenses',
+              chevron: true,
+              onTap: () => showLicensePage(
+                context: context,
+                applicationName: Brand.name,
+                applicationVersion: _app.isEmpty ? null : _app,
+                applicationLegalese:
+                    '${Brand.upstreamCredit}\n${Brand.sourceUrl}',
+              ),
+            ),
+          ],
         ),
       ],
     );

@@ -90,7 +90,7 @@ nearest one and note it.
    Expected: the checks load within about 10 seconds and the top banner says either
    "Everything looks right" or lists problems. **[shot]**
 2. Fix every red item the screen lists (one tap each) until the banner is green, then
-   **Copy diagnostic report** and paste it into your notes. Check the pasted text contains
+   **Copy report** and paste it into your notes. Check the pasted text contains
    no coordinates, no token and no e-mail address.
 3. Repeat on B.
 4. Web: open **Fleet health**. Expected: both phones listed, each with app version, OS and
@@ -229,7 +229,7 @@ is on). Disabling stops new points but does not delete what was sent. Record **S
 ### Wrap up (2 min)
 
 1. Web: **Fleet health** again. Expected: both phones healthy or with findings you already know about. **[shot]**
-2. A and B: Diagnostics, **Copy diagnostic report**; attach both reports to your results.
+2. A and B: Diagnostics, **Copy report**; attach both reports to your results.
 3. Fill in the results table below. Note OS version, phone model, app version and server version at the top.
 
 ### What to screenshot (checklist)

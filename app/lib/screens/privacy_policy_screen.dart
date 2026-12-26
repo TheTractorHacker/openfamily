@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/settings_parts.dart';
 
 /// Available offline and before sign-in so users can review data handling
 /// before connecting to a server or granting location permission.
@@ -87,31 +88,30 @@ class PrivacyPolicyScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return DsPage(
+    final DsColors c = DsColors.of(context);
+    return DsScreen(
       title: 'Privacy policy',
+      backSize: 46,
       maxWidth: 640,
-      children: [
-        const DsHeading(
-          'Orbitly privacy policy',
-          subtitle: 'Updated October 17, 2026',
-        ),
-        for (final section in sections) ...[
-          Semantics(
-            header: true,
-            child: Text(section.$1, style: AppType.headline),
+      gap: AppSpace.lg,
+      topGap: AppSpace.lg,
+      children: <Widget>[
+        const DsFootnote('Orbitly privacy policy · Updated October 17, 2026'),
+        for (final (String title, String text) in sections)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Semantics(header: true, child: Text(title, style: AppType.body.copyWith(color: c.text))),
+              const SizedBox(height: 6),
+              // Not SelectableText: it keeps 3 px free for a cursor, and lines break too early.
+              SelectionArea(
+                child: ExactLines(
+                  lineHeight: MediaQuery.textScalerOf(context).scale(13) * 1.55,
+                  child: Text(text, style: AppType.secondary.copyWith(height: 1.55, color: c.textSecondary)),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: AppSpace.sm),
-          SelectableText(
-            section.$2,
-            style: AppType.body.copyWith(
-              fontWeight: FontWeight.w500,
-              height: 1.5,
-              color: cs.onSurface,
-            ),
-          ),
-          const SizedBox(height: AppSpace.xxl),
-        ],
       ],
     );
   }

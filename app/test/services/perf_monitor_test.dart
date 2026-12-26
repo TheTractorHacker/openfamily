@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:openfamily/screens/performance_screen.dart';
 import 'package:openfamily/screens/settings_screen.dart' show VersionTapCounter;
 import 'package:openfamily/services/perf/perf_monitor.dart';
+import 'package:openfamily/widgets/ds/ds.dart';
 
 void main() {
   group('frame summary', () {
@@ -243,7 +244,7 @@ void main() {
       await tester.pump();
       expect(m.frames, 0);
       // Switch recording on.
-      await tester.tap(find.byType(Switch));
+      await tester.tap(find.byType(DsToggle));
       await tester.pump();
       expect(m.recording, isTrue);
       await tester.pumpWidget(const SizedBox());

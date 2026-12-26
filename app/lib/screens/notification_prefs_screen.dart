@@ -4,9 +4,9 @@ import '../services/api_client.dart';
 import '../services/notification_prefs_service.dart';
 import '../services/place_alert_rules_service.dart';
 import 'place_alert_rules_screen.dart';
-import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
-import 'security_widgets.dart';
+import '../widgets/settings_parts.dart';
+import 'security_widgets.dart' show LoadStateView, errorText;
 
 /// Which alerts the signed-in user receives about one member. SOS alerts are
 /// always delivered and cannot be switched off here.
@@ -113,12 +113,12 @@ class _NotificationPrefsScreenState extends State<NotificationPrefsScreen> {
   Widget build(BuildContext context) {
     final NotificationPrefs? p = _prefs;
     final String name = widget.memberName;
-    return SecurityPage(
-      title: 'Notifications',
-      heading: 'Alerts about $name',
-      subtitle: 'Choose what you are told about $name. This only affects '
-          'your own phone.',
+    return DsScreen(
+      title: 'Alerts about $name',
+      backSize: 46,
       children: <Widget>[
+        SettingsIntro('Choose what you are told about $name. This only affects your own phone.'),
+        const SettingsNotice('SOS alerts are always delivered, whatever you choose here.'),
         if (p == null)
           LoadStateView(error: _loadError, onRetry: _load)
         else ...<Widget>[
@@ -126,17 +126,14 @@ class _NotificationPrefsScreenState extends State<NotificationPrefsScreen> {
             DsToggleRow(
               title: 'Mute all except SOS',
               subtitle: 'Silence everything below for $name',
-              icon: Icons.notifications_off_outlined,
               value: p.muted,
               onChanged: _saving ? null : (v) => _apply(p.copyWith(muted: v)),
             ),
           ]),
-          const SizedBox(height: AppSpace.lg),
           DsRowGroup(children: <Widget>[
             DsToggleRow(
               title: 'Arrivals',
               subtitle: 'When $name arrives at a place',
-              icon: Icons.login_rounded,
               value: p.arrivals,
               onChanged: _saving || p.muted
                   ? null
@@ -145,7 +142,6 @@ class _NotificationPrefsScreenState extends State<NotificationPrefsScreen> {
             DsToggleRow(
               title: 'Departures',
               subtitle: 'When $name leaves a place',
-              icon: Icons.logout_rounded,
               value: p.departures,
               onChanged: _saving || p.muted
                   ? null
@@ -154,7 +150,6 @@ class _NotificationPrefsScreenState extends State<NotificationPrefsScreen> {
             DsToggleRow(
               title: 'Low battery',
               subtitle: "When $name's phone battery is low",
-              icon: Icons.battery_alert_outlined,
               value: p.lowBattery,
               onChanged: _saving || p.muted
                   ? null
@@ -163,19 +158,16 @@ class _NotificationPrefsScreenState extends State<NotificationPrefsScreen> {
             DsToggleRow(
               title: 'Driving and speeding',
               subtitle: 'Fast driving or hard events while $name drives',
-              icon: Icons.directions_car_outlined,
+              minHeight: 70,
               value: p.driving,
               onChanged: _saving || p.muted
                   ? null
                   : (v) => _apply(p.copyWith(driving: v)),
             ),
-          ]),
-          const SizedBox(height: AppSpace.lg),
-          DsRowGroup(children: <Widget>[
             DsListRow(
-              leading: DsListRow.iconTile(context, Icons.place_outlined),
               title: 'Choose by place',
               subtitle: 'Arrivals only, departures only or off for a place',
+              minHeight: 70,
               chevron: true,
               semanticLabel: 'Per-place alerts for $name',
               onTap: () => Navigator.of(context).push(
@@ -189,14 +181,12 @@ class _NotificationPrefsScreenState extends State<NotificationPrefsScreen> {
               ),
             ),
           ]),
-          const SizedBox(height: AppSpace.lg),
           DsRowGroup(children: <Widget>[
             DsToggleRow(
               title: 'Quiet hours',
               subtitle: p.hasQuietHours
                   ? '${p.quietStart} to ${p.quietEnd}, no alerts except SOS'
                   : 'Pause these alerts during set hours',
-              icon: Icons.bedtime_outlined,
               value: p.hasQuietHours,
               onChanged: _saving || p.muted
                   ? null
@@ -204,31 +194,15 @@ class _NotificationPrefsScreenState extends State<NotificationPrefsScreen> {
                       ? p.copyWith(quietStart: '22:00', quietEnd: '07:00')
                       : p.copyWith(clearQuiet: true)),
             ),
-            if (p.hasQuietHours) ...<Widget>[
-              DsListRow(
-                leading: DsListRow.iconTile(context, Icons.nights_stay_outlined),
-                title: 'From',
-                subtitle: p.quietStart,
-                chevron: true,
-                semanticLabel: 'Quiet hours start, ${p.quietStart}',
-                onTap: _saving ? null : () => _pickTime(true),
+            if (p.hasQuietHours)
+              QuietTimesRow(
+                from: p.quietStart!,
+                until: p.quietEnd!,
+                onFrom: _saving ? null : () => _pickTime(true),
+                onUntil: _saving ? null : () => _pickTime(false),
               ),
-              DsListRow(
-                leading: DsListRow.iconTile(context, Icons.wb_sunny_outlined),
-                title: 'Until',
-                subtitle: p.quietEnd,
-                chevron: true,
-                semanticLabel: 'Quiet hours end, ${p.quietEnd}',
-                onTap: _saving ? null : () => _pickTime(false),
-              ),
-            ],
           ]),
-          const SizedBox(height: AppSpace.lg),
-          const Callout(
-            icon: Icons.sos_rounded,
-            text: 'SOS alerts are always delivered, whatever you choose here.',
-          ),
-          if (_saveError != null) ErrorText(_saveError!),
+          if (_saveError != null) DsMessage(_saveError!, topGap: 0),
         ],
       ],
     );

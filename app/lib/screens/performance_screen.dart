@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import '../services/perf/perf_monitor.dart';
 import '../services/session_diary.dart';
 import '../theme/app_theme.dart';
+import '../widgets/ds/ds.dart';
+import '../widgets/settings_parts.dart';
 
 /// Hidden developer screen (Settings > tap the version row 7 times).
 ///
@@ -54,97 +56,126 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
 
   String _f(double v) => v.toStringAsFixed(1);
 
+  /// 5214 as "5,214".
+  static String _count(int n) =>
+      n.toString().replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (Match m) => '${m[1]},');
+
   @override
   Widget build(BuildContext context) {
-    final TextTheme tt = Theme.of(context).textTheme;
-    final ColorScheme cs = Theme.of(context).colorScheme;
     final pm = _m.wsPerMinute;
     final int? startup = _m.startupMs;
+    final Widget copy = DsPillButton(label: 'Copy report', height: 52, fontSize: 16, onPressed: _copy);
+    final Widget reset = DsPillButton.secondary(label: 'Reset', height: 52, onPressed: () => setState(_m.reset));
 
-    Widget head(String t) => Padding(
-          padding: const EdgeInsets.fromLTRB(0, AppSpace.lg, 0, AppSpace.xs),
-          child: Text(t, style: tt.titleSmall),
-        );
-    Widget line(String t) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2),
-          child: Text(t, style: tt.bodyMedium?.copyWith(fontFeatures: const [
-            FontFeature.tabularFigures(),
-          ])),
-        );
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('Performance')),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(AppSpace.lg),
+    return DsScreen(
+      title: 'Performance',
+      backSize: 46,
+      gap: AppSpace.s10,
+      topGap: AppSpace.s10,
+      bottomPadding: AppSpace.xxl,
+      children: <Widget>[
+        const DsFootnote('Numbers stay in memory on this phone. Nothing is saved or sent.'),
+        DsRowGroup(
           children: <Widget>[
-            Text(
-              'Numbers stay in memory on this phone. Nothing is saved or sent.',
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Record details'),
-              subtitle: const Text(
-                  'Rebuilds, requests and WebSocket counts. Frame timing is '
-                  'always summarised.'),
+            DsToggleRow(
+              title: 'Record details',
+              subtitle: 'Rebuilds, requests and WebSocket counts. Frame timing is always summarised.',
+              minHeight: 86,
               value: _m.recording,
               onChanged: (bool v) => setState(() => _m.recording = v),
             ),
-            Row(
-              children: <Widget>[
-                FilledButton.icon(
-                  onPressed: _copy,
-                  icon: const Icon(Icons.copy),
-                  label: const Text('Copy report'),
-                ),
-                const SizedBox(width: AppSpace.md),
-                OutlinedButton(
-                  onPressed: () => setState(_m.reset),
-                  child: const Text('Reset'),
-                ),
-              ],
-            ),
-            head('Startup'),
-            line(startup == null
-                ? 'Process start to first frame: n/a'
-                : 'Process start to first frame: $startup ms'),
-            for (final StartupStep s in _m.startupSteps)
-              line('  ${s.name}: ${s.ms} ms'),
-            head('Frames'),
-            line('${_m.frames} frames at ${_m.refreshHzSeen.toStringAsFixed(0)}'
-                ' Hz (budget ${_f(_m.budgetMs)} ms)'),
-            line('Build p50/p90/p99: ${_f(_m.buildPercentileMs(50))} / '
-                '${_f(_m.buildPercentileMs(90))} / '
-                '${_f(_m.buildPercentileMs(99))} ms'),
-            line('Raster p50/p90/p99: ${_f(_m.rasterPercentileMs(50))} / '
-                '${_f(_m.rasterPercentileMs(90))} / '
-                '${_f(_m.rasterPercentileMs(99))} ms'),
-            line('Janky: ${_m.jankyFrames} (${_f(_m.jankPercent)}%)'),
-            head('Slowest frames (build / raster, screen)'),
-            if (_m.slowest.isEmpty) line('none yet'),
-            for (final SlowFrame s in _m.slowest)
-              line('${_f(s.buildMs)} / ${_f(s.rasterMs)} ms  ${s.route}'),
-            head('Rebuilds'),
-            if (!_m.recording)
-              line('Turn on Record details.')
-            else if (_m.rebuilds.isEmpty)
-              line('none yet'),
-            for (final MapEntry<String, int> e in (_m.rebuilds.entries.toList()
-              ..sort((a, b) => b.value.compareTo(a.value))))
-              line('${e.key}: ${e.value}'),
-            head('WebSocket'),
-            line('Received ${_m.wsReceived}, applied ${_m.wsApplied}, '
-                'UI updates ${_m.wsUiUpdates}'),
-            line('Per minute: ${_f(pm.received)} received, '
-                '${_f(pm.applied)} applied, ${_f(pm.ui)} UI'),
-            head('HTTP requests'),
-            if (_m.endpointStats().isEmpty) line('none yet'),
-            for (final EndpointStats s in _m.endpointStats())
-              line('${s.endpoint}  n=${s.count} err=${s.errors} '
-                  'p50=${s.p50} p90=${s.p90} max=${s.max} ms'),
           ],
         ),
+        if (settingsLargeText(context)) ...<Widget>[
+          copy,
+          reset,
+        ] else
+          Row(
+            children: <Widget>[
+              Expanded(flex: 2, child: copy),
+              const SizedBox(width: AppSpace.s10),
+              Expanded(child: reset),
+            ],
+          ),
+        _Numbers('Startup', <String>[
+          startup == null
+              ? 'Process start to first frame: n/a'
+              : 'Process start to first frame: $startup ms',
+          for (final StartupStep s in _m.startupSteps) '  ${s.name}: ${s.ms} ms',
+        ]),
+        _Numbers('Frames', <String>[
+          '${_count(_m.frames)} frames at ${_m.refreshHzSeen.toStringAsFixed(0)}'
+              ' Hz (budget ${_f(_m.budgetMs)} ms)',
+          'Build p50/p90/p99: ${_f(_m.buildPercentileMs(50))} / '
+              '${_f(_m.buildPercentileMs(90))} / '
+              '${_f(_m.buildPercentileMs(99))} ms',
+          'Raster p50/p90/p99: ${_f(_m.rasterPercentileMs(50))} / '
+              '${_f(_m.rasterPercentileMs(90))} / '
+              '${_f(_m.rasterPercentileMs(99))} ms',
+          'Janky: ${_count(_m.jankyFrames)} (${_f(_m.jankPercent)}%)',
+        ]),
+        _Numbers('Slowest frames (build / raster, screen)', <String>[
+          if (_m.slowest.isEmpty) 'none yet',
+          for (final SlowFrame s in _m.slowest)
+            '${_f(s.buildMs)} / ${_f(s.rasterMs)} ms  ${s.route}',
+        ]),
+        _Numbers('Rebuilds', <String>[
+          if (!_m.recording)
+            'Turn on Record details.'
+          else if (_m.rebuilds.isEmpty)
+            'none yet',
+          for (final MapEntry<String, int> e in (_m.rebuilds.entries.toList()
+            ..sort((a, b) => b.value.compareTo(a.value))))
+            '${e.key}: ${e.value}',
+        ]),
+        _Numbers('WebSocket', <String>[
+          'Received ${_m.wsReceived}, applied ${_m.wsApplied}, '
+              'UI updates ${_m.wsUiUpdates}',
+          'Per minute: ${_f(pm.received)} received, '
+              '${_f(pm.applied)} applied, ${_f(pm.ui)} UI',
+        ]),
+        _Numbers('HTTP requests', <String>[
+          if (_m.endpointStats().isEmpty) 'none yet',
+          for (final EndpointStats s in _m.endpointStats())
+            // Nearly all are GETs: only another method is named.
+            '${s.endpoint.startsWith('GET ') ? s.endpoint.substring(4) : s.endpoint}  n=${s.count} err=${s.errors} '
+                'p50=${s.p50} p90=${s.p90} max=${s.max} ms',
+        ]),
+      ],
+    );
+  }
+}
+
+/// One card of numbers: a small title over plain lines.
+class _Numbers extends StatelessWidget {
+  const _Numbers(this.title, this.lines);
+
+  final String title;
+  final List<String> lines;
+
+  @override
+  Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
+    return DsCard(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.s14, vertical: AppSpace.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Semantics(
+            header: true,
+            child: Text(title, style: AppType.label.copyWith(height: 18 / 13, color: c.text)),
+          ),
+          const SizedBox(height: 6),
+          for (final String l in lines)
+            Text(
+              l,
+              style: AppType.helper.copyWith(
+                height: 19 / 12,
+                color: c.textSecondary,
+                fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+              ),
+            ),
+        ],
       ),
     );
   }

@@ -7,8 +7,11 @@ import '../models/user_profile.dart';
 import '../services/api_client.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
-import 'security_widgets.dart' show SecurePasswordField;
+import '../models/security_models.dart' show AccountInfo;
 import '../services/error_copy.dart';
+import '../services/security_api.dart';
+import 'change_password_screen.dart';
+import 'security_widgets.dart' show errorText;
 
 /// The authenticated user's account profile and private profile photo.
 ///
@@ -16,7 +19,10 @@ import '../services/error_copy.dart';
 /// platform supports it, and uploaded as raw authenticated bytes. This screen
 /// intentionally does not use a public avatar URL or persist a local file path.
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key});
+  const ProfileScreen({super.key, this.securityApi = const ApiSecurityApi()});
+
+  /// Behind "Change password".
+  final SecurityApi securityApi;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -28,11 +34,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final ImagePicker _imagePicker = ImagePicker();
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _phoneController = TextEditingController();
-  final TextEditingController _currentPasswordController =
-      TextEditingController();
-  final TextEditingController _newPasswordController = TextEditingController();
-  final TextEditingController _confirmPasswordController =
-      TextEditingController();
 
   UserProfile? _profile;
   Uint8List? _avatarBytes;
@@ -45,8 +46,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String? _error;
   String? _avatarError;
   String? _nameError;
-  String? _passwordError;
-  bool _passwordSaving = false;
+  bool _openingPassword = false;
 
   @override
   void initState() {
@@ -58,57 +58,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void dispose() {
     _nameController.dispose();
     _phoneController.dispose();
-    _currentPasswordController.dispose();
-    _newPasswordController.dispose();
-    _confirmPasswordController.dispose();
     super.dispose();
   }
 
+  /// The change-password page asks for a code when two-factor is on, so find that out first.
   Future<void> _changePassword() async {
-    final String current = _currentPasswordController.text;
-    final String next = _newPasswordController.text;
-    final String confirm = _confirmPasswordController.text;
-    if (current.isEmpty || next.isEmpty || confirm.isEmpty) {
-      setState(() => _passwordError = 'Fill in all password fields.');
-      return;
-    }
-    if (next.length < 8) {
-      setState(() => _passwordError = 'New password must be at least 8 characters.');
-      return;
-    }
-    if (next != confirm) {
-      setState(() => _passwordError = 'New passwords do not match.');
-      return;
-    }
-    setState(() {
-      _passwordSaving = true;
-      _passwordError = null;
-    });
+    if (_openingPassword) return;
+    setState(() => _openingPassword = true);
     try {
-      await ApiClient.changePassword(
-        currentPassword: current,
-        newPassword: next,
+      final AccountInfo account = await widget.securityApi.getAccount();
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<Object?>(
+          builder: (_) => ChangePasswordScreen(totpEnabled: account.totpEnabled, api: widget.securityApi),
+        ),
       );
-      if (!mounted) return;
-      _currentPasswordController.clear();
-      _newPasswordController.clear();
-      _confirmPasswordController.clear();
-      setState(() => _passwordSaving = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Password updated. Other devices will need to sign in again.')),
-      );
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _passwordSaving = false;
-        _passwordError = e.message;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _passwordSaving = false;
-        _passwordError = 'Could not change password. Try again.';
-      });
+    } on SessionExpiredException {
+      // ApiClient has already started the root redirect to login.
+      return;
+    } catch (error) {
+      if (mounted) _showSnackBar(errorText(error));
+    } finally {
+      if (mounted) setState(() => _openingPassword = false);
     }
   }
 
@@ -432,183 +403,105 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final UserProfile? profile = _profile;
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final bool locked = _nameSaving || _avatarSaving;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Profile')),
-      body: SafeArea(
-        child: _loading
+    if (_loading || profile == null) {
+      return DsScreen(
+        title: 'Profile',
+        backSize: 46,
+        body: _loading
             ? const DsSkeletonList(rows: 4, avatar: true)
-            : profile == null
-                ? _ProfileLoadError(message: _error, onRetry: _loadProfile)
-                : RefreshIndicator(
-                    onRefresh: _loadProfile,
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 560),
-                        child: ListView(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          padding: const EdgeInsets.fromLTRB(
-                            AppSpace.xxl,
-                            AppSpace.xl,
-                            AppSpace.xxl,
-                            AppSpace.xxxl,
-                          ),
-                          children: [
-                            _AvatarEditor(
-                              name: profile.name,
-                              avatarBytes: _pendingAvatarBytes ?? _avatarBytes,
-                              saving: _avatarSaving,
-                            ),
-                            const SizedBox(height: AppSpace.lg),
-                            Wrap(
-                              alignment: WrapAlignment.center,
-                              spacing: AppSpace.sm,
-                              runSpacing: AppSpace.sm,
-                              children: [
-                                DsPillButton(
-                                  style: DsPillStyle.tonal,
-                                  onPressed:
-                                      locked ? null : _chooseAndUploadAvatar,
-                                  icon: Icons.photo_library_outlined,
-                                  label: !profile.hasAvatar
-                                      ? 'Add photo'
-                                      : 'Change photo',
-                                ),
-                                if (profile.hasAvatar)
-                                  DsPillButton(
-                                    style: DsPillStyle.outlined,
-                                    onPressed: locked ? null : _removeAvatar,
-                                    icon: Icons.delete_outline,
-                                    label: 'Remove photo',
-                                  ),
-                              ],
-                            ),
-                            if (_avatarError != null) ...[
-                              const SizedBox(height: AppSpace.lg),
-                              _AvatarError(
-                                message: _avatarError!,
-                                onRetry: _loadProfile,
-                              ),
-                            ],
-                            _section('About you', first: true),
-                            TextField(
-                              controller: _nameController,
-                              enabled: !locked,
-                              textCapitalization: TextCapitalization.words,
-                              onChanged: _onNameChanged,
-                              decoration:
-                                  const InputDecoration(labelText: 'Name'),
-                            ),
-                            const SizedBox(height: AppSpace.md),
-                            TextField(
-                              controller: _phoneController,
-                              enabled: !locked,
-                              keyboardType: TextInputType.phone,
-                              onChanged: _onNameChanged,
-                              decoration: const InputDecoration(
-                                labelText: 'Phone (SMS alerts)',
-                                hintText: '+15551234567',
-                              ),
-                            ),
-                            if (_nameError != null) DsMessage(_nameError!),
-                            const SizedBox(height: AppSpace.md),
-                            DsBusyButton(
-                              label: 'Save changes',
-                              busy: _nameSaving,
-                              onPressed: locked ? null : _saveName,
-                            ),
-                            _section('Account'),
-                            DsRowGroup(
-                              children: [
-                                DsListRow(
-                                  leading: DsListRow.iconTile(
-                                    context,
-                                    Icons.mail_outline,
-                                  ),
-                                  title: profile.email,
-                                  subtitle: 'Email',
-                                  semanticLabel: 'Email: ${profile.email}',
-                                ),
-                                DsListRow(
-                                  leading: DsListRow.iconTile(
-                                    context,
-                                    Icons.shield_outlined,
-                                  ),
-                                  title: _roleLabel(profile.role),
-                                  subtitle: 'Role',
-                                  semanticLabel:
-                                      'Role: ${_roleLabel(profile.role)}',
-                                ),
-                              ],
-                            ),
-                            _section('Change password'),
-                            SecurePasswordField(
-                              controller: _currentPasswordController,
-                              label: 'Current password',
-                              enabled: !_passwordSaving,
-                            ),
-                            const SizedBox(height: AppSpace.md),
-                            SecurePasswordField(
-                              controller: _newPasswordController,
-                              label: 'New password',
-                              enabled: !_passwordSaving,
-                            ),
-                            const SizedBox(height: AppSpace.md),
-                            SecurePasswordField(
-                              controller: _confirmPasswordController,
-                              label: 'Confirm new password',
-                              enabled: !_passwordSaving,
-                            ),
-                            if (_passwordError != null)
-                              DsMessage(_passwordError!),
-                            const SizedBox(height: AppSpace.md),
-                            DsBusyButton(
-                              label: 'Update password',
-                              busy: _passwordSaving,
-                              style: DsPillStyle.outlined,
-                              onPressed: _changePassword,
-                            ),
-                            _section('Profile photo privacy'),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Icon(
-                                  Icons.lock_outline,
-                                  size: 18,
-                                  color: cs.onSurfaceVariant,
-                                ),
-                                const SizedBox(width: AppSpace.sm),
-                                Expanded(
-                                  child: Text(
-                                    'Your photo is stored privately on your '
-                                    'Orbitly server and shared only with '
-                                    'authenticated family members and platform '
-                                    'administrators.',
-                                    style: AppType.secondary.copyWith(
-                                      color: cs.onSurfaceVariant,
-                                      height: 1.4,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-      ),
+            : _ProfileLoadError(message: _error, onRetry: _loadProfile),
+      );
+    }
+    final bool locked = _nameSaving || _avatarSaving;
+    return DsScreen(
+      title: 'Profile',
+      backSize: 46,
+      onRefresh: _loadProfile,
+      children: <Widget>[
+        _AvatarEditor(
+          name: profile.name,
+          avatarBytes: _pendingAvatarBytes ?? _avatarBytes,
+          saving: _avatarSaving,
+        ),
+        // The two photo buttons are raised controls on the page.
+        DsSurface(
+          child: Wrap(
+            alignment: WrapAlignment.center,
+            spacing: AppSpace.sm,
+            runSpacing: AppSpace.sm,
+            children: <Widget>[
+              DsPillButton.small(
+                padding: 17,
+                onPressed: locked ? null : _chooseAndUploadAvatar,
+                label: !profile.hasAvatar ? 'Add photo' : 'Change photo',
+              ),
+              if (profile.hasAvatar)
+                DsPillButton.small(
+                  padding: 17,
+                  style: DsPillStyle.dangerOutline,
+                  onPressed: locked ? null : _removeAvatar,
+                  label: 'Remove photo',
+                ),
+            ],
+          ),
+        ),
+        if (_avatarError != null)
+          _AvatarError(message: _avatarError!, onRetry: _loadProfile),
+        const DsFootnote(
+          'Your photo is stored privately on your Orbitly server and shared only with authenticated family members '
+          'and platform administrators.',
+          center: true,
+        ),
+        const DsSectionHeader('About you'),
+        DsTextField(
+          label: 'Name',
+          controller: _nameController,
+          enabled: !locked,
+          textCapitalization: TextCapitalization.words,
+          onChanged: _onNameChanged,
+        ),
+        DsTextField(
+          label: 'Phone (SMS alerts)',
+          hint: '+15551234567',
+          controller: _phoneController,
+          enabled: !locked,
+          keyboardType: TextInputType.phone,
+          onChanged: _onNameChanged,
+        ),
+        if (_nameError != null) DsMessage(_nameError!, topGap: 0),
+        DsBusyButton(
+          label: 'Save changes',
+          height: 56,
+          busy: _nameSaving,
+          onPressed: locked ? null : _saveName,
+        ),
+        const DsSectionHeader('Account'),
+        DsRowGroup(
+          children: <Widget>[
+            DsListRow(
+              title: profile.email,
+              subtitle: 'Email',
+              semanticLabel: 'Email: ${profile.email}',
+            ),
+            DsListRow(
+              title: _roleLabel(profile.role),
+              subtitle: 'Role',
+              semanticLabel: 'Role: ${_roleLabel(profile.role)}',
+            ),
+            DsListRow(
+              title: 'Change password',
+              subtitle: 'Signs out your other devices',
+              trailing: _openingPassword
+                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                  : null,
+              chevron: !_openingPassword,
+              onTap: _changePassword,
+            ),
+          ],
+        ),
+      ],
     );
   }
-
-  Widget _section(String title, {bool first = false}) => DsSectionHeader(
-        title,
-        padding: EdgeInsets.only(
-          top: first ? AppSpace.xxl : AppSpace.xxxl,
-          bottom: AppSpace.sm,
-        ),
-      );
 
   static String _roleLabel(String role) {
     if (role.isEmpty) return 'Member';
@@ -633,73 +526,48 @@ class _AvatarEditor extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final BrandTheme brand = BrandTheme.of(context);
+    final DsColors c = DsColors.of(context);
     final String initials = _initials(name);
     final String semanticLabel = avatarBytes == null
         ? 'No profile photo. Initials $initials.'
         : 'Profile photo for $name.';
+    final Widget letters = Center(
+      child: Text(
+        initials,
+        // The circle does not grow with the text, so neither do its letters.
+        textScaler: TextScaler.noScaling,
+        style: AppType.pageTitle.copyWith(fontSize: 38, height: 1, color: c.onAccent),
+      ),
+    );
     return Center(
       child: Semantics(
         image: true,
         label: saving ? '$semanticLabel Uploading.' : semanticLabel,
-        child: SizedBox(
-          width: 120,
-          height: 120,
+        excludeSemantics: true,
+        child: Container(
+          width: 104,
+          height: 104,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: c.accent),
+          foregroundDecoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: c.text, width: 3),
+          ),
           child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Container(
-                width: 112,
-                height: 112,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: brand.paper,
-                  border: Border.all(color: brand.accent, width: 3),
-                ),
-                child: ClipOval(
-                  child: avatarBytes == null
-                      ? Center(
-                          child: Text(
-                            initials,
-                            style: TextStyle(
-                              color: brand.accentInk,
-                              fontSize: 38,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        )
-                      : Image.memory(
-                          avatarBytes!,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => Center(
-                            child: Text(
-                              initials,
-                              style: TextStyle(
-                                color: brand.accentInk,
-                                fontSize: 38,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                        ),
-                ),
-              ),
+            fit: StackFit.expand,
+            children: <Widget>[
+              if (avatarBytes == null)
+                letters
+              else
+                Image.memory(avatarBytes!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => letters),
               if (saving)
-                Container(
-                  width: 112,
-                  height: 112,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Colors.black.withValues(alpha: 0.35),
-                  ),
+                ColoredBox(
+                  color: Colors.black.withValues(alpha: 0.35),
                   child: const Center(
                     child: SizedBox(
                       width: 28,
                       height: 28,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 3,
-                        color: Colors.white,
-                      ),
+                      child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white),
                     ),
                   ),
                 ),
@@ -728,11 +596,11 @@ class _AvatarError extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        DsMessage(message),
+      children: <Widget>[
+        DsMessage(message, topGap: 0),
         Align(
           alignment: AlignmentDirectional.centerEnd,
-          child: TextButton(onPressed: onRetry, child: const Text('Retry')),
+          child: DsPillButton.text(label: 'Retry', onPressed: onRetry),
         ),
       ],
     );
