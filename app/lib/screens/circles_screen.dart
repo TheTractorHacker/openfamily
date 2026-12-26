@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/circle.dart';
 import '../services/circle_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/circle_ds.dart';
 import '../widgets/circle_widgets.dart';
 import '../widgets/ds/ds.dart';
 import 'circle_create_screen.dart';
@@ -66,25 +67,24 @@ class _CirclesScreenState extends State<CirclesScreen> {
 
   Future<void> _join() async {
     String draft = '';
-    final String? code = await showDialog<String>(
-      context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('Join a circle'),
-        content: TextField(
-          autofocus: true,
-          textCapitalization: TextCapitalization.characters,
-          onChanged: (String v) => draft = v,
-          decoration: const InputDecoration(
-            labelText: 'Invite code',
-          ),
-        ),
+    final String? code = await showDsDialog<String>(
+      context,
+      builder: (BuildContext ctx) => DsDialog(
+        title: 'Join a circle',
+        titleStyle: AppType.heading,
+        actionsInRow: true,
         actions: <Widget>[
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(draft.trim()),
-              child: const Text('Join')),
+          DsButton.secondary(label: 'Cancel', height: 48, onPressed: () => Navigator.of(ctx).pop()),
+          DsButton(label: 'Join', height: 48, onPressed: () => Navigator.of(ctx).pop(draft.trim())),
+        ],
+        children: <Widget>[
+          DsTextField(
+            label: 'Invite code',
+            autofocus: true,
+            textCapitalization: TextCapitalization.characters,
+            onChanged: (String v) => draft = v,
+            onSubmitted: (String v) => Navigator.of(ctx).pop(v.trim()),
+          ),
         ],
       ),
     );
@@ -112,150 +112,94 @@ class _CirclesScreenState extends State<CirclesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Circles'),
-        actions: <Widget>[
-          IconButton(
-            tooltip: 'Join a circle with a code',
-            constraints: const BoxConstraints(
-              minWidth: kMinTarget,
-              minHeight: kMinTarget,
-            ),
-            icon: const Icon(Icons.vpn_key_outlined),
-            onPressed: _join,
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _create,
-        icon: const Icon(Icons.add),
-        label: const Text('New circle'),
-      ),
-      body: SafeArea(child: _body()),
+    final Widget? state = _state();
+    return DsScreen(
+      title: 'Circles',
+      onRefresh: _load,
+      body: state,
+      actions: <Widget>[
+        DsButton(label: 'New circle', icon: OrbIcons.plus, height: 52, onPressed: _create),
+        DsButton.secondary(label: 'Join with a code', icon: OrbIcons.key, onPressed: _join),
+      ],
+      children: <Widget>[
+        const CircleNote('Each circle sees you only while you share your location with it.'),
+        for (final Circle c in _circles ?? const <Circle>[]) _CircleCard(circle: c, onTap: () => _open(c)),
+      ],
     );
   }
 
-  Widget _body() {
-    if (_loading && _circles == null) {
-      return const DsSkeletonList(rows: 4);
-    }
+  /// What fills the page instead of the list: loading, a failure, or nothing yet.
+  Widget? _state() {
+    if (_loading && _circles == null) return const DsSkeletonList(rows: 4);
     final CircleException? err = _error;
     if (err != null && _circles == null) {
-      return CircleStateMessage(
-        icon: err.offline ? Icons.cloud_off_outlined : Icons.error_outline,
+      return DsErrorState(
+        icon: err.offline ? OrbIcons.cloudOff : OrbIcons.errorCircle,
         title: err.offline ? (err.title ?? 'No connection') : 'Couldn\'t load circles',
-        body: err.message,
-        onAction: _load,
+        message: err.message,
+        onRetry: _load,
       );
     }
-    final List<Circle> circles = _circles ?? <Circle>[];
-    if (circles.isEmpty) {
-      return CircleStateMessage(
-        icon: Icons.group_add_outlined,
+    if ((_circles ?? const <Circle>[]).isEmpty) {
+      return const DsEmptyState(
+        icon: OrbIcons.people,
         title: 'No circles yet',
-        body: 'Create a circle for your family or friends, or join one with '
-            'an invite code.',
-        actionLabel: 'Create a circle',
-        onAction: _create,
+        message: 'Create a circle for your family or friends, or join one with an invite code.',
       );
     }
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView.builder(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(
-          AppSpace.lg,
-          AppSpace.sm,
-          AppSpace.lg,
-          96,
-        ),
-        itemCount: circles.length,
-        itemBuilder: (BuildContext context, int i) => _CircleTile(
-          circle: circles[i],
-          onTap: () => _open(circles[i]),
-        ),
-      ),
-    );
+    return null;
   }
 }
 
-class _CircleTile extends StatelessWidget {
-  const _CircleTile({required this.circle, required this.onTap});
+class _CircleCard extends StatelessWidget {
+  const _CircleCard({required this.circle, required this.onTap});
 
   final Circle circle;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
     final bool sharing = circle.sharingEnabled;
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final String members =
-        '${circle.memberCount} ${circle.memberCount == 1 ? 'member' : 'members'}';
-    return Semantics(
-      button: true,
-      label: '${circle.name}, ${circle.isAdmin ? 'admin' : 'member'}, '
-          '$members, location ${sharing ? 'shared' : 'not shared'}'
-          '${circle.expiresAt != null ? ', ${circleTimeLeftLabel(circle.expiresAt!, DateTime.now().toUtc()).toLowerCase()}' : ''}',
-      excludeSemantics: true,
+    final String people = circlePeople(circle.memberCount);
+    return DsCard(
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
-        child: Material(
-          color: BrandTheme.of(context).sheet,
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(AppRadius.lg),
-            onTap: onTap,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 72),
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpace.md),
-                child: Row(
+      semanticLabel: '${circle.name}, ${circle.isAdmin ? 'admin' : 'member'}, '
+          '$people, location ${sharing ? 'shared' : 'not shared'}'
+          '${circle.expiresAt != null ? ', ${circleTimeLeftLabel(circle.expiresAt!, DateTime.now().toUtc()).toLowerCase()}' : ''}',
+      child: Row(
+        children: <Widget>[
+          CircleTile(circle: circle),
+          const SizedBox(width: AppSpace.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  circle.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppType.headline.copyWith(fontSize: 17, height: 22 / 17, color: c.text),
+                ),
+                Text(
+                  dsMeta(<String>[people, circle.isAdmin ? 'You are an admin' : 'Member']),
+                  style: AppType.secondary.copyWith(height: 18 / 13, color: c.muted),
+                ),
+                const SizedBox(height: AppSpace.sm),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
                   children: <Widget>[
-                    CircleIconAvatar(circle: circle),
-                    const SizedBox(width: AppSpace.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(circle.name,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppType.headline),
-                          const SizedBox(height: AppSpace.xs),
-                          Wrap(
-                            spacing: AppSpace.sm,
-                            runSpacing: AppSpace.xs,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: <Widget>[
-                              RoleBadge(role: circle.role),
-                              if (circle.expiresAt != null)
-                                CircleCountdownChip(expiresAt: circle.expiresAt!),
-                              Text(members,
-                                  style: AppType.secondary
-                                      .copyWith(color: cs.onSurfaceVariant)),
-                              DsStatusChip(
-                                label: sharing ? 'Sharing' : 'Paused',
-                                icon: sharing
-                                    ? Icons.location_on
-                                    : Icons.location_off_outlined,
-                                color: sharing
-                                    ? AppColors.statusGreen
-                                    : AppColors.statusGrey,
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    Icon(Icons.chevron_right, color: cs.onSurfaceVariant),
+                    DsBadge(sharing ? 'Sharing' : 'Paused', tone: sharing ? DsBadgeTone.accent : DsBadgeTone.neutral),
+                    if (circle.expiresAt != null) CircleCountdownChip(expiresAt: circle.expiresAt!),
                   ],
                 ),
-              ),
+              ],
             ),
           ),
-        ),
+          const SizedBox(width: AppSpace.md),
+          Icon(OrbIcons.chevronRight, size: 16, color: c.faint),
+        ],
       ),
     );
   }

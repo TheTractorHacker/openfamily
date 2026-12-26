@@ -60,6 +60,10 @@ class CircleSelection extends ChangeNotifier {
   /// selection and keeps this current, so screens opened on top of it show the same circle.
   static String? activeScope;
 
+  /// Ask the map to show another circle ([kAllCircles] or an id) from a screen that does not own the selection (the
+  /// Circle tab's "Switch"). The map picks it up, applies it like a tap in its own pill, and resets this to null.
+  static final ValueNotifier<String?> requested = ValueNotifier<String?>(null);
+
   final CircleSelectionStore _store;
   List<Circle> _circles = const <Circle>[];
   String? _selected;

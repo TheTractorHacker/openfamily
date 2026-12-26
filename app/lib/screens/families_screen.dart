@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../services/api_client.dart';
 import '../services/family_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/circle_ds.dart';
 import '../widgets/ds/ds.dart';
 import 'invite_screen.dart';
 import 'join_circle_screen.dart';
@@ -99,27 +102,23 @@ class _FamiliesScreenState extends State<FamiliesScreen> {
     // Capture the draft in a local so we don't dispose a TextEditingController
     // while the dialog's exit transition and IME are still running.
     String draft = family.name;
-    final String? name = await showDialog<String>(
-      context: context,
-      builder: (BuildContext context) => AlertDialog(
-        title: const Text('Rename family'),
-        content: TextFormField(
-          initialValue: family.name,
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          onChanged: (String value) => draft = value,
-          decoration: const InputDecoration(
-            labelText: 'Family name',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(draft.trim()),
-            child: const Text('Save'),
+    final String? name = await showDsDialog<String>(
+      context,
+      builder: (BuildContext context) => DsDialog(
+        title: 'Rename family',
+        titleStyle: AppType.heading,
+        actionsInRow: true,
+        actions: <Widget>[
+          DsButton.secondary(label: 'Cancel', height: 48, onPressed: () => Navigator.of(context).pop()),
+          DsButton(label: 'Save', height: 48, onPressed: () => Navigator.of(context).pop(draft.trim())),
+        ],
+        children: <Widget>[
+          DsTextField(
+            label: 'Family name',
+            initialValue: family.name,
+            autofocus: true,
+            textCapitalization: TextCapitalization.words,
+            onChanged: (String value) => draft = value,
           ),
         ],
       ),
@@ -174,30 +173,18 @@ class _FamiliesScreenState extends State<FamiliesScreen> {
 
   Future<void> _leave() async {
     if (_isLastAdmin) {
-      _snack('Promote another admin before you leave.');
+      _snack('Make someone else an admin before you leave.');
       return;
     }
-    final bool? confirmed = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext context) => AlertDialog(
-        title: const Text('Leave this family?'),
-        content: const Text(
-          'You will stop sharing location with this family. You can join '
-          'another family with an invite code, or create a new one.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Leave'),
-          ),
-        ],
-      ),
+    final bool confirmed = await showDsConfirm(
+      context,
+      title: 'Leave this family?',
+      message: 'You will stop sharing location with this family. You can join another family with an invite code, or '
+          'create a new one.',
+      confirmLabel: 'Leave',
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     setState(() => _busy = true);
     try {
       await ApiClient.leaveFamily();
@@ -232,208 +219,225 @@ class _FamiliesScreenState extends State<FamiliesScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Family')),
-      body: SafeArea(child: _body(context)),
-    );
-  }
-
-  Widget _body(BuildContext context) {
-    if (_loading) return const DsSkeletonList(rows: 4);
-    if (_error != null) {
-      return DsErrorState(
-        title: 'Could not load your family',
-        message: _error!,
-        onRetry: _load,
-      );
-    }
-    final FamilyInfo? family = _family;
-    if (family == null) return _NoFamily(onChanged: _load);
-    final BrandTheme brand = BrandTheme.of(context);
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(bottom: AppSpace.xxxl),
+  Future<void> _create() async {
+    String draft = '';
+    final String? name = await showDsDialog<String>(
+      context,
+      builder: (BuildContext context) => DsDialog(
+        title: 'Create a family',
+        titleStyle: AppType.heading,
+        actionsInRow: true,
+        actions: <Widget>[
+          DsButton.secondary(label: 'Cancel', height: 48, onPressed: () => Navigator.of(context).pop()),
+          DsButton(label: 'Create', height: 48, onPressed: () => Navigator.of(context).pop(draft.trim())),
+        ],
         children: <Widget>[
-          DsListRow(
-            leading: Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: brand.accent,
-                borderRadius: BorderRadius.circular(AppRadius.md),
-              ),
-              child: Icon(Icons.group_outlined, color: brand.onAccent),
-            ),
-            title: family.name,
-            subtitle: _roleLabel(family.role),
-            trailing: _isAdmin
-                ? IconButton(
-                    tooltip: 'Rename family',
-                    constraints: const BoxConstraints(
-                      minWidth: kMinTarget,
-                      minHeight: kMinTarget,
-                    ),
-                    onPressed: _busy ? null : _rename,
-                    icon: const Icon(Icons.edit_outlined),
-                  )
-                : null,
-          ),
-          if (_isAdmin)
-            DsListRow(
-              leading: DsListRow.iconTile(context, Icons.person_add_alt_1),
-              title: 'Invite someone',
-              subtitle: 'Share a code so they can join',
-              chevron: true,
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => InviteScreen(circleName: family.name),
-                ),
-              ),
-            ),
-          const DsSectionHeader('Members'),
-          if (_members.isEmpty)
-            const DsEmptyState(
-              icon: Icons.group_outlined,
-              title: 'No members to show',
-              message: 'Pull down to refresh.',
-            ),
-          for (final _FamilyMember member in _members)
-            DsListRow(
-              leading: CircleAvatar(
-                backgroundColor: brand.accent.withValues(alpha: 0.25),
-                foregroundColor: Theme.of(context).colorScheme.onSurface,
-                child: Text(
-                  member.name.isEmpty ? '?' : member.name[0].toUpperCase(),
-                ),
-              ),
-              title: member.name,
-              subtitle: member.id == family.userId ? 'You' : null,
-              trailing: _isAdmin
-                  ? ConstrainedBox(
-                      constraints: const BoxConstraints(minHeight: kMinTarget),
-                      child: DropdownButton<String>(
-                        value: member.role,
-                        underline: const SizedBox.shrink(),
-                        onChanged: _busy
-                            ? null
-                            : (String? role) {
-                                if (role != null) _setRole(member, role);
-                              },
-                        items: const <DropdownMenuItem<String>>[
-                          DropdownMenuItem(value: 'admin', child: Text('Admin')),
-                          DropdownMenuItem(
-                            value: 'member',
-                            child: Text('Member'),
-                          ),
-                          DropdownMenuItem(value: 'child', child: Text('Child')),
-                        ],
-                      ),
-                    )
-                  : DsStatusChip(label: _roleLabel(member.role)),
-            ),
-          const Divider(height: AppSpace.xxl),
-          DsListRow(
-            leading: DsListRow.iconTile(
-              context,
-              Icons.logout,
-              color: _isLastAdmin ? AppColors.statusGrey : AppColors.sosRed,
-            ),
-            title: 'Leave family',
-            destructive: !_isLastAdmin,
-            subtitle:
-                _isLastAdmin ? 'Promote another admin before you leave.' : null,
-            onTap: (_busy || _isLastAdmin) ? null : _leave,
+          DsTextField(
+            label: 'Family name (optional)',
+            hint: 'My Family',
+            autofocus: true,
+            textCapitalization: TextCapitalization.words,
+            onChanged: (String value) => draft = value,
           ),
         ],
       ),
     );
+    if (name == null) return;
+    try {
+      await ApiClient.createFamily(name.isEmpty ? 'My Family' : name);
+      if (mounted) unawaited(_load());
+    } on ApiException catch (e) {
+      if (mounted) _snack(e.message);
+    }
   }
-}
 
-class _NoFamily extends StatelessWidget {
-  const _NoFamily({required this.onChanged});
+  Future<void> _join() async {
+    final bool? joined = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(builder: (_) => const JoinCircleScreen()),
+    );
+    if (joined == true && mounted) unawaited(_load());
+  }
 
-  final VoidCallback onChanged;
+  Future<void> _pickRole(_FamilyMember m) async {
+    final String? role = await showDsPicker<String>(
+      context,
+      title: 'Role of ${m.name}',
+      selected: m.role,
+      options: const <String, String>{'admin': 'Admin', 'member': 'Member', 'child': 'Child'},
+    );
+    if (role != null && mounted) await _setRole(m, role);
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const DsHeading(
-            'You are not in a family yet',
-            subtitle: 'Create a family to invite people, or join one with a '
-                'code.',
-            center: true,
+    final FamilyInfo? family = _family;
+    if (_loading || _error != null) {
+      return DsScreen(
+        title: 'Family',
+        body: _loading
+            ? const DsSkeletonList(rows: 4)
+            : DsErrorState(title: 'Could not load your family', message: _error!, onRetry: _load),
+      );
+    }
+    if (family == null) return _noFamily();
+    return DsScreen(
+      title: 'Family',
+      onRefresh: _load,
+      actions: <Widget>[
+        if (_isAdmin) ...<Widget>[
+          DsButton(
+            label: 'Invite someone',
+            icon: OrbIcons.personAddLow,
+            height: 52,
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => InviteScreen(circleName: family.name)),
+            ),
           ),
-          DsPillButton(
-            label: 'Create a family',
-            onPressed: 
-            () async {
-              String draft = '';
-              final String? name = await showDialog<String>(
-                context: context,
-                builder: (BuildContext context) {
-                  return AlertDialog(
-                    title: const Text('Create a family'),
-                    content: TextFormField(
-                      autofocus: true,
-                      textCapitalization: TextCapitalization.words,
-                      onChanged: (String value) => draft = value,
-                      decoration: const InputDecoration(
-                        labelText: 'Family name (optional)',
-                        hintText: 'My Family',
-                      ),
-                    ),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        child: const Text('Cancel'),
-                      ),
-                      FilledButton(
-                        onPressed: () =>
-                            Navigator.of(context).pop(draft.trim()),
-                        child: const Text('Create'),
-                      ),
-                    ],
-                  );
-                },
-              );
-              if (name == null) return;
-              try {
-                await ApiClient.createFamily(
-                  name.isEmpty ? 'My Family' : name,
-                );
-                onChanged();
-              } on ApiException catch (e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(e.message)),
-                  );
-                }
-              }
-            },
-          ),
-          const SizedBox(height: AppSpace.sm),
-          DsPillButton(
-            label: 'Join with a code',
-            style: DsPillStyle.outlined,
-            onPressed: () async {
-              final bool? joined = await Navigator.of(context).push<bool>(
-                MaterialPageRoute<bool>(
-                  builder: (_) => const JoinCircleScreen(),
-                ),
-              );
-              if (joined == true) onChanged();
-            },
-          ),
+          const CircleNote('Share a code so they can join.', center: true, line: 18),
         ],
+      ],
+      children: <Widget>[
+        DsRowGroup(
+          metrics: DsRowMetrics.roomy,
+          children: <Widget>[
+            DsListRow(
+              leading: circleTile(context, OrbIcons.people, tone: DsTileTone.accent),
+              title: family.name,
+              subtitle: switch (family.role) {
+                'admin' => 'You are an admin',
+                'child' => 'Child',
+                _ => 'Member',
+              },
+              trailing: _isAdmin
+                  ? CircleSquareButton(icon: OrbIcons.pencil, tooltip: 'Rename family', onPressed: _busy ? null : _rename)
+                  : null,
+            ),
+          ],
+        ),
+        ...circleSection('Members and roles'),
+        if (_members.isEmpty)
+          const CircleNote('No members to show. Pull down to refresh.')
+        else
+          DsRowGroup(
+            metrics: DsRowMetrics.roomy,
+            children: <Widget>[
+              for (final _FamilyMember m in _members)
+                DsListRow(
+                  leading: CirclePersonAvatar(id: m.id, name: m.name, you: m.id == family.userId),
+                  title: m.name,
+                  subtitle: m.id == family.userId ? 'You' : null,
+                  trailing: _isAdmin
+                      ? _RoleButton(
+                          name: m.name,
+                          role: _roleLabel(m.role),
+                          onTap: _busy ? null : () => _pickRole(m),
+                        )
+                      : DsBadge(_roleLabel(m.role)),
+                ),
+            ],
+          ),
+        ...circleSection('Leave'),
+        DsRowGroup(
+          metrics: DsRowMetrics.roomy,
+          children: <Widget>[
+            if (_isLastAdmin)
+              const _LeaveBlockedRow()
+            else
+              DsListRow(
+                leading: circleTile(context, OrbIcons.logout, tone: DsTileTone.danger),
+                title: 'Leave family',
+                destructive: true,
+                onTap: _busy ? null : _leave,
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _noFamily() {
+    final DsColors c = DsColors.of(context);
+    return DsScreen(
+      title: 'Family',
+      actions: <Widget>[
+        DsButton(label: 'Create a family', icon: OrbIcons.plus, height: 52, onPressed: _create),
+        DsButton.secondary(label: 'Join with a code', icon: OrbIcons.key, onPressed: _join),
+      ],
+      children: <Widget>[
+        const DsGap(120),
+        const Center(child: DsHeroIcon(OrbIcons.people, size: 72, iconSize: 32, round: false)),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.s10),
+          child: Text(
+            'You are not in a family yet',
+            textAlign: TextAlign.center,
+            style: AppType.pageTitle.copyWith(fontSize: 22, height: 28 / 22, color: c.text),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.s10),
+          child: Text(
+            'Create a family to invite people, or join one with a code.',
+            textAlign: TextAlign.center,
+            style: AppType.text.copyWith(color: c.muted),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The role of a member with a small arrow: 44 dp, opens the picker.
+class _RoleButton extends StatelessWidget {
+  const _RoleButton({required this.name, required this.role, required this.onTap});
+
+  final String name;
+  final String role;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => DsButton.small(
+        label: role,
+        semanticLabel: 'Role of $name, $role',
+        padding: 13,
+        trailing: Icon(OrbIcons.chevronDownW20, size: 16, color: DsColors.of(context).muted),
+        onPressed: onTap,
+      );
+}
+
+/// "Leave family" while the caller is the only admin: grey, and says what to do first.
+class _LeaveBlockedRow extends StatelessWidget {
+  const _LeaveBlockedRow();
+
+  @override
+  Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
+    const DsRowMetrics m = DsRowMetrics.roomy;
+    return MergeSemantics(
+      child: Semantics(
+        button: true,
+        enabled: false,
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: DsRowScope.maybeOf(context)!.inset, vertical: m.vertical),
+          child: Row(
+            children: <Widget>[
+              if (!DsListRow.compactFor(context)) ...<Widget>[
+                DsIconTile(OrbIcons.logout, color: c.faint),
+                const SizedBox(width: AppSpace.md),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text('Leave family', style: m.title.copyWith(color: c.faint)),
+                    SizedBox(height: m.gap),
+                    Text('Make someone else an admin before you leave.', style: m.detail.copyWith(color: c.muted)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

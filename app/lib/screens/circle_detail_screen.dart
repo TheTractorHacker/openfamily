@@ -13,8 +13,10 @@ import '../services/e2ee/processing_controller.dart';
 import '../services/server_config.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/circle_ds.dart';
 import '../widgets/circle_widgets.dart';
 import '../widgets/add_server_sheet.dart';
+import '../widgets/private_circle_dialog.dart';
 import '../widgets/processing_widgets.dart';
 import '../widgets/trusted_server_prompt.dart';
 import 'processing_screen.dart';
@@ -30,7 +32,7 @@ const Map<String, int> kTempCircleExtensions = <String, int>{
 /// One circle: my sharing switch, members (with role changes and removal for
 /// admins), invite codes (admins), leave and delete.
 class CircleDetailScreen extends StatefulWidget {
-  const CircleDetailScreen({super.key, required this.circle, this.service, this.processing});
+  const CircleDetailScreen({super.key, required this.circle, this.service, this.processing, this.e2ee});
 
   final Circle circle;
   final CircleService? service;
@@ -38,6 +40,10 @@ class CircleDetailScreen extends StatefulWidget {
   /// Server processing of a Private circle (the "Require server processing" switch). Null: the app's own controller
   /// in the real app, nothing in tests and previews that pass a [service].
   final ProcessingController? processing;
+
+  /// The circle's encryption state for tests and previews; the real app asks the server.
+  @visibleForTesting
+  final CircleE2eeState? e2ee;
 
   @override
   State<CircleDetailScreen> createState() => _CircleDetailScreenState();
@@ -97,25 +103,20 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
   }
 
   /// Owner/admin only, Private circles with an approved server key: the one switch.
-  Widget _requireServerCard() {
+  Widget? _requireServerRow() {
     final ProcessingSnapshot? s = _procSnap;
-    if (s == null || !s.isPrivate || !s.iAmAdmin || s.legacy || !(s.hasServerKey || s.assistOn)) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: AppSpace.md),
-      child: DsRowGroup(children: <Widget>[
-        DsToggleRow(
-          key: const Key('circle-require-server'),
-          icon: Icons.dns_outlined,
-          title: ProcessingCopy.requireSwitchTitle,
-          subtitle: ProcessingCopy.requireSwitchShort,
-          info: ProcessingCopy.requireSwitchBody,
-          value: s.required,
-          onChanged: _procBusy ? null : _setRequireServer,
-        ),
-      ]),
+    if (s == null || !s.isPrivate || !s.iAmAdmin || s.legacy || !(s.hasServerKey || s.assistOn)) return null;
+    return DsToggleRow(
+      key: const Key('circle-require-server'),
+      leading: circleTile(context, OrbIcons.shieldCheck),
+      title: ProcessingCopy.requireSwitchTitle,
+      subtitle: "Everyone's location goes to your server and members cannot turn it off.",
+      value: s.required,
+      onChanged: _procBusy ? null : _setRequireServer,
     );
   }
-  CircleE2eeState? _e2eeState;
+
+  late CircleE2eeState? _e2eeState = widget.e2ee;
   bool _e2eeBusy = false;
 
   Future<void> _loadE2ee() async {
@@ -169,12 +170,7 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
                 context: context,
                 builder: (BuildContext ctx) => PrivateModeChoiceDialog(message: _privateOnMessage))) !=
             null)
-        : await showDsConfirm(
-      context,
-      title: 'Make this a private circle?',
-      message: _privateOnMessage,
-      confirmLabel: 'Turn on',
-    );
+        : await PrivateCircleDialog.show(context);
     if (!ok || !mounted) return;
     setState(() => _e2eeBusy = true);
     try {
@@ -229,79 +225,82 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
     }
   }
 
-  Widget _deliveryRow() {
-    if (!_circle.isPrivate) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: AppSpace.md),
-      child: DsRowGroup(
-        children: <Widget>[
-          DsListRow(
-            key: const Key('circle-why-cant-i-see'),
-            leading: DsListRow.iconTile(context, Icons.help_outline),
-            title: "Why can't I see everyone?",
-            subtitle: 'See who is sending updates',
-            chevron: true,
-            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DeliveryScreen(circle: _circle))),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _deliveryRow() => DsListRow(
+        key: const Key('circle-why-cant-i-see'),
+        leading: circleTile(context, OrbIcons.help),
+        title: "Why can't I see everyone?",
+        subtitle: 'See who is sending updates',
+        chevron: true,
+        onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DeliveryScreen(circle: _circle))),
+      );
 
   Future<void> _addServer() async {
     await showAddServerSheet(context, circle: _circle);
     await _loadE2ee();
   }
 
-  Widget _privateCard() {
-    final CircleE2eeState? st = _e2eeState;
-    if (st == null || !_circle.isAdmin) return _deliveryRow();
-    return Column(children: <Widget>[_privateCardBody(st), _deliveryRow()]);
+  /// The Privacy card. Encryption and server rows are for admins; "Why can't I see everyone?"
+  /// is for every member of a Private circle.
+  List<Widget> _privacy() {
+    final CircleE2eeState? st = _circle.isAdmin ? _e2eeState : null;
+    final Widget? require = _requireServerRow();
+    final List<Widget> rows = <Widget>[
+      if (st != null) _privateRow(st),
+      if (st != null && st.isPrivate) _serverRow(),
+      if (require != null) require,
+      if (_circle.isPrivate) _deliveryRow(),
+    ];
+    if (rows.isEmpty) return const <Widget>[];
+    return <Widget>[
+      ...circleSection('Privacy'),
+      DsRowGroup(metrics: DsRowMetrics.roomy, children: rows),
+    ];
   }
 
-  Widget _privateCardBody(CircleE2eeState st) {
-    return Padding(
-      padding: const EdgeInsets.only(top: AppSpace.md),
-      child: DsRowGroup(
-        children: <Widget>[
-          DsToggleRow(
-            icon: st.isPrivate ? Icons.lock : Icons.lock_open,
-            title: 'Private circle',
-            subtitle: st.isPrivate
-                ? (_circle.e2eeServerMember
-                    ? 'Old mode: the server can read it'
-                    : _circle.serverAssist
-                        ? 'On: the server reads members who use it'
-                        : 'On: only members can read locations')
-                : 'Off: locations are not encrypted for the server',
-            info: st.isPrivate
-                ? (_circle.e2eeServerMember
-                    ? 'OLD TRUSTED-SERVER MODE: the Orbitly server can read this circle (every member allowed it). An admin can upgrade it under Encryption keys > Server processing.'
-                    : 'Positions, history, places and events are end-to-end encrypted: only the members can read them, '
-                        'except the data of members who use server processing, which the server can read too. '
-                        'Each member\'s own setting is under Encryption keys > Server processing. Chat is always end-to-end encrypted.\n\n'
-                        'A private circle cannot be switched back to normal mode. If you need a normal circle, create a new one.')
-                : 'Turning it on encrypts locations so the server cannot read them. Some server features are not available in private circles.',
-            infoTitle: 'Private circle',
-            value: st.isPrivate,
-            onChanged: (_e2eeBusy || st.isPrivate) ? null : _togglePrivate,
-          ),
-          if (st.isPrivate)
-            DsListRow(
-              key: const Key('circle-add-server'),
-              leading: DsListRow.iconTile(context, _circle.myLaneServer ? Icons.check_circle_outline : Icons.dns_outlined),
-              title: _circle.myLaneServer ? 'Server is processing' : 'Add server to this circle',
-              subtitle: _circle.myLaneServer ? 'Your data is kept on the server. Tap to manage.' : 'Keep history, trips and driving reports',
-              info: _circle.myLaneServer
-                  ? 'Your own server keeps your history, trips and driving reports for this circle. Open it to remove the server or see who else uses it.'
-                  : 'Lets your own server keep history, trips and driving reports for this circle. Takes three taps.',
-              chevron: true,
-              onTap: _addServer,
-            ),
-        ],
+  Widget _privateRow(CircleE2eeState st) {
+    if (!st.isPrivate) {
+      return DsToggleRow(
+        leading: circleTile(context, OrbIcons.lockOpen),
+        title: 'Private circle',
+        subtitle: 'Off: locations are not encrypted for the server',
+        info: 'Turning it on encrypts locations so the server cannot read them. Some server features are not available in '
+            'private circles.',
+        value: false,
+        onChanged: _e2eeBusy ? null : _togglePrivate,
+      );
+    }
+    final DsColors c = DsColors.of(context);
+    // A private circle can never go back to normal mode, so this is a fact and not a switch.
+    return DsListRow(
+      leading: circleTile(context, OrbIcons.lock),
+      title: 'Private circle',
+      subtitle: _circle.e2eeServerMember
+          ? 'Old mode: the server can read this circle. This cannot be switched back to a normal circle.'
+          : 'Locations are encrypted. ${_circle.serverAssist ? 'The server can read only the members who use it.' : 'Only members can read them.'} '
+              'This cannot be switched back to a normal circle.',
+      trailing: CircleRowInfo(
+        title: 'Private circle',
+        before: Text('On', style: AppType.label.copyWith(color: c.accentInk)),
+        body: _circle.e2eeServerMember
+            ? 'OLD TRUSTED-SERVER MODE: the Orbitly server can read this circle (every member allowed it). An admin can upgrade it under Encryption keys > Server processing.'
+            : 'Positions, history, places and events are end-to-end encrypted: only the members can read them, '
+                'except the data of members who use server processing, which the server can read too. '
+                'Each member\'s own setting is under Encryption keys > Server processing. Chat is always end-to-end encrypted.\n\n'
+                'A private circle cannot be switched back to normal mode. If you need a normal circle, create a new one.',
       ),
     );
   }
+
+  Widget _serverRow() => DsListRow(
+        key: const Key('circle-add-server'),
+        leading: circleTile(context, OrbIcons.server),
+        title: _circle.myLaneServer ? 'Server is processing' : 'Add server to this circle',
+        subtitle: _circle.myLaneServer
+            ? 'Your history, trips and driving reports are kept on the server. Tap to manage.'
+            : 'Lets your own server keep your history, trips and driving reports for this circle. Takes three taps.',
+        chevron: true,
+        onTap: _addServer,
+      );
 
   @override
   void initState() {
@@ -490,56 +489,48 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
   Future<void> _rename() async {
     String draft = _circle.name;
     String? icon = _circle.icon;
-    final ({String name, String? icon})? edit = await showDialog<({String name, String? icon})>(
-      context: context,
+    final ({String name, String? icon})? edit = await showDsDialog<({String name, String? icon})>(
+      context,
       builder: (BuildContext ctx) => StatefulBuilder(
-        builder: (BuildContext ctx, StateSetter setLocal) => AlertDialog(
-          title: const Text('Edit circle'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+        builder: (BuildContext ctx, StateSetter setLocal) => DsDialog(
+          title: 'Edit circle',
+          titleStyle: AppType.heading,
+          actionsInRow: true,
+          actions: <Widget>[
+            DsButton.secondary(label: 'Cancel', height: 48, onPressed: () => Navigator.of(ctx).pop()),
+            DsButton(
+              label: 'Save',
+              height: 48,
+              onPressed: () => Navigator.of(ctx).pop((name: draft.trim(), icon: icon)),
+            ),
+          ],
+          children: <Widget>[
+            DsTextField(
+              label: 'Circle name',
+              initialValue: _circle.name,
+              autofocus: true,
+              onChanged: (String v) => draft = v,
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                TextFormField(
-                  initialValue: _circle.name,
-                  autofocus: true,
-                  onChanged: (String v) => draft = v,
-                  decoration: const InputDecoration(labelText: 'Circle name'),
-                ),
-                const SizedBox(height: AppSpace.lg),
-                const Text('Icon'),
-                const SizedBox(height: AppSpace.sm),
+                const DsFieldLabel('Icon'),
                 Wrap(
                   spacing: AppSpace.sm,
                   runSpacing: AppSpace.sm,
                   children: <Widget>[
                     for (final String e in kCircleIcons)
-                      Semantics(
-                        button: true,
+                      DsChoiceChip(
+                        label: e,
+                        semanticLabel: 'Icon $e',
+                        height: 48,
                         selected: e == icon,
-                        label: 'Icon $e',
-                        child: ChoiceChip(
-                          showCheckmark: e == icon,
-                          materialTapTargetSize: MaterialTapTargetSize.padded,
-                          label: SizedBox(
-                            width: 32,
-                            height: 32,
-                            child: Center(child: Text(e, style: const TextStyle(fontSize: 22))),
-                          ),
-                          selected: e == icon,
-                          onSelected: (_) => setLocal(() => icon = e),
-                        ),
+                        onTap: () => setLocal(() => icon = e),
                       ),
                   ],
                 ),
               ],
             ),
-          ),
-          actions: <Widget>[
-            TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
-            FilledButton(
-                onPressed: () => Navigator.of(ctx).pop((name: draft.trim(), icon: icon)),
-                child: const Text('Save')),
           ],
         ),
       ),
@@ -578,25 +569,39 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
 
   /// Admin sheet for a temporary circle: extend by a preset, or end it now.
   Future<void> _manageLifetime() async {
-    final String? choice = await showModalBottomSheet<String>(
-      context: context,
-      builder: (BuildContext ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            for (final MapEntry<String, int> p in kTempCircleExtensions.entries)
-              ListTile(
-                leading: const Icon(Icons.more_time),
-                title: Text('Extend by ${p.key}'),
-                onTap: () => Navigator.of(ctx).pop('extend:${p.value}'),
+    final String ends = circleTimeLeftLabel(_circle.expiresAt!, DateTime.now().toUtc());
+    final String? choice = await showDsSheet<String>(
+      context,
+      builder: (BuildContext ctx) => DsSheet(
+        title: 'Temporary circle',
+        children: <Widget>[
+          CircleNote('${_circle.name} ${ends[0].toLowerCase()}${ends.substring(1)}.'),
+          DsRowGroup(
+            nested: true,
+            metrics: DsRowMetrics.roomy,
+            children: <Widget>[
+              for (final MapEntry<String, int> p in kTempCircleExtensions.entries)
+                DsListRow(
+                  leading: circleTile(ctx, OrbIcons.clock),
+                  title: 'Extend by ${p.key}',
+                  onTap: () => Navigator.of(ctx).pop('extend:${p.value}'),
+                ),
+            ],
+          ),
+          DsRowGroup(
+            danger: true,
+            metrics: DsRowMetrics.roomy,
+            children: <Widget>[
+              DsListRow(
+                leading: DsListRow.compactFor(ctx) ? null : const DsIconTile(OrbIcons.stopCircle, tone: DsTileTone.danger),
+                title: 'End now',
+                subtitle: 'Everyone stops seeing each other in this circle right away. This cannot be undone.',
+                destructive: true,
+                onTap: () => Navigator.of(ctx).pop('end'),
               ),
-            ListTile(
-              leading: const Icon(Icons.stop_circle_outlined),
-              title: const Text('End now'),
-              onTap: () => Navigator.of(ctx).pop('end'),
-            ),
-          ],
-        ),
+            ],
+          ),
+        ],
       ),
     );
     if (choice == null || !mounted) return;
@@ -646,143 +651,143 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
     if (mounted) _snack('Code copied to clipboard');
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          (_circle.icon != null ? '${_circle.icon} ' : '') + _circle.name,
-          overflow: TextOverflow.ellipsis,
-        ),
-        actions: <Widget>[
-          if (_circle.isAdmin)
-            IconButton(
-              tooltip: 'Edit circle name and icon',
-              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-              icon: const Icon(Icons.edit_outlined),
-              onPressed: _busy ? null : _rename,
-            ),
-        ],
-      ),
-      body: SafeArea(child: _body()),
-    );
-  }
-
-  Widget _body() {
-    if (_loading && _members.isEmpty) {
-      return const DsSkeletonList(rows: 5);
-    }
-    final CircleException? err = _error;
-    if (err != null && _members.isEmpty) {
-      return CircleStateMessage(
-        icon: err.offline ? Icons.cloud_off_outlined : Icons.error_outline,
-        title: err.offline ? (err.title ?? 'No connection') : 'Couldn\'t load this circle',
-        body: err.message,
-        onAction: _load,
-      );
-    }
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(
-              AppSpace.xxl,
-              AppSpace.lg,
-              AppSpace.xxl,
-              AppSpace.xxxl,
-            ),
+  /// Make admin / make member, or remove: what the admin can do with [m].
+  Future<void> _manage(CircleMember m) async {
+    final String? choice = await showDsSheet<String>(
+      context,
+      builder: (BuildContext ctx) => DsSheet(
+        title: m.name,
+        children: <Widget>[
+          CircleNote(dsMeta(<String>[m.isAdmin ? 'Admin' : 'Member', m.sharingEnabled ? 'Sharing' : 'Paused'])),
+          DsRowGroup(
+            nested: true,
+            metrics: DsRowMetrics.roomy,
             children: <Widget>[
-              if (_circle.expiresAt != null) _lifetimeCard(),
-              _sharingCard(),
-              _privateCard(),
-              _requireServerCard(),
-              _sectionTitle('Members (${_members.length})'),
-              if (_members.isEmpty)
-                const DsEmptyState(
-                  icon: Icons.group_outlined,
-                  title: 'No members to show',
-                )
-              else
-                DsRowGroup(
-                  children: <Widget>[
-                    for (final CircleMember m in _members) _memberRow(m),
-                  ],
-                ),
-              if (_circle.isAdmin) ...<Widget>[
-                _sectionTitle('Invite codes'),
-                ..._inviteSection(),
-              ],
-              const SizedBox(height: AppSpace.xxl),
-              DsPillButton(
-                style: DsPillStyle.outlined,
-                onPressed: _busy ? null : _leave,
-                icon: Icons.logout,
-                label: 'Leave circle',
+              DsListRow(
+                leading: circleTile(ctx, OrbIcons.shieldCheck),
+                title: m.isAdmin ? 'Make member' : 'Make admin',
+                onTap: () => Navigator.of(ctx).pop(m.isAdmin ? 'member' : 'admin'),
               ),
-              if (_circle.isAdmin) ...<Widget>[
-                const SizedBox(height: AppSpace.md),
-                DsPillButton(
-                  style: DsPillStyle.danger,
-                  onPressed: _busy ? null : _delete,
-                  icon: Icons.delete_outline,
-                  label: 'Delete circle',
-                ),
-              ],
             ],
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _sectionTitle(String text) => DsSectionHeader(
-        text,
-        padding: const EdgeInsets.only(
-          top: AppSpace.xl,
-          bottom: AppSpace.sm,
-        ),
-      );
-
-  Widget _lifetimeCard() {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpace.md),
-      child: DsRowGroup(
-        children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.all(AppSpace.md),
-            child: Wrap(
-              spacing: AppSpace.md,
-              runSpacing: AppSpace.sm,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: <Widget>[
-                CircleCountdownChip(expiresAt: _circle.expiresAt!),
-                const Text('Temporary circle'),
-                if (_circle.isAdmin)
-                  TextButton.icon(
-                    onPressed: _busy ? null : _manageLifetime,
-                    icon: const Icon(Icons.timer_outlined),
-                    label: const Text('Extend / End now'),
-                  ),
-              ],
-            ),
+          DsRowGroup(
+            danger: true,
+            metrics: DsRowMetrics.roomy,
+            children: <Widget>[
+              DsListRow(
+                leading: DsListRow.compactFor(ctx) ? null : const DsIconTile(OrbIcons.trashWide, tone: DsTileTone.danger),
+                title: 'Remove from circle',
+                destructive: true,
+                onTap: () => Navigator.of(ctx).pop('remove'),
+              ),
+            ],
           ),
         ],
       ),
+    );
+    if (choice == null || !mounted) return;
+    if (choice == 'remove') {
+      await _remove(m);
+    } else {
+      await _setRole(m, choice);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final CircleException? err = _error;
+    final Widget? state = _members.isNotEmpty
+        ? null
+        : _loading
+            ? const DsSkeletonList(rows: 5)
+            : err != null
+                ? DsErrorState(
+                    icon: err.offline ? OrbIcons.cloudOff : OrbIcons.errorCircle,
+                    title: err.offline ? (err.title ?? 'No connection') : 'Couldn\'t load this circle',
+                    message: err.message,
+                    onRetry: _load,
+                  )
+                : null;
+    final List<Widget> privacy = state == null ? _privacy() : const <Widget>[];
+    return DsScreen(
+      title: (_circle.icon != null ? '${_circle.icon} ' : '') + _circle.name,
+      onRefresh: _load,
+      pinActions: false,
+      body: state,
+      trailing: <Widget>[
+        if (_circle.isAdmin)
+          CircleSquareButton(
+            icon: OrbIcons.pencil,
+            tooltip: 'Edit circle name and icon',
+            onPressed: _busy ? null : _rename,
+          ),
+      ],
+      actions: <Widget>[
+        DsButton.secondary(label: 'Leave circle', icon: OrbIcons.logout, height: 48, onPressed: _busy ? null : _leave),
+        if (_circle.isAdmin)
+          DsButton(
+            label: 'Delete circle',
+            icon: OrbIcons.trashWide,
+            height: 48,
+            style: DsPillStyle.softDanger,
+            onPressed: _busy ? null : _delete,
+          ),
+      ],
+      children: <Widget>[
+        if (_circle.expiresAt != null) _lifetimeCard(),
+        _sharingCard(),
+        ...circleSection('Members (${_members.length})'),
+        if (_members.isEmpty)
+          const CircleNote('No members to show')
+        else
+          DsRowGroup(
+            metrics: DsRowMetrics.roomy,
+            children: <Widget>[for (final CircleMember m in _members) _memberRow(m)],
+          ),
+        if (_circle.isAdmin) ...<Widget>[
+          ...circleSection(_invites.length > 1 ? 'Invite codes' : 'Invite code'),
+          _inviteCard(),
+        ],
+        ...privacy,
+        const DsGap(8),
+      ],
+    );
+  }
+
+  Widget _lifetimeCard() {
+    final DsColors c = DsColors.of(context);
+    final DateTime ends = _circle.expiresAt!;
+    final DateTime now = DateTime.now().toUtc();
+    return DsRowGroup(
+      metrics: DsRowMetrics.roomy,
+      children: <Widget>[
+        DsListRow(
+          leading: circleTile(context, OrbIcons.clock),
+          title: 'Temporary circle',
+          subtitle: circleTimeLeftLabel(ends, now),
+          subtitleColor: ends.difference(now) < const Duration(days: 1) ? c.warningText : null,
+          trailing: _circle.isAdmin
+              ? DsButton.small(
+                  label: 'Change',
+                  semanticLabel: 'Change when this circle ends',
+                  onPressed: _busy ? null : _manageLifetime,
+                )
+              : null,
+        ),
+      ],
     );
   }
 
   Widget _sharingCard() {
     final bool on = _circle.sharingEnabled;
     return DsRowGroup(
+      metrics: DsRowMetrics.roomy,
       children: <Widget>[
         DsToggleRow(
-          icon: on ? Icons.location_on : Icons.location_off_outlined,
+          leading: circleTile(context, on ? OrbIcons.pin : OrbIcons.pinOff, tone: on ? DsTileTone.accent : DsTileTone.neutral),
           title: 'Share my location',
           subtitle: on
-              ? 'Sharing: members of this circle can see where you are.'
+              ? 'Everyone in this circle can see where you are.'
               : 'Paused: nobody in this circle can see where you are.',
           value: on,
           onChanged: _sharingBusy ? null : _toggleSharing,
@@ -793,103 +798,26 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
 
   Widget _memberRow(CircleMember m) {
     final bool isMe = m.userId == _myId;
-    final bool canManage = _circle.isAdmin && !isMe;
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return Semantics(
-      container: true,
-      label: '${m.name}${isMe ? ', you' : ''}, ${m.isAdmin ? 'admin' : 'member'}, '
+    return DsListRow(
+      leading: CirclePersonAvatar(id: m.userId, name: m.name, you: isMe),
+      title: isMe ? '${m.name} (you)' : m.name,
+      subtitle: dsMeta(<String>[m.isAdmin ? 'Admin' : 'Member', m.sharingEnabled ? 'Sharing' : 'Paused']),
+      semanticLabel: '${m.name}${isMe ? ', you' : ''}, ${m.isAdmin ? 'admin' : 'member'}, '
           'location ${m.sharingEnabled ? 'shared' : 'not shared'}',
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 56),
-        child: Row(
-          children: <Widget>[
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpace.xl,
-                  AppSpace.md,
-                  0,
-                  AppSpace.md,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(isMe ? '${m.name} (you)' : m.name,
-                        style: AppType.body),
-                    const SizedBox(height: AppSpace.xs),
-                    Wrap(
-                      spacing: AppSpace.sm,
-                      runSpacing: AppSpace.xs,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: <Widget>[
-                        RoleBadge(role: m.role),
-                        Icon(
-                          m.sharingEnabled
-                              ? Icons.location_on
-                              : Icons.location_off_outlined,
-                          size: 15,
-                          color: m.sharingEnabled
-                              ? AppColors.statusGreen
-                              : cs.onSurfaceVariant,
-                        ),
-                        Text(m.sharingEnabled ? 'Sharing' : 'Paused',
-                            style: AppType.secondary
-                                .copyWith(color: cs.onSurfaceVariant)),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            if (canManage)
-              PopupMenuButton<String>(
-                tooltip: 'Manage ${m.name}',
-                enabled: !_busy,
-                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                onSelected: (String v) {
-                  if (v == 'remove') {
-                    _remove(m);
-                  } else {
-                    _setRole(m, v);
-                  }
-                },
-                itemBuilder: (_) => <PopupMenuEntry<String>>[
-                  if (m.isAdmin)
-                    const PopupMenuItem<String>(
-                        value: 'member', child: Text('Make member'))
-                  else
-                    const PopupMenuItem<String>(
-                        value: 'admin', child: Text('Make admin')),
-                  const PopupMenuItem<String>(
-                      value: 'remove', child: Text('Remove from circle')),
-                ],
-              )
-            else
-              const SizedBox(width: AppSpace.xl),
-          ],
-        ),
-      ),
+      trailing: _circle.isAdmin && !isMe
+          ? CircleSquareButton(icon: OrbIcons.more, tooltip: 'Manage ${m.name}', onPressed: _busy ? null : () => _manage(m))
+          : null,
     );
   }
 
-  List<Widget> _inviteSection() {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return <Widget>[
-      for (final CircleInvite inv in _invites)
-        Padding(
-          padding: const EdgeInsets.only(bottom: AppSpace.sm),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpace.lg,
-              AppSpace.md,
-              AppSpace.xs,
-              AppSpace.md,
-            ),
-            decoration: BoxDecoration(
-              color: BrandTheme.of(context).sheet,
-              borderRadius: BorderRadius.circular(AppRadius.lg),
-            ),
-            child: Row(
+  Widget _inviteCard() {
+    final DsColors c = DsColors.of(context);
+    return DsCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: dsSpaced(<Widget>[
+          for (final CircleInvite inv in _invites)
+            Row(
               children: <Widget>[
                 Expanded(
                   child: Column(
@@ -897,66 +825,51 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
                     children: <Widget>[
                       Semantics(
                         label: 'Invite code ${inv.code.split('').join(' ')}',
-                        child: Text(inv.code,
-                            style: AppType.title.copyWith(letterSpacing: 4)),
+                        excludeSemantics: true,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Text(inv.code, style: AppType.title.copyWith(letterSpacing: 3, color: c.text)),
+                        ),
                       ),
                       Text(
                         'Used ${inv.uses} of ${inv.maxUses}',
-                        style: AppType.secondary
-                            .copyWith(color: cs.onSurfaceVariant),
+                        style: AppType.secondary.copyWith(height: 18 / 13, color: c.muted),
                       ),
                     ],
                   ),
                 ),
-                IconButton(
-                  tooltip: 'Copy code',
-                  constraints:
-                      const BoxConstraints(minWidth: 48, minHeight: 48),
-                  icon: const Icon(Icons.copy),
-                  onPressed: () => _copy(inv),
-                ),
-                IconButton(
-                  tooltip: 'Share code',
-                  constraints:
-                      const BoxConstraints(minWidth: 48, minHeight: 48),
-                  icon: const Icon(Icons.share),
-                  onPressed: () => _share(inv),
-                ),
-                IconButton(
+                const SizedBox(width: AppSpace.sm),
+                CircleSquareButton(icon: OrbIcons.copySquare, tooltip: 'Copy code', onPressed: () => _copy(inv)),
+                const SizedBox(width: AppSpace.sm),
+                CircleSquareButton(icon: OrbIcons.share, tooltip: 'Share code', onPressed: () => _share(inv)),
+                const SizedBox(width: AppSpace.sm),
+                CircleSquareButton(
+                  icon: OrbIcons.trashWide,
                   tooltip: 'Revoke code',
-                  constraints:
-                      const BoxConstraints(minWidth: 48, minHeight: 48),
-                  icon: const Icon(Icons.delete_outline),
+                  color: c.dangerText,
                   onPressed: _busy ? null : () => _revoke(inv),
                 ),
               ],
             ),
+          if (_invites.isEmpty) const CircleNote('No active invite codes.'),
+          DsButton(
+            label: 'New invite code',
+            icon: OrbIcons.personAddLow,
+            height: 48,
+            onPressed: _busy ? null : _newInvite,
           ),
-        ),
-      if (_invites.isEmpty)
-        Padding(
-          padding: const EdgeInsets.only(bottom: AppSpace.md),
-          child: Text(
-            'No active invite codes.',
-            style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
-          ),
-        ),
-      DsPillButton(
-        onPressed: _busy ? null : _newInvite,
-        icon: Icons.person_add_alt_1,
-        label: 'New invite code',
+          if ((_e2eeState?.isPrivate ?? false) && !_circle.myLaneServer)
+            DsButton.secondary(
+              key: const Key('invite-add-server'),
+              label: 'Add server to this circle',
+              icon: OrbIcons.server,
+              height: 48,
+              onPressed: _busy ? null : _addServer,
+            ),
+        ], AppSpace.s14),
       ),
-      if (_circle.isAdmin && (_e2eeState?.isPrivate ?? false) && !_circle.myLaneServer) ...<Widget>[
-        const SizedBox(height: AppSpace.sm),
-        DsPillButton(
-          key: const Key('invite-add-server'),
-          style: DsPillStyle.tonal,
-          onPressed: _busy ? null : _addServer,
-          icon: Icons.dns_outlined,
-          label: 'Add server to this circle',
-        ),
-      ],
-    ];
+    );
   }
 }
 

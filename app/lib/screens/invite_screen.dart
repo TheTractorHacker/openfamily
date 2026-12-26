@@ -3,10 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../services/circle_service.dart';
 import '../services/e2ee/e2ee_app.dart';
 import '../services/invite_service.dart';
-import '../services/server_config.dart';
 import '../theme/app_theme.dart';
+import '../widgets/circle_ds.dart';
 import '../widgets/ds/ds.dart';
 
 /// The "Invite" step: "Create invite code" asks the server for a code and
@@ -23,9 +24,13 @@ class InviteScreen extends StatefulWidget {
     this.step,
     this.createCode,
     this.shareCode,
+    this.circleId,
   });
 
   final String? circleName;
+
+  /// The circle to invite to; null is the primary one (the family invite).
+  final String? circleId;
   final VoidCallback? onDone;
   final String doneLabel;
 
@@ -58,8 +63,11 @@ class _InviteScreenState extends State<InviteScreen> {
       _error = null;
     });
     try {
-      final String code =
-          await (widget.createCode ?? InviteService.createCode)();
+      final String? circleId = widget.circleId;
+      final String code = await (widget.createCode ??
+          (circleId == null
+              ? InviteService.createCode
+              : () async => (await CircleService.instance.createInvite(circleId)).code))();
       // Production path only: carry my key fingerprint in the link/QR.
       if (widget.createCode == null) {
         InviteService.inviterFingerprint = await InviteAnchor.myFingerprint();
@@ -73,7 +81,7 @@ class _InviteScreenState extends State<InviteScreen> {
       if (!mounted) return;
       setState(() {
         _creating = false;
-        _error = describeInviteError(e);
+        _error = e is CircleException ? 'Could not create an invite code: ${e.message}' : describeInviteError(e);
       });
     }
   }
@@ -124,131 +132,124 @@ class _InviteScreenState extends State<InviteScreen> {
   @override
   Widget build(BuildContext context) {
     final String circle = widget.circleName ?? 'your circle';
-    final bool hasCode = _code != null;
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final BrandTheme brand = BrandTheme.of(context);
-    return DsPage(
-      title: 'Invite',
+    final String? code = _code;
+    // Outside a flow the back button is the way out; inside one, [onDone] goes to the next step.
+    final bool showDone = widget.onDone != null || widget.step != null;
+    return DsScreen(
+      title: widget.circleName == null ? 'Invite' : 'Invite to $circle',
       step: widget.step,
       totalSteps: widget.step == null ? null : 6,
+      gap: AppSpace.lg,
+      topGap: AppSpace.lg,
+      backSize: 46,
       actions: <Widget>[
-        if (!hasCode)
+        if (code == null)
           DsBusyButton(
             label: _error == null ? 'Create invite code' : 'Try again',
-            icon: Icons.person_add_alt_1,
+            height: 56,
             busy: _creating,
             onPressed: _create,
           )
         else ...<Widget>[
-          DsPillButton(
-            label: 'Copy code',
-            icon: Icons.copy,
-            onPressed: _copyCode,
-          ),
-          DsPillButton(
-            label: 'Share code',
-            icon: Icons.ios_share,
-            style: DsPillStyle.tonal,
-            onPressed: _share,
-          ),
+          DsButton(label: 'Share invite', height: 56, onPressed: _share),
+          DsButton.secondary(label: 'Copy code', onPressed: _copyCode),
         ],
-        DsPillButton(
-          label: widget.doneLabel,
-          style: hasCode ? DsPillStyle.outlined : DsPillStyle.tonal,
-          onPressed: _done,
-        ),
+        if (showDone)
+          code == null
+              ? DsButton.secondary(label: widget.doneLabel, onPressed: _done)
+              : DsButton.text(label: widget.doneLabel, onPressed: _done),
       ],
       children: <Widget>[
-        DsHeading(
-          hasCode ? 'Your invite code' : 'Invite people',
-          subtitle: hasCode
-              ? 'Share it so people can join $circle. Read it out loud '
-                  'or send it in a message.'
-              : 'Share a code so people can join $circle and appear on '
-                  'your map.',
+        if (code == null) ...<Widget>[
+          const DsGap(AppSpace.xxl),
+          const Center(child: DsHeroIcon(OrbIcons.personAddLow, size: 96, iconSize: 44, round: false)),
+          DsHeading(
+            'Invite people',
+            center: true,
+            padding: EdgeInsets.zero,
+            subtitle: 'Share a code so people can join $circle and appear on your map.',
+          ),
+        ] else
+          _CodeCard(code: code),
+        const CircleNote(
+          'Anyone with this code can join the circle and see where its members are. Share it only with people you trust.',
+          center: true,
+          line: 19.5,
         ),
-        if (hasCode) ...<Widget>[
+        if (_error != null) DsMessage(_error!, topGap: 0),
+      ],
+    );
+  }
+}
+
+/// The QR code of the invite link with the code to type under it.
+class _CodeCard extends StatelessWidget {
+  const _CodeCard({required this.code});
+
+  final String code;
+
+  @override
+  Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
+    final String? link = InviteService.inviteLink(code);
+    return DsCard(
+      radius: AppRadius.xl,
+      padding: const EdgeInsets.all(AppSpace.xxl),
+      child: Column(
+        children: <Widget>[
+          if (link != null) ...<Widget>[
+            Semantics(
+              key: const Key('invite-qr-slot'),
+              label: 'QR code for the invite link. Scan it with the Orbitly app or a camera.',
+              image: true,
+              child: Container(
+                width: 196,
+                height: 196,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  // Always dark on light, in both themes: scanners need it.
+                  color: const Color(0xFFFAFAFA),
+                  borderRadius: BorderRadius.circular(AppRadius.lg),
+                ),
+                child: QrImageView(
+                  data: link,
+                  size: 168,
+                  padding: EdgeInsets.zero,
+                  backgroundColor: const Color(0xFFFAFAFA),
+                  eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Color(0xFF0A0A0A)),
+                  dataModuleStyle: const QrDataModuleStyle(
+                    dataModuleShape: QrDataModuleShape.square,
+                    color: Color(0xFF0A0A0A),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+          ],
+          Text(
+            link == null ? 'Type this code' : 'Or type this code',
+            style: AppType.helper.copyWith(height: AppType.normalLine, color: c.muted),
+          ),
+          const SizedBox(height: AppSpace.xs),
           Semantics(
             container: true,
-            label: 'Invite code ${_code!.split('').join(' ')}',
+            label: 'Invite code ${code.split('').join(' ')}',
             excludeSemantics: true,
-            child: Container(
-              padding: const EdgeInsets.symmetric(
-                vertical: AppSpace.xxl,
-                horizontal: AppSpace.lg,
-              ),
-              decoration: BoxDecoration(
-                color: brand.sheet,
-                borderRadius: BorderRadius.circular(AppRadius.lg),
-                border: Border.all(color: cs.outlineVariant),
-              ),
-              child: Column(
-                children: <Widget>[
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      _code!,
-                      style: TextStyle(
-                        fontSize: 40,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 8,
-                        color: brand.accentInk,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpace.sm),
-                  Text(
-                    ServerConfig.instance.apiBaseUrl,
-                    textAlign: TextAlign.center,
-                    style: AppType.secondary
-                        .copyWith(color: cs.onSurfaceVariant),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: AppSpace.lg),
-          if (InviteService.inviteLink(_code!) != null)
-            Center(
-              key: const Key('invite-qr-slot'),
-              child: Semantics(
-                label: 'QR code for the invite link. Scan it with the '
-                    'Orbitly app or a camera.',
-                image: true,
-                child: Container(
-                  padding: const EdgeInsets.all(AppSpace.md),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(AppRadius.lg),
-                  ),
-                  child: QrImageView(
-                    data: InviteService.inviteLink(_code!)!,
-                    size: 200,
-                    backgroundColor: Colors.white,
-                  ),
-                ),
-              ),
-            ),
-        ] else
-          Center(
-            child: ExcludeSemantics(
-              child: Container(
-                width: 120,
-                height: 120,
-                decoration: BoxDecoration(
-                  color: brand.accent,
-                  borderRadius: BorderRadius.circular(AppRadius.xl),
-                ),
-                child: Icon(
-                  Icons.person_add_alt_1,
-                  size: 56,
-                  color: brand.onAccent,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                code,
+                style: AppType.rootTitle.copyWith(
+                  fontSize: 32,
+                  height: AppType.normalLine,
+                  letterSpacing: 6,
+                  color: c.text,
                 ),
               ),
             ),
           ),
-        if (_error != null) DsMessage(_error!),
-      ],
+        ],
+      ),
     );
   }
 }
