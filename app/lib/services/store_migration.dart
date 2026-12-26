@@ -139,18 +139,62 @@ class StoreMigration {
     RefreshLease? lease;
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
-      if (prefs.getString(_stateKey) == _done) return;
+      if (prefs.getString(_stateKey) == _done && (again || _signedIn(prefs))) return;
       // Named after the process: one that was killed must not keep the next one waiting.
       lease = await RefreshLease.acquire(name: 'orbitly_stores_$_process.lease');
       await prefs.reload();
       final String? state = prefs.getString(_stateKey);
       final bool first = state != _process;
-      if (state == _done || !(first || again)) return;
-      await _look(prefs, home, first: first);
+      if (state != _done && (first || again)) await _look(prefs, home, first: first);
+      // The other isolate may have looked, and not seen everything.
+      if (!again && !home.isCompleted) await _forget(prefs);
     } catch (e) {
       _log('stopped ${e.runtimeType}');
     } finally {
       await lease?.release();
+    }
+  }
+
+  /// When the session is over, the new files must not say otherwise. They do if v0.26.51 or older came back for a while
+  /// (a release that was withdrawn) and the person signed out there: it does not know them, and the saved login in them
+  /// would sign the account in again. A sign-out that Android cut short leaves something too: this ends it.
+  ///
+  /// That there is no plain copy of the session proves nothing: the others are there for the day that file is lost, and
+  /// the diary with it. So only a sign-out that was written down counts, and only against what is older than it. (That
+  /// file is much bigger than the others: with little room left on the disk a later session may be in them alone.)
+  Future<void> _forget(SharedPreferences prefs) async {
+    if (_signedIn(prefs)) return;
+    final DateTime? over = await _signedOut();
+    if (over == null) return;
+    final bool ranOut = prefs.getString(TokenStorage.keptForUserKey) != null; // then the phone goes on reporting
+    final Map<FlutterSecureStorage, Map<String, String>> held = <FlutterSecureStorage, Map<String, String>>{};
+    for (final FlutterSecureStorage s in <FlutterSecureStorage>[
+      TokenStorage.storeA,
+      TokenStorage.storeB,
+      TokenStorage.storeC,
+      if (!ranOut) _open(_background),
+    ]) {
+      if (!exists(s.aOptions.sharedPreferencesName!)) continue;
+      await _step(() async {
+        held[s] = await _call(s.readAll());
+        return true;
+      });
+    }
+    final Iterable<DateTime> issued = <DateTime?>[
+      for (final Map<String, String> values in held.values)
+        for (final String k in _refreshKeys) jwtIssuedAtOf(values[k] ?? ''),
+    ].nonNulls;
+    if (issued.any((DateTime at) => at.isAfter(over))) return;
+    for (final MapEntry<FlutterSecureStorage, Map<String, String>> e in held.entries) {
+      for (final String key in e.value.keys) {
+        await prefs.reload();
+        if (_signedIn(prefs)) return;
+        if (key == _deviceKey && ranOut) continue;
+        await _step(() async {
+          await _call(e.key.delete(key: key));
+          return true;
+        });
+      }
     }
   }
 
@@ -167,7 +211,8 @@ class StoreMigration {
         return _end(prefs);
       }
       await prefs.setInt(_triesKey, tries + 1);
-      await prefs.setString(_stateKey, _process);
+      // No room on the disk: a new encrypted file that cannot be made would hide all the others ([_encryptionHeld]).
+      if (!await prefs.setString(_stateKey, _process)) return _log('no room');
     }
     _settled.addAll(StoreItem.values.where((StoreItem i) => prefs.getBool('$_settledKey${i.name}') ?? false));
     _changed = _failed = false;
@@ -189,6 +234,7 @@ class StoreMigration {
         if (await _step(() => _bringLogin(prefs, found, sawAll: sawAll))) StoreItem.login,
       },
     };
+    if (first) await _forget(prefs);
     home.complete();
 
     int removed = 0;
@@ -281,7 +327,8 @@ class StoreMigration {
           preferencesKeyPrefix: s.aOptions.preferencesKeyPrefix),
     );
     await _call(s.write(key: probe, value: '1'));
-    final bool held = await _call(plain.read(key: probe)) == null;
+    // Seen here and not there. In neither: another isolate, which can open the file, has just moved it.
+    final bool held = await _call(plain.read(key: probe)) == null && await _call(s.read(key: probe)) != null;
     await _call(s.delete(key: probe));
     return held;
   }
@@ -304,6 +351,7 @@ class StoreMigration {
     for (final String t in found.all(_refreshKeys)) {
       final DateTime? at = jwtIssuedAtOf(t), until = jwtExpiryOf(t);
       if (at == null || (newest != null && !at.isAfter(newest))) continue;
+      if (held.isNotEmpty && jwtUserIdOf(t) != jwtUserIdOf(held)) continue; // of another account, maybe another server
       if ((until != null && until.isBefore(DateTime.now())) || await TokenStorage.isSpent(t)) continue;
       refresh = t;
       newest = at;
@@ -336,9 +384,17 @@ class StoreMigration {
   Future<bool> _stillSignedIn(SharedPreferences prefs, _Found found) async {
     if (prefs.getString(TokenStorage.keptForUserKey) != null) return false;
     if ((found[_background]?[_ingestKey] ?? '').isEmpty) return false;
-    final List<String> diary = await SessionDiary.instance.events();
-    int last(String event) => diary.lastIndexWhere((String e) => '$e '.contains('Z $event '));
-    return last('clear') <= last('save');
+    return await _signedOut() == null;
+  }
+
+  /// When the last sign-out was, going by the diary. Null: none is noted, or a session was saved after it.
+  Future<DateTime?> _signedOut() async {
+    for (final String e in (await SessionDiary.instance.events()).reversed) {
+      final List<String> words = e.split(' ');
+      if (words.length < 2 || words[1] != 'clear' && words[1] != 'save') continue;
+      return words[1] == 'clear' ? DateTime.tryParse(words.first) : null;
+    }
+    return null;
   }
 
   /// This phone's id on the server. The background store always had a file of its own and got every new id last.

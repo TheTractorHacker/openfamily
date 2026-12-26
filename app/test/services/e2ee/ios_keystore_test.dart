@@ -28,7 +28,6 @@ class FakeNativeKeystore {
   String? decryptError; // PlatformException code to throw
   bool legacy = false; // an old Android key exists
   String? legacyError; // 'locked' | 'invalidated'
-  bool legacyDeleted = false;
   /// What the legacy key decrypts: a different transform so tests prove which key was used.
   static int legacyMask = 0x33;
   final List<String> calls = <String>[];
@@ -46,10 +45,6 @@ class FakeNativeKeystore {
       case 'decryptLegacy':
         if (legacyError != null) throw PlatformException(code: legacyError!);
         return Uint8List.fromList((c.arguments as Uint8List).map((int b) => b ^ legacyMask).toList());
-      case 'deleteLegacy':
-        legacy = false;
-        legacyDeleted = true;
-        return null;
       case 'status':
         return <String, dynamic>{
           'legacyKey': legacy,
@@ -200,7 +195,7 @@ void main() {
     SecureVault vault(FlutterSecureStorage s) =>
         SecureVault(storage: s, channel: const KeystoreChannel(channel: _chan));
 
-    test('re-wraps every old blob under the new key, verifies, then removes the old key', () async {
+    test('re-wraps every old blob under the new key, verifies, and never touches the old key', () async {
       FlutterSecureStorage.setMockInitialValues(<String, String>{
         'seed': legacyBlob(<int>[1, 2, 3]),
         'circle': legacyBlob(<int>[9, 9]),
@@ -216,11 +211,11 @@ void main() {
       expect(base64.decode((await storage.read(key: 'circle'))!)[0], 2);
       expect(await v.read('seed'), <int>[1, 2, 3]);
       expect(await v.read('circle'), <int>[9, 9]);
-      expect(f.legacyDeleted, isTrue);
+      expect(f.calls, isNot(contains('deleteLegacy')));
       expect(await v.migrateLegacy(), VaultMigration.notNeeded);
     });
 
-    test('while the phone is locked nothing changes, the old key stays, and a later run succeeds', () async {
+    test('while the phone is locked nothing changes, and a later run succeeds', () async {
       final String blob = legacyBlob(<int>[7, 7, 7]);
       FlutterSecureStorage.setMockInitialValues(<String, String>{'seed': blob});
       final FakeNativeKeystore f = FakeNativeKeystore()
@@ -231,7 +226,6 @@ void main() {
       final SecureVault v = vault(storage);
       expect(await v.migrateLegacy(), VaultMigration.waitingForUnlock);
       expect(await storage.read(key: 'seed'), blob);
-      expect(f.legacyDeleted, isFalse);
       await expectLater(v.read('seed'), throwsA(isA<VaultLockedException>()));
       f.legacyError = null; // the user unlocked the phone
       expect(await v.migrateLegacy(), VaultMigration.done);
@@ -249,7 +243,6 @@ void main() {
       final SecureVault v = vault(storage);
       expect(await v.migrateLegacy(), VaultMigration.failedKept);
       expect(await storage.read(key: 'seed'), blob);
-      expect(f.legacyDeleted, isFalse);
       expect(f.calls, isNot(contains('recreateKey')));
       await expectLater(v.read('seed'), throwsA(isA<VaultInvalidatedException>()));
     });

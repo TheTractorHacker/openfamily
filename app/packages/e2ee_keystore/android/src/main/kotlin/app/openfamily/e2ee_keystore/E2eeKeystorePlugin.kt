@@ -37,8 +37,9 @@ import javax.crypto.spec.GCMParameterSpec
  * seal and upload positions while the phone sits locked in a pocket. It is still
  * hardware-backed, non-exportable and device-bound. The key `alias` (v2) replaced
  * `legacyAlias` (v1), which required an unlocked device; the legacy key is only
- * used to decrypt old blobs while migrating (see E2eeVault.migrateLegacy) and is
- * deleted only after Dart confirmed every blob was re-wrapped and read back.
+ * used to decrypt old blobs while migrating (see E2eeVault.migrateLegacy). It is
+ * never deleted: a copy that could not be read during the move may still need it,
+ * and there is no call for it, so nothing can do it by mistake.
  *
  * Registered as a plugin, so Flutter attaches it to EVERY engine: the app's and
  * the headless background-location engine (background_locator_2). It used to be
@@ -102,11 +103,6 @@ class E2eeKeystorePlugin : FlutterPlugin, ActivityAware {
                 // Migration from the v1 key (unlocked-device-only). Never creates a key.
                 "decryptLegacy" -> result.success(decryptLegacy(call.arguments as ByteArray))
                 "hasLegacy" -> result.success(store().containsAlias(legacyAlias))
-                "deleteLegacy" -> {
-                    val ks = store()
-                    if (ks.containsAlias(legacyAlias)) ks.deleteEntry(legacyAlias)
-                    result.success(null)
-                }
                 "recreateKey" -> {
                     val auth = (call.arguments as? Map<*, *>)?.get("requireUserAuth") == true
                     recreate(auth)

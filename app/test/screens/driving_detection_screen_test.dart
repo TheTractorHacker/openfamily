@@ -163,6 +163,6 @@ void main() {
     await pump(t, FakeSensorEventsApi(), tellCrash: (_) async => throw Exception('offline'));
     await tapCrash(t);
     expect(await DrivingSettings.crashEnabled(), isFalse);
-    expect(find.textContaining('crash detection stays off'), findsOneWidget);
+    expect(find.textContaining('crash detection stays off on this phone'), findsOneWidget);
   });
 }

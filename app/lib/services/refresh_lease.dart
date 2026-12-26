@@ -35,12 +35,11 @@ class RefreshLease {
     while (true) {
       try {
         await f.create(exclusive: true);
-        await f.writeAsString('${DateTime.now().millisecondsSinceEpoch}');
         return RefreshLease._(f);
-      } on FileSystemException {
+      } on PathExistsException {
         // held by someone else
       } catch (_) {
-        return RefreshLease._(null);
+        return RefreshLease._(null); // none can be made (a full disk, no such directory): nobody else has one either
       }
       try {
         final DateTime m = await f.lastModified();
@@ -49,7 +48,7 @@ class RefreshLease {
           continue;
         }
       } catch (_) {
-        continue; // vanished between the checks: try again at once
+        // vanished between the checks: try again
       }
       if (sw.elapsed >= maxWait) return RefreshLease._(null);
       await Future<void>.delayed(poll);

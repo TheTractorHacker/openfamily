@@ -217,7 +217,10 @@ Emergency services are never contacted.
 The server also runs its own check on the hard-brake events phones send
 (`users.crash_detection_enabled`, on by default, `PUT /crashes/settings`). Both
 switches in the app (this one and Safety > Crash reports) set the phone and the
-server together. Crash reports shows Off only when neither looks for crashes.
+server together. That check can only run while driving detection is on (phones
+then send hard brakes) and at least one circle lets the server read the person's
+data; `GET /crashes` says so in `server_checks`. Crash reports shows Off only
+when neither looks for crashes, and always then.
 
 ### False-positive evidence (honest status)
 

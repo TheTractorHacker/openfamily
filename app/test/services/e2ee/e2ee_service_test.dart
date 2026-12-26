@@ -273,7 +273,7 @@ void main() {
       final (Phone a, Phone b) = await twoMembers();
       await a.svc.enableCircle(circle);
       await b.svc.syncCircleKeys(circle);
-      await a.svc.markVerified(uB); // Alice verified Bob in person
+      await a.svc.markVerified(uB, server.activeOf(uB)); // Alice verified Bob in person
 
       // Bob loses his phone and resets: a new ROOT, not cross-signed.
       final Phone b2 = Phone(server, uB);
@@ -291,7 +291,7 @@ void main() {
       expect(r.needConfirm.length, 1); // verified member, new key: explicit confirmation
       expect(r.needConfirm.single.result.reason, contains('safety number'));
 
-      await a.svc.confirmWrap(circle, r.needConfirm.single.key, markVerified: true);
+      await a.svc.confirmWrap(circle, r.needConfirm.single.key, compared: server.activeOf(uB));
       expect(await b2.svc.syncCircleKeys(circle), 1);
       expect(E2ee.hex((await b2.svc.circleKey(circle, 1))!), E2ee.hex((await a.svc.circleKey(circle, 1))!));
       expect(await a.trust.assess(uB, server.activeOf(uB).map((DeviceKey k) => k.fingerprint)), isA<TrustAssessment>()
@@ -311,7 +311,7 @@ void main() {
           initial: honest.initial, label: honest.label, createdAt: honest.createdAt, approved: honest.approved);
       server.circles[circle]!.wraps.remove('1/${honest.deviceId}');
       await expectLater(
-          a.svc.confirmWrap(circle, swapped, markVerified: true),
+          a.svc.confirmWrap(circle, swapped, compared: <DeviceKey>[swapped]),
           throwsA(isA<StateError>().having((StateError e) => e.message, 'message', contains('does not match its fingerprint'))));
       expect(server.circles[circle]!.wraps.containsKey('1/${honest.deviceId}'), isFalse);
       expect(await a.trust.verifiedFingerprints(uB), isEmpty);
@@ -422,7 +422,7 @@ void main() {
       expect(s.alarms.map((E2eeAlarm e) => e.kind), contains(AlarmKind.epochByUnverified));
 
       // Verified admin: no such alarm.
-      await b.svc.markVerified(uA);
+      await b.svc.markVerified(uA, server.activeOf(uA));
       await a.svc.bumpEpoch(circle);
       s = await b.svc.syncLog();
       expect(s.alarms.where((E2eeAlarm e) => e.kind == AlarmKind.epochByUnverified), isEmpty);
@@ -458,7 +458,7 @@ void main() {
       await a.svc.registerThisDevice();
       await b.svc.registerThisDevice();
       await a.svc.syncLog();
-      await a.svc.markVerified(uB);
+      await a.svc.markVerified(uB, server.activeOf(uB));
       final Phone b2 = Phone(server, uB);
       await b2.svc.registerThisDevice(reset: true);
       final LogSync s = await a.svc.syncLog(userNames: <String, String>{uB: 'Bob'});

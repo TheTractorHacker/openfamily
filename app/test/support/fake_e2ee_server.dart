@@ -20,6 +20,9 @@ class FakeE2eeServer {
   /// malicious server).
   ({List<LogEntry> entries, LogHead head})? logOverride;
 
+  /// When set, the answer to /e2ee/users/{id}/devices (a server that lists other keys there than it hands out elsewhere).
+  List<DeviceKey> Function(String userId)? shownKeys;
+
   FakeE2eeClient client(String userId) => FakeE2eeClient(this, userId);
 
   /// Trusted-server mode switch and the pinned server key (null = none yet).
@@ -284,7 +287,7 @@ class FakeE2eeClient implements E2eeApi {
   }
 
   @override
-  Future<List<DeviceKey>> userKeys(String userId) async => s.activeOf(userId);
+  Future<List<DeviceKey>> userKeys(String userId) async => s.shownKeys?.call(userId) ?? s.activeOf(userId);
 
   @override
   Future<bool> trustedServerDefault() async => s.trustedServerDefault;

@@ -85,3 +85,39 @@ func TestPostCrashAlertStoresAndDedupes(t *testing.T) {
 		t.Fatalf("after help: n=%d help=%v", n, help)
 	}
 }
+
+// GET /crashes says whether the server's own check can find anything, not only how its switch stands: without hard
+// stops from a phone, or with only circles closed to the server, it finds nothing.
+func TestListCrashesSaysWhetherTheServerChecks(t *testing.T) {
+	e := newCircleEnv(t)
+	ctx := context.Background()
+	if err := e.srv.EnsureCrashSchema(ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.rt.Get("/crashes", e.srv.ListCrashes)
+	e.rt.Put("/crashes/settings", e.srv.SetCrashDetection)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := e.pool.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(when string, wantSwitch, wantChecks bool) {
+		t.Helper()
+		m := e.mustCode("A", "GET", "/crashes", nil, 200)
+		if m["detection_enabled"] != wantSwitch || m["server_checks"] != wantChecks {
+			t.Fatalf("%s: switch %v, checks %v; want %v, %v", when, m["detection_enabled"], m["server_checks"], wantSwitch, wantChecks)
+		}
+	}
+	closed := e.createCircle("A", "Closed")
+	exec(`UPDATE users SET driving_sensor_enabled = false WHERE id = $1`, e.ids["A"])
+	check("driving detection off (every iPhone)", true, false)
+	exec(`UPDATE users SET driving_sensor_enabled = true WHERE id = $1`, e.ids["A"])
+	check("driving detection on", true, true)
+	exec(`UPDATE circles SET e2ee_mode = 'private', e2ee_epoch = 1 WHERE id = $1`, closed)
+	check("only private circles", true, false)
+	e.createCircle("A", "Open")
+	check("one circle the server may read", true, true)
+	e.mustCode("A", "PUT", "/crashes/settings", map[string]any{"enabled": false}, 200)
+	check("switched off", false, false)
+}

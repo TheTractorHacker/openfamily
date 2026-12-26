@@ -15,7 +15,7 @@ restriction, vendor guidance and deep links (Xiaomi, Samsung, OnePlus, Huawei, O
 through `DiagnosticsChannel.kt`), notifications, network, server reachability and
 sign-in, last upload the server saw, upload queue size, push registration and last
 delivery, clock skew against the server, background service, and for Private circles whether
-the Keystore key opens. "Copy diagnostic report" produces a redacted text (no
+the Keystore key opens. "Copy report" produces a redacted text (no
 coordinates, tokens or account details; a unit test enforces it).
 
 Since 0.24.2 the Android Keystore wrapping key works while the phone is locked (iOS: after the

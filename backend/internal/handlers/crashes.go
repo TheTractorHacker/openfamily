@@ -66,6 +66,21 @@ type crashCandidate struct {
 	Lat, Lon  *float64
 }
 
+// crashCheckRuns reports whether the server's own check can find a crash of this
+// person: their switch is on, driving detection is on (only then do phones send
+// hard stops), and not all of their circles are closed to the server (it refuses
+// the hard stops of those, see refusePrivateOnlyPlaintext).
+func (s *Server) crashCheckRuns(ctx context.Context, userID string) (bool, error) {
+	var on bool
+	if err := s.Pool.QueryRow(ctx, `
+		SELECT crash_detection_enabled AND driving_sensor_enabled FROM users WHERE id = $1`,
+		userID).Scan(&on); err != nil || !on {
+		return false, err
+	}
+	private, standard, err := s.circleModes(ctx, userID)
+	return err == nil && (private == 0 || standard > 0), err
+}
+
 // detectCrashes waits for GPS fixes to catch up, then records and announces
 // any candidate that looks like a real stop from driving speed.
 func (s *Server) detectCrashes(userID string, cands []crashCandidate) {
@@ -73,10 +88,7 @@ func (s *Server) detectCrashes(userID string, cands []crashCandidate) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	var enabled bool
-	if err := s.Pool.QueryRow(ctx, `
-		SELECT crash_detection_enabled AND driving_sensor_enabled FROM users WHERE id = $1`,
-		userID).Scan(&enabled); err != nil || !enabled {
+	if runs, err := s.crashCheckRuns(ctx, userID); err != nil || !runs {
 		return
 	}
 	for _, c := range cands {
@@ -257,7 +269,12 @@ func (s *Server) ListCrashes(w http.ResponseWriter, r *http.Request) {
 	}
 	var enabled bool
 	_ = s.Pool.QueryRow(r.Context(), `SELECT crash_detection_enabled FROM users WHERE id = $1`, claims.UserID).Scan(&enabled)
-	writeJSON(w, http.StatusOK, map[string]any{"crashes": out, "detection_enabled": enabled})
+	runs, err := s.crashCheckRuns(r.Context(), claims.UserID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load crash reports")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"crashes": out, "detection_enabled": enabled, "server_checks": runs})
 }
 
 // SetCrashStatus lets the person involved mark a report "ok" or "false_alarm".

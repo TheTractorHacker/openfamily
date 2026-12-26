@@ -122,9 +122,6 @@ class FakeKeystore {
         final Uint8List b = c.arguments as Uint8List;
         if (b.isEmpty || b[0] != tagV1) throw PlatformException(code: 'keystore', message: 'AEADBadTagException');
         return Uint8List.fromList(b.sublist(1).map((int x) => x ^ legacyMask).toList());
-      case 'deleteLegacy':
-        legacy = false;
-        return null;
       case 'status':
         if (statusFails) throw PlatformException(code: 'keystore');
         return <String, dynamic>{'level': 'tee', 'legacyKey': legacy, 'unlockedDeviceRequired': false, 'userAuthRequired': false};
@@ -281,6 +278,60 @@ void main() {
       expect(base64.decode(vaultFile['identity_seed']!)[0], 2);
       expect(await vault().read('identity_seed'), seed);
       expect(vaultFile['access_token_v2'], token);
+    });
+
+    test("the mirror's note under a phone id is re-wrapped too: it is the only one, and must open while locked", () async {
+      ks.legacy = true;
+      mirror.data['live/device_id'] = blob1(utf8.encode('dev-1'));
+      mirror.data['archive/1/identity_seed'] = blob1(seed);
+      vaultFile['access_token_v2'] = token;
+      vaultFile['device_id'] = phoneId;
+      vaultFile['identity_seed'] = blob1(seed);
+      expect(await vault().migrateLegacy(), VaultMigration.done);
+      expect(vaultFile['device_id'], phoneId);
+      expect(utf8.decode((await vault().read('device_id'))!), 'dev-1');
+      expect(await vault().readArchived('1', 'identity_seed'), seed);
+      for (final String blob in mirror.data.values) {
+        expect(base64.decode(blob)[0], 2);
+      }
+    });
+  });
+
+  group('The old (v1) key outlives the move to the new one', () {
+    // The plugin answers like this for the rest of the process when an encrypted file could not be opened once.
+    test('a store that looks empty: the keys in it still open when it can be read again', () async {
+      ks.legacy = true;
+      vaultFile['identity_seed'] = blob1(seed);
+      final Map<String, String> hidden = Map<String, String>.of(vaultFile);
+      vaultFile.clear();
+      await vault().migrateLegacy();
+      vaultFile.addAll(hidden);
+      expect(await vault().read('identity_seed'), seed);
+    });
+
+    test('nor is it needed for anything that was seen', () async {
+      ks.legacy = true;
+      vaultFile['identity_seed'] = blob1(seed);
+      vaultFile['ck/c1/1'] = blob1(<int>[4, 2]);
+      expect(await vault().migrateLegacy(), VaultMigration.done);
+      expect(await vault().migrateLegacy(), VaultMigration.notNeeded, reason: 'nothing is left to do');
+      ks.legacy = false;
+      expect(await vault().read('identity_seed'), seed);
+      expect(await vault().read('ck/c1/1'), <int>[4, 2]);
+    });
+
+    test('a key that is replaced while the old ones are re-wrapped is not written over', () async {
+      ks.legacy = true;
+      vaultFile['identity_seed'] = blob1(seed);
+      mirror.data['live/identity_seed'] = blob1(seed);
+      final String fresh = blob2(List<int>.filled(32, 9));
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(_chan, (MethodCall c) {
+        if (c.method == 'decryptLegacy') vaultFile['identity_seed'] = mirror.data['live/identity_seed'] = fresh;
+        return ks.handle(c);
+      });
+      await vault().migrateLegacy();
+      expect(vaultFile['identity_seed'], fresh);
+      expect(mirror.data['live/identity_seed'], fresh);
     });
   });
 

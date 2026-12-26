@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openfamily/models/circle.dart';
 import 'package:openfamily/screens/circle_detail_screen.dart';
+import 'package:openfamily/screens/encryption_circle_screen.dart';
 import 'package:openfamily/screens/encryption_keys_screen.dart';
 import 'package:openfamily/services/e2ee/e2ee_app.dart';
 import 'package:openfamily/widgets/circle_ds.dart';
@@ -170,7 +171,7 @@ void main() {
     testWidgets('a verified member whose key changed raises a loud banner', (t) async {
       tall(t);
       await setup(t);
-      await t.runAsync(() => alice.markVerified(uB));
+      await t.runAsync(() => alice.markVerified(uB, server.activeOf(uB)));
       final Phone bob2 = Phone(server, uB);
       await t.runAsync(() => bob2.svc.registerThisDevice(reset: true));
       await open(t);
@@ -297,7 +298,7 @@ void main() {
     testWidgets('after a key change the screen shows the KEY CHANGED warning', (t) async {
       tall(t);
       await setup(t);
-      await t.runAsync(() => alice.markVerified(uB));
+      await t.runAsync(() => alice.markVerified(uB, server.activeOf(uB)));
       final Phone bob2 = Phone(server, uB);
       await t.runAsync(() => bob2.svc.registerThisDevice(reset: true));
       await t.pumpWidget(wrap(MemberSafetyScreen(userId: uB, name: 'Bob', service: alice)));
@@ -305,6 +306,105 @@ void main() {
       await t.pump();
       expect(find.text('KEY CHANGED'), findsOneWidget);
       expect(find.textContaining('key CHANGED'), findsOneWidget);
+    });
+  });
+
+  group('What the person compared is what counts', () {
+    late DeviceKey real, foreign;
+
+    /// Alice verified Bob and made the circle private. Then the server puts a key of its own under Bob's name
+    /// ([foreign], a valid registration of itself) into the circle. [real] is Bob's own key.
+    Future<void> hostile(WidgetTester t, {bool approved = true}) async {
+      await setup(t);
+      await t.runAsync(() async {
+        await alice.enableCircle(circleId);
+        await alice.markVerified(uB, server.activeOf(uB));
+        real = server.activeOf(uB).single;
+        await svcFor(server, uB, MemoryVault(), TrustStore(MemoryTrustKv())).registerThisDevice(reset: true);
+        foreign = server.activeOf(uB).single;
+        if (approved) server.circles[circleId]!.approvals.add(foreign.deviceId);
+      });
+    }
+
+    Future<void> turns(WidgetTester t) async {
+      for (int i = 0; i < 4; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    Future<void> openCircle(WidgetTester t) async {
+      await t.pumpWidget(wrap(EncryptionCircleScreen(
+          circle: const Circle(id: circleId, name: 'Family', role: 'admin', sharingEnabled: true, memberCount: 2, e2eeMode: 'private'),
+          service: alice,
+          laneFacts: (String _) async => null)));
+      await turns(t);
+    }
+
+    bool holdsKey(DeviceKey k) => server.circles[circleId]!.wraps.containsKey('1/${k.deviceId}');
+
+    testWidgets('a number that leaves out the key that asks is never offered as proof for it', (t) async {
+      tall(t);
+      await hostile(t);
+      // Asked for Bob's keys (the safety number), the server shows only his real one: the numbers match.
+      server.shownKeys = (String u) => u == uB ? <DeviceKey>[real] : server.activeOf(u);
+      await openCircle(t);
+      await t.tap(find.text('Compare and share key'));
+      await turns(t);
+      if (find.text('It matches: share key').evaluate().isNotEmpty) {
+        await t.tap(find.text('It matches: share key'));
+        await turns(t);
+      }
+      expect(holdsKey(foreign), isFalse);
+      expect(find.textContaining('does not include the key'), findsOneWidget);
+    });
+
+    testWidgets('the same before a new phone is approved', (t) async {
+      tall(t);
+      await hostile(t, approved: false);
+      server.shownKeys = (String u) => u == uB ? <DeviceKey>[real] : server.activeOf(u);
+      await openCircle(t);
+      await t.tap(find.text('Compare and approve'));
+      await turns(t);
+      if (find.text('It matches: approve').evaluate().isNotEmpty) {
+        await t.tap(find.text('It matches: approve'));
+        await turns(t);
+      }
+      expect(server.circles[circleId]!.approvals, isEmpty);
+      expect(find.textContaining('does not include the key'), findsOneWidget);
+    });
+
+    testWidgets('a key that turns up after the comparison is not pinned with it', (t) async {
+      tall(t);
+      await hostile(t);
+      final List<DeviceKey> compared = server.activeOf(uB);
+      await openCircle(t);
+      await t.tap(find.text('Compare and share key'));
+      await turns(t);
+      expect(find.text('It matches: share key'), findsOneWidget);
+      // While the two read their numbers to each other the server adds one more key.
+      await t.runAsync(() => svcFor(server, uB, MemoryVault(), TrustStore(MemoryTrustKv())).registerThisDevice(reset: true));
+      final DeviceKey late = server.activeOf(uB).single;
+      server.circles[circleId]!.approvals.add(late.deviceId);
+      server.keys[uB]!.insert(0, compared.single);
+      await t.tap(find.text('It matches: share key'));
+      await turns(t);
+      expect(holdsKey(compared.single), isTrue);
+      expect(await t.runAsync(() => aliceTrust.verifiedFingerprints(uB)), <String>[compared.single.fingerprint]);
+      expect(holdsKey(late), isFalse);
+    });
+
+    testWidgets('Mark as verified pins the keys whose number is on the screen', (t) async {
+      tall(t);
+      await setup(t);
+      final DeviceKey shown = server.activeOf(uB).single;
+      await t.pumpWidget(wrap(MemberSafetyScreen(userId: uB, name: 'Bob', service: alice)));
+      await turns(t);
+      await t.runAsync(() => svcFor(server, uB, MemoryVault(), TrustStore(MemoryTrustKv())).registerThisDevice(reset: true));
+      await t.tap(find.text('Mark as verified'));
+      await turns(t);
+      expect(await t.runAsync(() => aliceTrust.verifiedFingerprints(uB)), <String>[shown.fingerprint]);
+      expect(find.text('KEY CHANGED'), findsOneWidget);
     });
   });
 

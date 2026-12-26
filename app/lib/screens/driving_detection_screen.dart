@@ -115,7 +115,7 @@ class _DrivingDetectionScreenState extends State<DrivingDetectionScreen> {
       await setCrashDetection(value, tellServer: widget.tellServerCrash);
     } catch (_) {
       error = value
-          ? "Couldn't reach the server, so crash detection stays off. Try again when you are online."
+          ? "Couldn't reach the server, so crash detection stays off on this phone. Try again when you are online."
           : 'Crash detection is off on this phone, but the server could not be told and still checks the hard stops '
               'it receives. When you are online, turn it off in Safety > Crash reports.';
     }

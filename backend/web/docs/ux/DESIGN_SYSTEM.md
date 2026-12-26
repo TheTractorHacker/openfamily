@@ -6,64 +6,75 @@ and `widgets/ds/ds.dart`.
 
 ## Identity
 
-Light is **Ice**: lime on blue-grey paper. Dark is **Night**: brighter lime on
-charcoal. Lime is the action colour (buttons, selected states, pins), never a
-page wash. Colours come from `AppColors` and the `BrandTheme` extension
-(`BrandTheme.of(context)`: `paper`, `sheet`, `accent`, `accentInk`,
-`onAccent`). Use `accentInk` when lime is a glyph or label on paper (it is
-AA-dark on Ice, bright on Night). Compat aliases (`AppColors.purple`, etc.)
-remain so older screens compile; new code should not use them.
+The look is the approved phone mockups (dark, 390 dp wide, Inter), copied one to one. Dark:
+page `#0a0a0a`, cards `#171717`, controls on a card `#222224`, outlines of 10% white. Light has
+the same roles, derived. Lime is the default accent; the person can choose another, so every
+lime comes from `DsColors` and is never written as a hex value. One primary (accent) button per
+screen.
+
+Colours: `final DsColors c = DsColors.of(context);` then `c.page`, `c.card`, `c.raised`,
+`c.nested` (card in a sheet), `c.inset`, `c.selected`, `c.border`, `c.borderStrong`,
+`c.divider`, `c.text`, `c.textSecondary`, `c.muted`, `c.faint`, `c.accent` (fills),
+`c.accentInk` (glyphs, links), `c.onAccent`, `c.accentSoft`, and `danger*`, `warning*`, `info*`.
+People without a photo: `DsColors.person(id)`. `BrandTheme` and `AppColors` stay for older code.
 
 ## Tokens (`theme/tokens.dart`)
 
 | Group | Values |
 |---|---|
-| `AppSpace` | xxs 2, xs 4, sm 8, md 12, lg 16, xl 20, xxl 24, xxxl 32 |
-| `AppRadius` | sm 8, md 12, lg 16, xl 24 (sheet top), pill |
-| `AppType` | title 22/800, headline 17/700, body 15/600, secondary 13/500, label 12/700 caps |
+| `AppSpace` | xxs 2, xs 4, sm 8, s10, md 12 (gap between blocks), s14, lg 16 (gutter), xl 20, xxl 24, xxxl 32, pageTop 52, pageBottom 28 |
+| `AppRadius` | sm 8, segment 9, tile 10, md 12 (fields, 44 dp buttons), button 14, lg 16 (cards), card 20 (hero, dialog), xl 24, sheet, pill |
+| `AppType` | rootTitle 28/700, pageTitle 24/700, title 20/700, heading 18/700, headline 16/700, body 15/600, text 14/400/1.5, secondary 13/400, label 13/600, helper 12/400, caption 11, mono |
 | `AppMotion` | fast 150ms, normal 250ms; `AppMotion.of(context, d)` returns zero when the OS disables animations |
 | `kMinTarget` | 48dp minimum interactive size |
 
-Rules: no hard-coded spacing or radii in new code; no fixed-height boxes around
-text (text scales to 200%); colour never carries meaning alone (every chip and
-row has a text label); every tap target is at least 48dp; every icon-only
-control has a tooltip/semantic label.
+Rules: no fixed-height boxes around text (text scales to 200%); colour never carries meaning
+alone; controls drawn at 44 dp keep a 48 dp target through `DsTapTarget`; every icon-only
+control has a tooltip/semantic label. Inter (SIL OFL 1.1, listed on the licences page) and the
+icon font are bundled; nothing is downloaded.
+
+## Icons (`theme/orb_icons.dart`)
+
+`OrbIcons.*` are the mockups' own SVG paths as a font, used with a normal `Icon`. The Dart file and
+`assets/fonts/OrbitlyIcons.ttf` are generated: add the path to `app/tool/icons/icons.json` and run
+`python3 app/tool/icons/build_icons.py` (needs fonttools and skia-pathops).
+`python3 app/tool/icons/mockup_icons.py <mockup.html>` prints a mockup with every SVG replaced by
+its icon name.
 
 ## Widgets (`widgets/ds`)
 
 | Widget | Use |
 |---|---|
-| `DsPillButton` | Stadium button: `filled` (lime), `tonal`, `outlined`, `danger` (SOS). Optional icon. |
-| `DsMapButton` | 48dp round floating control over the map (settings, layers, locate). Tooltip is its label. Optional attention badge. |
-| `DsSectionHeader` | Small-caps group label, marked as a semantic header. |
-| `DsListRow` | Avatar/icon, title, status line, trailing, optional chevron; `selected`, `destructive`; `DsListRow.iconTile` for settings icons. |
-| `DsToggleRow` | Row with a `Switch`; the whole row toggles; exposes toggled semantics; `null` onChanged disables. |
-| `DsSheetScaffold` / `DsDragHandle` | Rounded sheet surface with handle and optional title/header. |
-| `DsSegmentedTabs` | Equal-width pill tabs (People / Places). |
-| `DsStatusChip` | One glanceable fact ("Battery 18%"). |
-| `DsEmptyState`, `DsErrorState`, `DsOfflineBanner` | Calm, illustration-free states with an optional action. `DsErrorState` takes an `icon` (cloud-off for offline). |
-| `DsPage` | Form / onboarding page: app bar (+ step indicator), readable-width scrolling body, pinned actions. At text larger than 140% the actions scroll with the content. |
-| `DsHeading` | Page title + calm supporting line (semantic header). |
-| `DsMessage` | Inline error / success / info with icon AND words, live region. |
-| `DsOptionCard` | Big tappable choice (create / join). One semantic button. |
-| `DsBusyButton` | `DsPillButton` that swaps to "Please wait" while busy. |
-| `DsSkeleton`, `DsSkeletonList` | Loading placeholders; static when the OS removes animations. |
-| `showDsConfirm` | Confirm dialog. `destructive: true` adds a warning icon and the danger pill; buttons stack and the body scrolls at large text. Use for delete account, log out everywhere, remove member. |
-| `DsRowGroup` | Rounded card of `DsListRow`s with dividers, for use inside `DsPage`. |
-| `DsChoiceSetting` | Pick one of a few values (theme, map style, units): segmented control, or check-marked rows at text over 130%. |
-| `DsSettingsList` | Settings page body: readable width, gutter 16 dp (12 narrow), provides the shared row inset (`DsRowScope`). |
-| `DsStatStrip` / `DsStat` | Equal-column figures (value over label); regroups 2 + 2 or a label / value list, never 3 + 1. |
-| `DsChipRow` | Start-aligned, 8 dp spaced status chips. |
-| `DsRadioRow` | One option of a pick-one group inside a `DsRowGroup`. |
-| `DsFootnote`, `DsSectionHeader.caption`, `dsMeta` | Quiet notes, one-line header captions, "a · b" second lines. |
-| `OnboardingStepIndicator` | "Step X of Y" with segments, used as `DsPage(step:, totalSteps:)`. |
+| `DsScreen` | A whole page: header 52 dp from the top, children on the 16 dp gutter with 12 dp gaps, pinned actions, optional steps, refresh, own `body`. `root: true` for a tab. |
+| `DsPageHeader` | The header alone (square back button, title, trailing buttons). |
+| `DsGap`, `dsSpaced` | One exact gap instead of the automatic one. |
+| `DsPage` | The older form page, a `DsScreen` whose children bring their own spacing. |
+| `DsButton` (= `DsPillButton`) | `filled`, `tonal`, `danger`, `softDanger`, `dangerOutline`, `warning`, `amber`, `text`; `.secondary`, `.small` (44 dp), `.text`. |
+| `DsBusyButton` | A button that swaps to "Please wait" while busy. |
+| `DsIconButton`, `DsMapButton` | Square 44 dp icon button; the map one floats. |
+| `DsCard`, `DsWell` | Card (tones, radius, tappable); dark well for keys and codes. |
+| `DsRowGroup` | List card of rows with hairlines. `metrics:` picks the row size, `nested:` for sheets, `danger:` for the red card. |
+| `DsListRow`, `DsToggleRow`, `DsRadioRow`, `DsCheckRow` | Rows. `DsIconTile` is their leading square. |
+| `DsChoiceCard`, `DsOptionCard` | Radio option as a card; big create / join choice. |
+| `DsToggle`, `DsSegmented`, `DsSegmentedTabs`, `DsChoiceSetting` | Toggle; segmented control; a titled setting with one. |
+| `DsTextField`, `DsSearchField`, `DsSelectField`, `DsSelectButton`, `showDsPicker`, `DsSliderField` | Fields with the label above. |
+| `DsNotice`, `DsStrip`, `DsMessage` | Tinted notice; one-line strip over the map; result of an action (announced). |
+| `DsBadge`, `DsStatusChip`, `DsChoiceChip`, `DsChipRow` | 24 dp badge by tone or colour; 44 dp selectable chip; their row. |
+| `showDsSheet` + `DsSheet` / `DsSheetScaffold` | Bottom sheet; the scaffold is for bodies with their own scroll view. |
+| `showDsDialog` + `DsDialog`, `showDsConfirm` | Dialog; yes / no question (`destructive: true` for what cannot be undone). |
+| `DsTabBar` | The bottom bar of the root tabs. |
+| `DsAvatar`, `StatusAvatar(plain: true)` | Flat avatar; the second takes a `Member` and shows the photo. |
+| `DsSectionHeader`, `DsFootnote`, `DsBullets`, `DsFact`, `DsHeading` | Text blocks. |
+| `DsEmptyState`, `DsErrorState`, `DsOfflineBanner`, `DsHeroIcon`, `DsSkeleton`, `DsSkeletonList` | States. |
+| `DsStatStrip` | Equal-column figures. |
+| `OnboardingStepIndicator`, `DsPageDots` | Steps; swipe dots. |
 
 ## App shell
 
 `AppShell` (`screens/app_shell.dart`) hosts four lazily-built, state-keeping
-tabs in an `IndexedStack` under a Material 3 `NavigationBar`:
+tabs in an `IndexedStack` under a `DsTabBar` (a navigation rail on wide screens):
 
-1. **Location** - `MapScreen` rendering `LocationTabView`: full-bleed map,
+1. **Map** - `MapScreen` rendering `LocationTabView`: full-bleed map,
    settings button, circle pill (switcher), invite button, Check in / SOS
    pills, layers and locate buttons, and a draggable People / Places sheet.
    The map widget is a black box passed to `LocationTabView`, so the tile
@@ -72,7 +83,7 @@ tabs in an `IndexedStack` under a Material 3 `NavigationBar`:
 3. **Safety** - SOS, check in, help alert, alert history, emergency contacts.
 4. **Circle** - profile, circles, invite, places, security, settings.
 
-Back on any tab other than Location returns to Location; back on Location
+Back on any tab other than the Map returns to the Map; back on the Map
 leaves the app. Routes pushed on the root navigator (alert screens, SOS) cover
 the bar. `AppShell.requestTab(AppTab.safety)` switches tabs from non-widget
 code (works before the shell mounts). There is deliberately no chat button;
@@ -88,14 +99,17 @@ code (works before the shell mounts). There is deliberately no chat button;
   They are skipped unless `OF_GOLDENS=1`, so a normal `flutter test` does not
   compare pixels.
 
+* Redesign screenshots: `OF_SHOTS=/tmp/shots flutter test test/redesign` draws screens at 390 x 844
+  with the real fonts (`test/redesign/harness.dart`) to lay next to the reference images. Skipped
+  without `OF_SHOTS`; never commit the PNGs.
+
 ## Second wave (onboarding, auth, family, security)
 
 Welcome (three value-prop pages), sign up, sign in (with the two-factor /
 recovery-code step), reset password, create-or-join, create family, join,
 invite, permissions (location Always, notifications, motion, Android battery
 optimization), family, profile, circles, circle detail / create and the
-security screens all use `DsPage`, themed inputs (`inputDecorationTheme`: filled
-sheet colour, 12dp radius, `accentInk` focus ring) and the shared states.
+security screens all use `DsPage`, themed inputs (`inputDecorationTheme`) and the shared states.
 `security_widgets.dart` keeps its names (`BusyButton`, `ErrorText`,
 `LoadStateView`, `Callout`) but renders with the design system.
 

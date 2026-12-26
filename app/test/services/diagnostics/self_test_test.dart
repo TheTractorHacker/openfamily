@@ -28,9 +28,6 @@ class _FakeKeystore implements KeystoreChannel {
 
   @override
   Future<Uint8List> decryptLegacy(Uint8List blob) => decrypt(blob);
-
-  @override
-  Future<void> deleteLegacy() async {}
 }
 
 void main() {

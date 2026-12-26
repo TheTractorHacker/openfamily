@@ -297,11 +297,11 @@ class _EncryptionCircleScreenState extends State<EncryptionCircleScreen> {
     await _run(() => _svc.approveDevice(widget.circle.id, key, password: auth.password, totpCode: auth.totp), 'This phone is approved');
   }
 
-  /// Shows who is asking, for which circle, and the safety number; returns true
-  /// only when the user states the numbers match.
-  Future<bool> _confirmRequest(PendingItem item, {required bool newPhone}) async {
-    final r = await _svc.safetyWith(item.key.userId);
-    if (!mounted) return false;
+  /// Shows who is asking, for which circle, and the safety number. Returns the keys that number is made of when the
+  /// user states that it matches, else null.
+  Future<List<DeviceKey>?> _confirmRequest(PendingItem item, {required bool newPhone}) async {
+    final r = await _svc.safetyWith(item.key.userId, about: item.key);
+    if (!mounted) return null;
     final String? known = item.key.userName;
     final String name = known ?? 'this member';
     final bool? ok = await showDsDialog<bool>(
@@ -341,7 +341,7 @@ class _EncryptionCircleScreenState extends State<EncryptionCircleScreen> {
         ],
       ),
     );
-    return ok == true;
+    return ok == true ? r.theirs : null;
   }
 
   @override
@@ -410,9 +410,16 @@ class _EncryptionCircleScreenState extends State<EncryptionCircleScreen> {
     final String them = known ?? 'them';
     final bool can = share || admin;
     Future<void> act() async {
-      if (!await _confirmRequest(p, newPhone: !share)) return;
+      final List<DeviceKey>? compared;
+      try {
+        compared = await _confirmRequest(p, newPhone: !share);
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(errorText(e))));
+        return;
+      }
+      if (compared == null) return;
       if (share) {
-        await _run(() => _svc.confirmWrap(widget.circle.id, p.key, markVerified: true), 'Key shared');
+        await _run(() => _svc.confirmWrap(widget.circle.id, p.key, compared: compared), 'Key shared');
       } else {
         await _run(() => _svc.approveDevice(widget.circle.id, p.key), 'Approved for this circle');
       }

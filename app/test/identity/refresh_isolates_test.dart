@@ -78,6 +78,12 @@ void main() {
       final RefreshLease b = await RefreshLease.acquire();
       await b.release();
     });
+
+    test('where none can be made (a full disk, no such directory) nobody waits for one', () async {
+      RefreshLease.directory = () => Directory('${tmp.path}/gone');
+      final RefreshLease none = await RefreshLease.acquire().timeout(const Duration(seconds: 2));
+      await none.release();
+    });
   });
 
   test('another isolate rotated the pair while we waited: adopt it, present nothing spent', () async {

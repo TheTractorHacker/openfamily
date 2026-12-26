@@ -33,10 +33,19 @@ class FakePhone {
   /// Files that say yes to a delete and keep the entry.
   final Set<String> ignoresDeletes = <String>{};
 
+  /// No room on the disk: no file can be made, and what is written is gone when the process ends.
+  bool full = false;
+
+  /// Hardly any room: the plain preferences, by far the biggest file, cannot be written any more. The others can.
+  bool almostFull = false;
+
   /// Android kills the app after this many storage steps (plugin calls and plain writes); null: never.
   int? killAfter;
   int steps = 0;
   bool get dead => killAfter != null && steps >= killAfter!;
+
+  /// How to undo the plain writes that had no room, oldest first.
+  final List<void Function()> _unsaved = <void Function()>[];
 
   /// The plugin's `apply()` writes of this process, oldest first: which file, and how to undo it.
   final List<(FakePrefsFile, void Function())> _applied = <(FakePrefsFile, void Function())>[];
@@ -76,6 +85,10 @@ class FakePhone {
       if (unwritten.any((String name) => files[name] == f) || i >= from(max(losing, queued)) && cut.contains(f)) undo();
     }
     _applied.clear();
+    for (final void Function() undo in _unsaved.reversed) {
+      undo();
+    }
+    _unsaved.clear();
     killAfter = null;
     steps = 0;
   }
@@ -126,7 +139,7 @@ class FakeAndroidSecureStorage extends FlutterSecureStoragePlatform {
     }
     final FakePrefsFile f = phone.file(_file);
     bool encrypted = options['encryptedSharedPreferences'] == 'true' && !_encryptedFailed;
-    if (encrypted && phone.brokenKeysets.contains(_file)) {
+    if (encrypted && (phone.brokenKeysets.contains(_file) || phone.full && !f.onDisk)) {
       _encryptedFailed = true;
       encrypted = false;
     }
@@ -235,10 +248,23 @@ class FakePhonePrefs extends InMemorySharedPreferencesStore {
   @override
   Future<Map<String, Object>> getAllWithParameters(GetAllParameters parameters) => _later(super.getAllWithParameters(parameters));
 
-  @override
-  Future<bool> setValue(String valueType, String key, Object value) =>
-      phone.step() ? _later(super.setValue(valueType, key, value)) : Completer<bool>().future;
+  /// Makes one change. Without room for it, it is only in the memory of this process, and `commit()` says so.
+  Future<bool> _commit(String key, Future<bool> Function() change) async {
+    if (!phone.step()) return Completer<bool>().future;
+    final bool room = !phone.full && !phone.almostFull;
+    if (room) {
+      phone._unsaved.clear(); // the whole file is written, with whatever had no room before
+    } else {
+      final Object? before = (await super.getAllWithParameters(GetAllParameters(filter: PreferencesFilter(prefix: ''))))[key];
+      phone._unsaved.add(() => before == null ? super.remove(key) : super.setValue('', key, before));
+    }
+    return await _later(change()) && room;
+  }
 
   @override
-  Future<bool> remove(String key) => phone.step() ? _later(super.remove(key)) : Completer<bool>().future;
+  Future<bool> setValue(String valueType, String key, Object value) =>
+      _commit(key, () => super.setValue(valueType, key, value));
+
+  @override
+  Future<bool> remove(String key) => _commit(key, () => super.remove(key));
 }

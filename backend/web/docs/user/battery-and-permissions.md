@@ -8,7 +8,7 @@ background. Nothing on this page needs a computer or adb: every check is inside 
 1. Allow location **"All the time"** (not "While using").
 2. Allow notifications and, on Android, "Physical activity" for driving.
 3. Android: set battery for Orbitly to **Unrestricted** (also called **Don't optimize**). Open
-   **Settings > Advanced > Keep tracking alive** in Orbitly: it shows what is right and what is not, and each
+   **Settings > Devices > Keep tracking alive** in Orbitly: it shows what is right and what is not, and each
    row that is not right has a button that goes straight to the place that fixes it. By hand:
    **Settings > Apps > Orbitly > Battery > Unrestricted**.
 4. Install ntfy (or accept the app's built-in channel) so alerts arrive when the
@@ -16,7 +16,7 @@ background. Nothing on this page needs a computer or adb: every check is inside 
 
 ## Keep tracking alive (Android)
 
-**Settings > Advanced > Keep tracking alive** is a checklist with live answers. It is also what the first-run
+**Settings > Devices > Keep tracking alive** is a checklist with live answers. It is also what the first-run
 "Keep background updates reliable" message and the onboarding "Background updates" button open. It re-checks every time
 you come back from a settings page, so you can see a fix take effect.
 
@@ -61,9 +61,9 @@ happened so the next time can be explained.
 
 What to check, in this order:
 
-1. Open **Settings > Advanced > Keep tracking alive** and fix every row that is not green.
+1. Open **Settings > Devices > Keep tracking alive** and fix every row that is not green.
 2. Sharing is on in Orbitly and the circle is not paused.
-3. Open **Settings, Advanced, Diagnostics**, tap **Copy diagnostic report** and look at these lines at the end:
+3. Open **Settings, Advanced, Diagnostics**, tap **Copy report** and look at these lines at the end:
    - **Recent process exits**: Android's own record of why Orbitly's process ended (for example `FREEZER`,
      `LOW_MEMORY`, `USER_REQUESTED`, `CRASH`), with the time in UTC (there is no local time in the report, so convert it). Compare the time
      with the moment the map stopped updating. This needs Android 11 or newer.

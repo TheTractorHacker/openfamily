@@ -9,12 +9,17 @@ import 'package:openfamily/widgets/ds/ds.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  Future<void> pump(WidgetTester t, Map<String, Object> prefs, {bool server = true, TellServerCrash? tell}) async {
+  /// [server]: whether the server's check runs; null is an older server, which only tells its switch (on).
+  Future<void> pump(WidgetTester t, Map<String, Object> prefs, {bool? server = true, TellServerCrash? tell}) async {
     SharedPreferences.setMockInitialValues(prefs);
     await t.pumpWidget(MaterialApp(
       theme: buildDarkTheme(),
       home: CrashReportsScreen(
-        loader: () async => <String, dynamic>{'crashes': <dynamic>[], 'detection_enabled': server},
+        loader: () async => <String, dynamic>{
+          'crashes': <dynamic>[],
+          'detection_enabled': server ?? true,
+          if (server != null) 'server_checks': server,
+        },
         tellServer: tell,
       ),
     ));
@@ -56,11 +61,48 @@ void main() {
     expect(switchOn(t), isFalse);
   });
 
+  testWidgets('never promises a server check that cannot run', (WidgetTester t) async {
+    // The server's switch is on, but it gets no hard stops to check (driving detection off, only private circles).
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await t.pumpWidget(MaterialApp(
+      theme: buildDarkTheme(),
+      home: CrashReportsScreen(
+          loader: () async =>
+              <String, dynamic>{'crashes': <dynamic>[], 'detection_enabled': true, 'server_checks': false}),
+    ));
+    await t.pumpAndSettle();
+    expect(find.text(off), findsOneWidget);
+    expect(switchOn(t), isFalse);
+  });
+
+  testWidgets('an older server, which only tells its switch, is not taken for a check without driving detection',
+      (WidgetTester t) async {
+    await pump(t, <String, Object>{}, server: null);
+    expect(find.textContaining('the server still checks'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await pump(t, <String, Object>{DrivingSettings.sensorKey: false}, server: null);
+    expect(find.text(off), findsOneWidget);
+    expect(switchOn(t), isFalse);
+  });
+
   testWidgets('an iPhone, which has no crash sensor, does not claim to watch', (WidgetTester t) async {
     PlatformFeatures.debugPlatform = TargetPlatform.iOS;
     addTearDown(() => PlatformFeatures.debugPlatform = null);
     await pump(t, <String, Object>{DrivingSettings.crashKey: true});
     expect(find.textContaining('This phone is not watching'), findsOneWidget);
+  });
+
+  testWidgets('an iPhone cannot turn on what nothing would run', (WidgetTester t) async {
+    PlatformFeatures.debugPlatform = TargetPlatform.iOS;
+    addTearDown(() => PlatformFeatures.debugPlatform = null);
+    final List<bool> told = <bool>[];
+    await pump(t, <String, Object>{}, server: false, tell: (bool v) async => told.add(v));
+    expect(find.text(off), findsOneWidget);
+    await tapSwitch(t);
+    expect(told, isEmpty);
+    expect(find.text(off), findsOneWidget);
+    expect(switchOn(t), isFalse);
+    expect(find.textContaining('needs the Android app'), findsOneWidget);
   });
 
   testWidgets('does not say off when the server could not be asked', (WidgetTester t) async {

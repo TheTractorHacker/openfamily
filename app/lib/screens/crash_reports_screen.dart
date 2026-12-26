@@ -54,7 +54,7 @@ class _CrashReportsScreenState extends State<CrashReportsScreen> {
 
   /// Crashes are looked for in two places: the server checks the hard stops it is sent (on by default), and this phone
   /// watches its own sensors (off by default). Either one can tell the circle, so the switch is off only when both are.
-  /// Null until the server has answered.
+  /// Whether the server's check can really run, so not only its switch. Null until the server has answered.
   bool? _serverOn;
   bool _phoneOn = false;
   bool _savingToggle = false;
@@ -78,6 +78,7 @@ class _CrashReportsScreenState extends State<CrashReportsScreen> {
           ? r
           : <String, dynamic>{};
       final List<dynamic> list = (m['crashes'] as List<dynamic>?) ?? <dynamic>[];
+      final bool sensorOn = await _sensorOn();
       final bool phoneOn = await _phoneWatches();
       if (!mounted) return;
       setState(() {
@@ -86,7 +87,8 @@ class _CrashReportsScreenState extends State<CrashReportsScreen> {
           ..addAll(
             list.whereType<Map<String, dynamic>>().map((j) => _Crash(j)),
           );
-        _serverOn = m['detection_enabled'] != false;
+        // An older server only tells its switch: without driving detection it gets nothing to check.
+        _serverOn = m['server_checks'] as bool? ?? (m['detection_enabled'] != false && sensorOn);
         _phoneOn = phoneOn;
         _loading = false;
       });
@@ -99,14 +101,15 @@ class _CrashReportsScreenState extends State<CrashReportsScreen> {
     }
   }
 
-  static Future<bool> _phoneWatches() async =>
-      PlatformFeatures.drivingSensors &&
-      await DrivingSettings.crashEnabled() &&
-      await DrivingSettings.sensorEnabled();
+  static Future<bool> _sensorOn() async => PlatformFeatures.drivingSensors && await DrivingSettings.sensorEnabled();
+
+  static Future<bool> _phoneWatches() async => await DrivingSettings.crashEnabled() && await _sensorOn();
 
   Future<void> _toggle(bool v) async {
-    if (v && !await DrivingSettings.sensorEnabled()) {
-      _snack('Turn on Driving detection in Settings first.');
+    if (v && !await _sensorOn()) {
+      _snack(PlatformFeatures.drivingSensors
+          ? 'Turn on Driving detection in Settings first.'
+          : 'Crash detection needs the Android app.');
       return;
     }
     if (!mounted) return;

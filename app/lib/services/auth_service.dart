@@ -108,6 +108,10 @@ class AuthService {
 
   /// Clears stored tokens and the device id to log the user out.
   static Future<void> logout({bool notifyServer = true}) async {
+    // First what could sign this phone in again: the server may take a while, and Android may end the app meanwhile.
+    try {
+      await TokenStorage.clearSavedCredentials().timeout(TokenStorage.storeTimeout);
+    } catch (_) {}
     // Ask the server to end this phone's sign-in when the route exists. A missing
     // endpoint (older server) must not block local sign-out. Skip after
     // account deletion — the user row is already gone.

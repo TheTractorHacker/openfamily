@@ -134,6 +134,17 @@ void main() {
       await http.runWithClient(AuthService.logout, () => server(twoFactor: false));
       expect(await TokenStorage.readCredentials(), isNull);
     });
+
+    test('... before it asks the server: Android may end the app while that takes its time', () async {
+      await seed();
+      await http.runWithClient(() => AuthService.login(identifier: 'a@b.test', password: pw), () => server(twoFactor: false));
+      Object? left = 'the server was not asked';
+      await http.runWithClient(AuthService.logout, () => MockClient((http.Request r) async {
+            if (r.url.path.endsWith('/logout')) left = await TokenStorage.readCredentials();
+            return _json(<String, String>{}, 200);
+          }));
+      expect(left, isNull);
+    });
   });
 
   group('what the saved login does when the session ends', () {

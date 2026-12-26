@@ -634,6 +634,10 @@ class TokenStorage {
       _lastSignoutLoggedAt = nowT;
       _lastSignoutReason = reason;
     }
+    // The saved login before the tokens: if the process ends in between, it would sign the person in again.
+    try {
+      await clearSavedCredentials();
+    } catch (_) {}
     // A store that ignores deletes (seen on a Samsung phone) keeps its old token after this teardown. Remember
     // every token held now as dead, so it is never offered to the server or mistaken for a session again.
     try {
@@ -680,7 +684,6 @@ class TokenStorage {
     await attempt(() => storeB.delete(key: _accessKeyB));
     await attempt(() => storeB.delete(key: _refreshKeyB));
     await attempt(_clearPrefs);
-    await attempt(clearSavedCredentials);
     if (!keepBackground) await attempt(() => storeA.delete(key: deviceIdKey));
     await attempt(removeLegacyProfilePhotoPath);
     if (!keepBackground) await attempt(BackgroundCredentialStore.clear);

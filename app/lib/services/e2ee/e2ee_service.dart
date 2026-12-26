@@ -1961,9 +1961,9 @@ class E2eeService {
     return PendingReport(wrapped: stored, needConfirm: confirm, waiting: waiting, refused: refused);
   }
 
-  /// After the user compared the safety number: wrap for [key] and (optionally)
-  /// pin its owner as verified.
-  Future<void> confirmWrap(String circleId, DeviceKey key, {bool markVerified = false, bool viewerInformed = false}) async {
+  /// After the user compared the safety number: wrap for [key]. [compared]: the keys that number was made of
+  /// ([safetyWith]). Exactly these are pinned as verified, not what the server lists by now.
+  Future<void> confirmWrap(String circleId, DeviceKey key, {List<DeviceKey>? compared, bool viewerInformed = false}) async {
     // The person compared the fingerprint, but the wrap goes to the encryption key next to it. Both come from the server,
     // so check here, where the key is handed out, that they belong together and that the registration is signed.
     if (!await verifyRegistration(key)) {
@@ -1989,10 +1989,7 @@ class E2eeService {
       throw StateError('Only the admin who published this key epoch can share it with other members.');
     }
     await api.submitWraps(circleId, st.epoch, <Map<String, dynamic>>[await _wrapTo(me, circleId, st.epoch, k, key)]);
-    if (markVerified) {
-      final List<DeviceKey> all = await api.userKeys(key.userId);
-      await trust.markVerified(key.userId, all.map((DeviceKey d) => d.fingerprint));
-    }
+    if (compared != null) await markVerified(key.userId, compared);
   }
 
   // ------------------------------------------------ trusted-server mode
@@ -2216,10 +2213,16 @@ class E2eeService {
 
   // ---------------------------------------------------------- people
 
-  /// Safety number between me and [userId], from the keys the server shows now.
-  Future<({String number, List<DeviceKey> theirs, TrustAssessment trust})> safetyWith(String userId) async {
+  /// Safety number between me and [userId], from the keys the server shows now. [about]: the key it is compared for.
+  /// That key must be one of those the number is made of: a server that shows the real keys here and hands out its own
+  /// key elsewhere would otherwise get a number that matches.
+  Future<({String number, List<DeviceKey> theirs, TrustAssessment trust})> safetyWith(String userId, {DeviceKey? about}) async {
     final LocalIdentity me = await requireIdentity();
     final List<DeviceKey> theirs = (await api.userKeys(userId)).where((DeviceKey k) => k.isActive).toList();
+    if (about != null && !theirs.any((DeviceKey k) => k.fingerprint == about.fingerprint)) {
+      throw StateError('The safety number does not include the key that is asking, so a match would prove nothing. '
+          'Refresh this page. If it stays like this, do not approve the key.');
+    }
     final List<DeviceKey> mine = (await api.myKeys()).where((DeviceKey k) => k.isActive).toList();
     final String number = await E2ee.safetyNumber(
         me.userId, mine.map((DeviceKey k) => E2ee.unhex(k.fingerprint)).toList(),
@@ -2233,10 +2236,9 @@ class E2eeService {
     return (number: number, theirs: theirs, trust: a);
   }
 
-  Future<void> markVerified(String userId) async {
-    final List<DeviceKey> k = (await api.userKeys(userId)).where((DeviceKey d) => d.isActive).toList();
-    await trust.markVerified(userId, k.map((DeviceKey d) => d.fingerprint));
-  }
+  /// Pins [compared], the keys whose safety number the person compared ([safetyWith]).
+  Future<void> markVerified(String userId, List<DeviceKey> compared) =>
+      trust.markVerified(userId, compared.map((DeviceKey d) => d.fingerprint));
 
   /// Records what I saw so later changes are detected (trust on first use).
   Future<void> rememberPeers(CircleE2eeState st) async {

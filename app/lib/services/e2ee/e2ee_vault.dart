@@ -197,9 +197,6 @@ class KeystoreChannel {
     }
   }
 
-  /// Removes the legacy key. Call only after every blob was re-wrapped and read back.
-  Future<void> deleteLegacy() => _ch.invokeMethod<void>('deleteLegacy');
-
   Future<KeystoreStatus> status() async {
     try {
       final Map<dynamic, dynamic>? m = await _ch.invokeMethod<Map<dynamic, dynamic>>('status');
@@ -784,12 +781,14 @@ class SecureVault implements E2eeVault, VaultArchive {
 
   /// Re-wraps every blob that an older version wrapped with the unlocked-device-only Android key under the current
   /// key, so sealing works with the screen locked. Safe by construction: each blob is written, read back and compared
-  /// before the next one; nothing is deleted on any doubt; the old key is removed only when no old blob remains.
+  /// before the next one, and nothing is ever deleted. The old key stays too: it costs nothing, and a blob that this
+  /// run cannot see (an encrypted file that does not open reads as empty) would be lost with it.
   /// Never touches identity material in any other way, never creates a new identity. Run it in the foreground
   /// (the old key cannot be used while locked: [VaultMigration.waitingForUnlock], try again later).
   Future<VaultMigration> migrateLegacy() async {
     final KeystoreStatus st = await _channel.status();
     if (!st.legacyKey) return VaultMigration.notNeeded;
+    int count = 0;
     try {
       final Map<String, String> all = await _storage.readAll();
       for (final MapEntry<String, String> e in all.entries) {
@@ -797,6 +796,7 @@ class SecureVault implements E2eeVault, VaultArchive {
         final Uint8List plain = await _channel.decryptLegacy(Uint8List.sublistView(base64.decode(e.value), 1));
         final Uint8List wrapped = await _channel.encrypt(plain);
         final String next = base64.encode(<int>[2, ...wrapped]);
+        if (await _storage.read(key: e.key) != e.value) continue; // replaced meanwhile: the new one counts
         // The old blob stays in the mirror until the new one is verified.
         if (isVaultKeyMaterial(e.key)) await _mSet('prev/${e.key}', e.value);
         await _storage.write(key: e.key, value: next);
@@ -816,13 +816,19 @@ class SecureVault implements E2eeVault, VaultArchive {
           await _mSet('live/${e.key}', next);
           await _mRemove('prev/${e.key}');
         }
+        count++;
       }
-      final Map<String, String> after = await _storage.readAll();
-      if (after.values.any((String v) => _flagOf(v) == 1)) {
-        _log('migration', 'v1->v2 failedKept old blobs remain');
-        return VaultMigration.failedKept;
+      // What only the mirror still has: put aside, or written over in the primary store.
+      for (final String k in await _mKeys(fresh: true)) {
+        final String raw = await _mGet(k) ?? '';
+        if (_flagOf(raw) != 1) continue;
+        final Uint8List plain = await _channel.decryptLegacy(Uint8List.sublistView(base64.decode(raw), 1));
+        final String next = base64.encode(<int>[2, ...await _channel.encrypt(plain)]);
+        if (!listEquals(await _open(next), plain) || await _mGet(k, fresh: true) != raw) continue;
+        await _mSet(k, next);
+        count++;
       }
-      await _channel.deleteLegacy();
+      if (count == 0) return VaultMigration.notNeeded;
       _log('migration', 'v1->v2 done');
       return VaultMigration.done;
     } on VaultLockedException {

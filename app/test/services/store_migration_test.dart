@@ -135,6 +135,7 @@ class ReleasedStores {
   /// Returns what the check at the end still found (empty: signed out).
   static Future<List<String>> signOut() async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
+    SessionDiary.instance.record('clear', 'reason=logout');
     await readAll();
     for (final String k in <String>['access_token_v2', 'refresh_token_v2', 'access_token', 'refresh_token']) {
       await a.delete(key: k);
@@ -618,6 +619,14 @@ void main() {
       expect(await TokenStorage.readRefreshToken(), held);
       await StoreMigration.instance.finished;
       expect(strays(), isEmpty, reason: 'the plain copy was there before: nothing to wait for');
+      await untilOver((String reason) async => expect(await TokenStorage.readRefreshToken(), held, reason: reason));
+    });
+
+    test('a later token of somebody else never takes over: the clock of the other server was ahead', () async {
+      final String held = jwt(30, 'held');
+      newPhone(<String, Object>{'wb_session_access': jwt(30, 'a'), 'wb_session_refresh': held});
+      old(vaultFile, 'access_token_v2', jwt(-60, 'a2', uid: 'user-2'));
+      old(vaultFile, 'refresh_token_v2', jwt(-60, 'r2', uid: 'user-2'));
       await untilOver((String reason) async => expect(await TokenStorage.readRefreshToken(), held, reason: reason));
     });
 
@@ -1157,11 +1166,95 @@ void main() {
           await StoreMigration.instance.finished;
           await prefs.reload();
           expect(prefs.getString('wb_session_refresh') == null, plainGone, reason: '$reason: nothing was put back');
+          if (await TokenStorage.readRefreshToken() == null) {
+            expect(await TokenStorage.readCredentials(), isNull, reason: '$reason: it would sign the person in again');
+          }
+          if (plainGone) {
+            expect(await TokenStorage.readDeviceId(), isNull, reason: '$reason: the start after it ends the sign-out');
+            expect(await BackgroundCredentialStore.readDeviceId(), isNull, reason: reason);
+            expect(await BackgroundCredentialStore.readIngestKey(), isNull, reason: reason);
+          }
           // What the old files had is dead from the first moment of the sign-out.
           await untilOver((_) async {}, reason: reason);
         }
       }
     }, timeout: const Timeout(Duration(minutes: 5)));
+  });
+
+  group('v0.26.51 comes back for a while (a release that was withdrawn)', () {
+    final String access = jwt(9, 'a'), refresh = jwt(9, 'r');
+
+    /// The older version after [starts] of this one, at any point of the move or after it. It does not know the new files.
+    Future<void> goBack(int starts) async {
+      newPhone();
+      startProcess();
+      await ReleasedStores.save(access, refresh);
+      await ReleasedStores.saveLogin('a@b.test', 'secret');
+      await ReleasedStores.saveDevice(phoneId, 'key-1');
+      for (int i = 0; i < starts; i++) {
+        startProcess();
+        expect((await TokenStorage.readCredentials())?.password, 'secret');
+        expect(await TokenStorage.readDeviceId(), phoneId);
+        await TokenStorage.saveTokens(access: access, refresh: refresh);
+        await StoreMigration.instance.finished;
+      }
+      startProcess();
+    }
+
+    test('a sign-out there holds: neither the session nor the saved login comes back with the next update', () async {
+      for (int starts = 1; starts <= 4; starts++) {
+        await goBack(starts);
+        await ReleasedStores.signOut();
+        await untilOver((String reason) async {
+          expect(await TokenStorage.readCredentials(), isNull, reason: '$reason: it would sign the person in again');
+          expect(await TokenStorage.hasStoredSession(), isFalse, reason: reason);
+          expect(await TokenStorage.readDeviceId(), isNull, reason: reason);
+        }, reason: 'after $starts starts');
+        for (final String gone in <String>[access, refresh, 'secret', 'a@b.test', phoneId]) {
+          expect(phone.dump().values, isNot(contains(gone)), reason: 'after $starts starts');
+        }
+      }
+    });
+
+    test('... and also with the start that gives the move up', () async {
+      await goBack(1);
+      await ReleasedStores.signOut();
+      await (await SharedPreferences.getInstance()).setInt('wb_stores_tries', StoreMigration.maxTries);
+      startProcess();
+      expect(await TokenStorage.readCredentials(), isNull);
+      expect(await TokenStorage.hasStoredSession(), isFalse);
+      expect(await state(), 'done');
+    });
+
+    test('a session that only ran out there: the phone keeps its id and goes on reporting', () async {
+      for (int starts = 1; starts <= 4; starts++) {
+        await goBack(starts);
+        await ReleasedStores.signOut();
+        await ReleasedStores.saveDevice(phoneId, 'key-1');
+        keep(phone, 'flutter.wb_bg_kept_for_user', 'user-1');
+        await untilOver((String reason) async {
+          expect(await TokenStorage.hasStoredSession(), isFalse, reason: reason);
+          expect(await TokenStorage.readCredentials(), isNull, reason: reason);
+          expect(await TokenStorage.readDeviceId(), phoneId, reason: reason);
+          expect(await BackgroundCredentialStore.readIngestKey(), 'key-1', reason: reason);
+        }, reason: 'after $starts starts');
+      }
+    });
+
+    test('still signed in there: the newest session counts, and the rest is where it was', () async {
+      for (int starts = 1; starts <= 4; starts++) {
+        await goBack(starts);
+        final String later = jwt(1, 'later');
+        await ReleasedStores.save(jwt(1, 'later a'), later);
+        for (int i = 0; i < 4; i++) {
+          startProcess();
+          expect(await TokenStorage.readRefreshToken(), later);
+          expect((await TokenStorage.readCredentials())?.password, 'secret');
+          expect(await TokenStorage.readDeviceId(), phoneId);
+          await StoreMigration.instance.finished;
+        }
+      }
+    });
   });
 
   group('a phone whose storage is in trouble', () {
@@ -1179,6 +1272,40 @@ void main() {
       await untilOver(expectAllHome);
     });
 
+    /// [trouble]: at the first start after that no encrypted form can be opened either.
+    Future<void> losePreferences({required bool trouble}) async {
+      for (int starts = 1; starts <= 5; starts++) {
+        newPhone();
+        startProcess();
+        await ReleasedStores.save(jwt(9, 'a'), jwt(9, 'r'));
+        await ReleasedStores.saveLogin('a@b.test', 'secret');
+        await ReleasedStores.saveDevice(phoneId, 'key-1');
+        final String later = jwt(1, 'later');
+        for (int i = 0; i < starts; i++) {
+          startProcess();
+          await TokenStorage.saveTokens(access: jwt(1, 'later a'), refresh: later);
+          await StoreMigration.instance.finished;
+        }
+        // The file is damaged: Android goes on with an empty one.
+        SharedPreferencesStorePlatform.instance = FakePhonePrefs(phone);
+        if (trouble) phone.brokenKeysets.addAll(<String>[...prefixOf.keys, 'openfamily_session_a']);
+        for (int i = 1; i <= 4; i++) {
+          startProcess();
+          final String reason = 'lost after $starts starts, start $i since';
+          expect(await TokenStorage.readRefreshToken(), later, reason: reason);
+          expect((await TokenStorage.readCredentials())?.password, 'secret', reason: reason);
+          if (phone.brokenKeysets.isEmpty) expect(await TokenStorage.readDeviceId(), phoneId, reason: reason);
+          await StoreMigration.instance.finished;
+          phone.brokenKeysets.clear();
+        }
+      }
+    }
+
+    test('the plain preferences are lost: the other copies keep the session, the saved login and the id',
+        () => losePreferences(trouble: false));
+
+    test('... and the encrypted files do not open for a while: the last copy keeps them', () => losePreferences(trouble: true));
+
     test('without a plain copy the session waits for the good start too', () async {
       old(oldB, 'session_b_refresh', newest, plain: true);
       old(bgFile, 'ingest_key', 'key-1');
@@ -1188,6 +1315,60 @@ void main() {
       expect(phone.dump().values, contains(newest), reason: 'the proof of a session could not be read');
       phone.brokenKeysets.clear();
       await untilOver((String reason) async => expect(await TokenStorage.readRefreshToken(), newest, reason: reason));
+    });
+
+    test('the other isolate gets in between the check for that: what this one cannot see is still not gone', () async {
+      newPhone(<String, Object>{'wb_stores_tries': 1}); // the second try starts with the file that does not open
+      old(oldB, 'session_b_refresh', newest, plain: true);
+      old(bgFile, 'ingest_key', 'key-1');
+      phone.brokenKeysets.add(bgFile);
+      final FakeAndroidSecureStorage other = FakeAndroidSecureStorage(phone);
+      startProcess();
+      final Zone app = Zone.current;
+      await runZoned(() => StoreMigration.instance.finished, zoneValues: <Object, Object>{
+        #beforeAnswer: () async {
+          if (engine.calls.lastOrNull != 'write openfamily_session_a probe') return;
+          await app.run(() => runZoned(() => TokenStorage.storeA.read(key: 'x'), zoneValues: <Object, Object>{#engine: other}));
+        },
+      });
+      expect(other.calls, <String>['read openfamily_session_a x']);
+      expect(phone.dump().values, contains(newest));
+      phone.brokenKeysets.clear();
+      await untilOver((String reason) async => expect(await TokenStorage.readRefreshToken(), newest, reason: reason));
+    });
+
+    test('signed out while the encrypted form did not open: the isolate that sees the rest at the next start deletes it', () async {
+      for (int starts = 1; starts <= 3; starts++) {
+        newPhone();
+        startProcess();
+        await ReleasedStores.save(jwt(9, 'a'), jwt(9, 'r'));
+        await ReleasedStores.vault.write(key: 'identity_seed', value: blob('seed'));
+        for (int i = 1; i <= starts; i++) {
+          startProcess();
+          await TokenStorage.saveTokens(access: jwt(5, 'a2'), refresh: jwt(5, 'r2'));
+          await TokenStorage.saveDeviceId(phoneId);
+          await StoreMigration.instance.finished;
+        }
+        phone.brokenKeysets.add(vaultFile);
+        startProcess();
+        await SecureVault().names();
+        await TokenStorage.clear(reason: 'logout');
+        await StoreMigration.instance.finished;
+        expect(phone.dump().keys, contains('openfamily_session_a[encrypted] sa__refresh_token_v2'), reason: 'out of its sight');
+
+        // The background isolate comes first, and has the same trouble.
+        final String name = startProcess();
+        final FakeAndroidSecureStorage other = FakeAndroidSecureStorage(phone);
+        await runZoned(() async {
+          await SecureVault().names();
+          await StoreMigration(process: name).finished;
+        }, zoneValues: <Object, Object>{#engine: other});
+        expect(await TokenStorage.readDeviceId(), isNull, reason: 'after $starts starts');
+        expect(await TokenStorage.hasStoredSession(), isFalse, reason: 'after $starts starts');
+        await StoreMigration.instance.finished;
+        expect(phone.dump().keys.where((String k) => k.startsWith('openfamily_session_a[')), isEmpty, reason: 'after $starts starts');
+        phone.brokenKeysets.clear();
+      }
     });
 
     test('one file never opens again: the others are brought home all the same, and it ends', () async {
@@ -1204,6 +1385,58 @@ void main() {
       expect(await TokenStorage.readRefreshToken(), isNotNull);
       expect(engine.used, isNot(contains(oldB)));
       expect(utf8.decode((await SecureVault().read('identity_seed'))!), '12345678901234567890123456789012');
+    });
+
+    test('a full disk: the background isolate still finds its credentials, and the move starts when there is room', () async {
+      messyPhone();
+      old(bgFile, 'device_id', phoneId);
+      phone.full = true;
+      startProcess();
+      // The new files cannot be made now. One that fails would hide every other store until the process ends.
+      expect(await BackgroundCredentialStore.readDeviceId(), phoneId);
+      await StoreMigration.instance.finished;
+      expect(await BackgroundCredentialStore.readIngestKey(), 'key-1');
+      phone.full = false;
+      await untilOver(expectAllHome);
+    });
+
+    test('signed in again while only the small files had room: they keep the session', () async {
+      for (final bool ranOut in <bool>[false, true]) {
+        for (int starts = 0; starts <= 5; starts++) {
+          newPhone();
+          startProcess();
+          await ReleasedStores.save(jwt(9, 'a'), jwt(9, 'r'));
+          await ReleasedStores.saveLogin('a@b.test', 'old secret');
+          await ReleasedStores.saveDevice(phoneId, 'key-1');
+          for (int i = 0; i < starts; i++) {
+            startProcess();
+            await StoreMigration.instance.finished;
+          }
+          startProcess();
+          await TokenStorage.clear(reason: 'over', keepOfflineData: ranOut);
+          await StoreMigration.instance.finished;
+          // So long ago that the diary no longer says when.
+          for (int i = 0; starts == 5 && i < SessionDiary.maxEvents; i++) {
+            SessionDiary.instance.record('gate', 'none');
+          }
+          await SessionDiary.instance.events();
+          startProcess();
+          phone.almostFull = true;
+          final String later = jwt(-1, 'later');
+          await TokenStorage.saveTokens(access: jwt(-1, 'later a'), refresh: later);
+          await TokenStorage.saveCredentials(email: 'a@b.test', password: 'secret');
+          await TokenStorage.saveDeviceId(phoneId);
+          for (int i = 1; i <= 4; i++) {
+            startProcess();
+            final String reason = '${ranOut ? 'ran out' : 'signed out'} after $starts starts, start $i since';
+            expect(await TokenStorage.readRefreshToken(), later, reason: reason);
+            expect((await TokenStorage.readCredentials())?.password, 'secret', reason: reason);
+            expect(await TokenStorage.readDeviceId(), phoneId, reason: reason);
+            await StoreMigration.instance.finished;
+            if (i == 2) phone.almostFull = false;
+          }
+        }
+      }
     });
 
     test('a file that hangs: the app starts with the plain copy, and after a few starts nobody asks it again', () async {

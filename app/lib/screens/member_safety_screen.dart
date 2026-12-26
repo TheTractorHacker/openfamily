@@ -219,7 +219,7 @@ class _MemberSafetyScreenState extends State<MemberSafetyScreen> {
         _MarkVerified(
           strong: !caution,
           onPressed: () async {
-            await _svc.markVerified(widget.userId);
+            await _svc.markVerified(widget.userId, _theirs);
             await _load();
           },
         ),

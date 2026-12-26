@@ -501,7 +501,7 @@ class _Keys implements E2eeService {
   final TrustStore trust = TrustStore(MemoryTrustKv());
 
   @override
-  Future<({String number, List<DeviceKey> theirs, TrustAssessment trust})> safetyWith(String userId) async => (
+  Future<({String number, List<DeviceKey> theirs, TrustAssessment trust})> safetyWith(String userId, {DeviceKey? about}) async => (
         number: '48213 90574 16630 28845 71902 33418 65027 90163 24781 08356 57294 41608',
         theirs: <DeviceKey>[
           _key('d1', 'device', '9F3A 21C4', 'd1'),
