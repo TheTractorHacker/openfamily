@@ -89,6 +89,7 @@ class _MemberEditScreenState extends State<MemberEditScreen> {
         ),
         const DsGap(AppSpace.s14 + AppSpace.sm),
         DsTextField(
+          inset: 0,
           label: 'Name',
           controller: _name,
           enabled: !_saving,
@@ -97,6 +98,7 @@ class _MemberEditScreenState extends State<MemberEditScreen> {
           errorText: _nameError,
         ),
         DsTextField(
+          inset: 0,
           label: 'Phone',
           controller: _phone,
           enabled: !_saving,

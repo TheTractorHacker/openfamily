@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import 'text.dart';
 import '../onboarding_step_indicator.dart';
 import 'body.dart';
 import 'list_row.dart';
@@ -224,7 +225,7 @@ class DsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool large = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.4;
+    final bool large = largeText(context, 1.4);
     final bool short = MediaQuery.sizeOf(context).height < 420;
     final bool pinned = actions.isNotEmpty && !large && !short && (pinActions ?? true);
     final Widget actionColumn = Column(

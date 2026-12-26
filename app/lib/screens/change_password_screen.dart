@@ -94,6 +94,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       children: <Widget>[
         const SettingsIntro('Other devices are signed out when you change it. This one stays signed in.'),
         DsTextField(
+          inset: 0,
           controller: _current,
           label: 'Current password',
           obscure: true,
@@ -101,6 +102,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
         ),
         const DsGap(AppSpace.s14),
         DsTextField(
+          inset: 0,
           controller: _next,
           label: 'New password',
           helper: 'At least $minPasswordLength characters',
@@ -109,6 +111,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
         ),
         const DsGap(AppSpace.s14),
         DsTextField(
+          inset: 0,
           controller: _confirm,
           label: 'Confirm new password',
           obscure: true,

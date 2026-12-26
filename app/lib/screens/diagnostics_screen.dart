@@ -176,7 +176,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> with WidgetsBindi
       gap: AppSpace.s10,
       topGap: AppSpace.s10,
       bottomPadding: AppSpace.xxl,
-      actions: settingsLargeText(context)
+      actions: largeText(context)
           ? <Widget>[again, copy]
           : <Widget>[
               Row(children: <Widget>[
@@ -302,7 +302,7 @@ class _WorkingRow extends StatelessWidget {
     final DsColors c = DsColors.of(context);
     final double side = DsRowScope.maybeOf(context)?.inset ?? AppSpace.lg;
     // Earlier than the other rows: name, answer and button on one line leave no room for a word of the name.
-    final bool large = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.15;
+    final bool large = largeText(context, 1.15);
     final Widget name = Text(_shortTitle(check), style: AppType.text.copyWith(height: 18 / 14, color: c.text));
     final Widget found = Text(
       value,
@@ -487,7 +487,7 @@ class DiagCheckCard extends StatelessWidget {
       DiagStatus.info => (c.muted, OrbIcons.info),
     };
     final List<DiagFix> fixes = <DiagFix?>[check.fix, check.secondaryFix].nonNulls.toList();
-    final bool large = settingsLargeText(context);
+    final bool large = largeText(context);
     final Widget pill = Container(
       padding: const EdgeInsets.fromLTRB(9, 2, 9, 3),
       decoration: BoxDecoration(

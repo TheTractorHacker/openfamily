@@ -526,6 +526,7 @@ class _SavePlaceDialogState extends State<_SavePlaceDialog> {
       padding: const EdgeInsets.all(AppSpace.xl),
       children: <Widget>[
         DsTextField(
+          inset: 0,
           label: 'Name',
           controller: _name,
           autofocus: true,

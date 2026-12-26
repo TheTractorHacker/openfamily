@@ -1,6 +1,5 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 
 import '../models/member.dart';
 import '../services/speed_units.dart';
@@ -18,9 +17,6 @@ TextStyle inter(double size, {FontWeight weight = FontWeight.w400, double? line,
       height: line ?? ((size * 0.96875).round() + (size * 0.24121).round()) / size,
       color: color,
     );
-
-/// True when the text is so large that side-by-side pieces should stack.
-bool largeText(BuildContext context, [double from = 1.3]) => MediaQuery.textScalerOf(context).scale(16) > 16 * from;
 
 /// The 24 dp pill with a 13 dp icon in any tint ("1 risky event", "1 speeding").
 class TintPill extends StatelessWidget {
@@ -500,70 +496,4 @@ String shortDuration(Duration d) {
   if (mins < 60) return '$mins min';
   final int m = mins % 60;
   return m == 0 ? '${mins ~/ 60}h' : '${mins ~/ 60}h ${m}m';
-}
-
-/// A paragraph as tall as its lines really are. Flutter rounds every line up to a whole pixel,
-/// so a 12 / 1.4 text (16.8 a line) grows by a pixel every few lines and pushes the page down;
-/// this takes the rounding back, off the empty space under the last line. [style] needs a
-/// font size and a height.
-class Para extends StatelessWidget {
-  const Para(String this.text, {super.key, required this.style, this.textAlign}) : span = null;
-  const Para.rich(InlineSpan this.span, {super.key, required this.style, this.textAlign}) : text = null;
-
-  final String? text;
-  final InlineSpan? span;
-  final TextStyle style;
-  final TextAlign? textAlign;
-
-  @override
-  Widget build(BuildContext context) => _TrueLines(
-        line: MediaQuery.textScalerOf(context).scale(style.fontSize!) * style.height!,
-        child: span == null
-            ? Text(text!, style: style, textAlign: textAlign)
-            : Text.rich(span!, style: style, textAlign: textAlign),
-      );
-}
-
-class _TrueLines extends SingleChildRenderObjectWidget {
-  const _TrueLines({required this.line, required Widget super.child});
-
-  final double line;
-
-  @override
-  RenderObject createRenderObject(BuildContext context) => _RenderTrueLines(line);
-
-  @override
-  void updateRenderObject(BuildContext context, covariant RenderObject renderObject) =>
-      (renderObject as _RenderTrueLines).line = line;
-}
-
-class _RenderTrueLines extends RenderProxyBox {
-  _RenderTrueLines(this._line);
-
-  double _line;
-  set line(double v) {
-    if (v == _line) return;
-    _line = v;
-    markNeedsLayout();
-  }
-
-  double _true(double h) => ((h / _line).round() * _line).roundToDouble();
-
-  @override
-  double computeMinIntrinsicHeight(double width) => _true(super.computeMinIntrinsicHeight(width));
-
-  @override
-  double computeMaxIntrinsicHeight(double width) => _true(super.computeMaxIntrinsicHeight(width));
-
-  @override
-  Size computeDryLayout(BoxConstraints constraints) {
-    final Size s = child!.getDryLayout(constraints.copyWith(minHeight: 0));
-    return constraints.constrain(Size(s.width, _true(s.height)));
-  }
-
-  @override
-  void performLayout() {
-    child!.layout(constraints.copyWith(minHeight: 0), parentUsesSize: true);
-    size = constraints.constrain(Size(child!.size.width, _true(child!.size.height)));
-  }
 }

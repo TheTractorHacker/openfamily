@@ -67,7 +67,7 @@ class WelcomeScreen extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: <Widget>[
                               Text(_points[i].$2, style: AppType.body.copyWith(height: AppType.normalLine, color: c.text)),
-                              const SizedBox(height: AppSpace.xxs),
+                              const SizedBox(height: 3),
                               DsParagraph(_points[i].$3, small: true),
                             ],
                           ),

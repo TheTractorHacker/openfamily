@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
-import '../widgets/settings_parts.dart';
 
 /// Available offline and before sign-in so users can review data handling
 /// before connecting to a server or granting location permission.

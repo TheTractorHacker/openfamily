@@ -24,4 +24,5 @@ export 'states.dart';
 export 'status_chip.dart';
 export 'surface.dart';
 export 'tab_bar.dart';
+export 'text.dart';
 export 'toggle_row.dart';

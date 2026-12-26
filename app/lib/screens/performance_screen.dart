@@ -8,7 +8,6 @@ import '../services/perf/perf_monitor.dart';
 import '../services/session_diary.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
-import '../widgets/settings_parts.dart';
 
 /// Hidden developer screen (Settings > tap the version row 7 times).
 ///
@@ -86,7 +85,7 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
             ),
           ],
         ),
-        if (settingsLargeText(context)) ...<Widget>[
+        if (largeText(context)) ...<Widget>[
           copy,
           reset,
         ] else

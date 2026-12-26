@@ -32,7 +32,7 @@ class DrivingSummaryCards extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool big = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.3;
+    final bool big = largeText(context);
     final Widget top = _TopSpeedCard(
       mps: report.totals.topSpeedMps,
       units: units,

@@ -385,7 +385,7 @@ class _Pairs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool single = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.4;
+    final bool single = largeText(context, 1.4);
     if (single) {
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: dsSpaced(children, AppSpace.sm));
     }

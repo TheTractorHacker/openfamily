@@ -159,28 +159,6 @@ class _SafetyHubScreenState extends State<SafetyHubScreen> {
   }
 }
 
-/// Title 600 over a 12 dp muted line, both at the font's own line height.
-class _TwoLines extends StatelessWidget {
-  const _TwoLines(this.title, this.subtitle, {this.size = 15});
-
-  final String title;
-  final String subtitle;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final DsColors c = DsColors.of(context);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text(title, style: AppType.body.copyWith(fontSize: size, height: AppType.normalLine, color: c.text)),
-        Text(subtitle, style: AppType.helper.copyWith(height: AppType.normalLine, color: c.muted)),
-      ],
-    );
-  }
-}
-
 /// The square-ish "Check in" / "Ask for help" card.
 class _ActionTile extends StatelessWidget {
   const _ActionTile({
@@ -209,7 +187,7 @@ class _ActionTile extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
               Icon(icon, size: 24, color: color),
-              _TwoLines(title, subtitle),
+              DsTwoLines(title, subtitle),
             ],
           ),
         ),
@@ -256,7 +234,7 @@ class _RecentCard extends StatelessWidget {
                     else
                       DsAvatar(name: i.name, id: i.userId, fontSize: 16),
                     const SizedBox(width: AppSpace.md),
-                    Expanded(child: _TwoLines(title, line, size: 14)),
+                    Expanded(child: DsTwoLines(title, line, size: 14)),
                   ],
                 ),
               ),
@@ -301,7 +279,7 @@ class _HubRow extends StatelessWidget {
               children: <Widget>[
                 Icon(icon, size: 22, color: c.muted),
                 const SizedBox(width: AppSpace.s14),
-                Expanded(child: _TwoLines(title, subtitle)),
+                Expanded(child: DsTwoLines(title, subtitle)),
                 const SizedBox(width: AppSpace.s14),
                 Icon(OrbIcons.chevronRight, size: 16, color: c.faint),
               ],

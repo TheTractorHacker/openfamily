@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/trip_report.dart';
 import '../services/speed_units.dart';
 import '../theme/app_theme.dart';
+import 'ds/ds.dart';
 import 'drive_kit.dart';
 
 /// Icon and tint for each event kind.
@@ -99,7 +100,7 @@ class DrivingEventChips extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool big = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.15;
+    final bool big = largeText(context, 1.15);
     final int cols = big ? 2 : 4;
     const double gap = AppSpace.sm;
     const List<DrivingEventKind> kinds = kEventDisplayOrder;

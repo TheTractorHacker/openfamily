@@ -331,7 +331,7 @@ class _PersonPanelState extends State<PersonPanel> {
         ),
       ],
     );
-    final bool large = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.3;
+    final bool large = largeText(context);
     final Widget? refresh = _isSelf
         ? null
         : DsPillButton.small(
@@ -417,7 +417,7 @@ class _PersonPanelState extends State<PersonPanel> {
       ),
     ];
     // One row of equal tiles; two per row at large text, where the words no longer fit.
-    final bool large = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.3;
+    final bool large = largeText(context);
     final int perRow = large ? 2 : tiles.length;
     return Column(
       key: const Key('person_actions'),

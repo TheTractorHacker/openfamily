@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import 'text.dart';
 import 'pill_button.dart';
 import 'surface.dart';
 
@@ -99,7 +100,7 @@ class DsNotice extends StatelessWidget {
         ),
       DsNoticeTone.neutral => (c.card, c.border, c.textSecondary, c.muted, OrbIcons.infoDot),
     };
-    final bool large = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.4;
+    final bool large = largeText(context, 1.4);
     final bool row = actionsInRow && !large;
     final Widget words = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -121,7 +122,7 @@ class DsNotice extends StatelessWidget {
             child: child!,
           )
         else if (message != null)
-          Text(message!, style: AppType.secondary.copyWith(fontSize: messageSize, height: lineHeight, color: text)),
+          Para(message!, style: AppType.secondary.copyWith(fontSize: messageSize, height: lineHeight, color: text)),
       ],
     );
     final double borderWidth = strong ? 2 : 1;

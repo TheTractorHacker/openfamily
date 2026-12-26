@@ -165,6 +165,7 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
           ),
         ),
         DsTextField(
+          inset: 0,
           controller: _password,
           label: 'Password',
           hint: 'Your password',

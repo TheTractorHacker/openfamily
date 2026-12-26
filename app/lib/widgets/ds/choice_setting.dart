@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import 'text.dart';
 import 'list_row.dart';
 import 'segmented_tabs.dart';
 
@@ -38,7 +39,7 @@ class DsChoiceSetting<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final DsColors c = DsColors.of(context);
-    final bool large = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.3;
+    final bool large = largeText(context);
     // Narrow screens (a folded phone's cover display) keep the words and drop
     // the little icons, so three options still fit side by side.
     final bool narrow = MediaQuery.sizeOf(context).width < 400;

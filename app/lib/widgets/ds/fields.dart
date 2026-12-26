@@ -75,6 +75,7 @@ class DsTextField extends StatefulWidget {
     this.textAlign = TextAlign.start,
     this.fieldKey,
     this.vertical = AppSpace.lg,
+    this.inset = 2,
   });
 
   final String? label;
@@ -123,14 +124,17 @@ class DsTextField extends StatefulWidget {
   /// Space over and under the text; 16 gives the 52 dp box, 14 the 48 dp search box.
   final double vertical;
 
+  /// Between the 14 dp side padding and the words. A browser puts 2 dp inside a real input; 0 is for
+  /// the pages whose mockup draws the field as a plain box.
+  final double inset;
+
   @override
   State<DsTextField> createState() => _DsTextFieldState();
 }
 
 class _DsTextFieldState extends State<DsTextField> {
-  /// With the 4 dp Material adds, 17 from the edge of the box: the mockups' 14, the outline and
-  /// the 2 dp a browser puts inside an input.
-  static const double _side = 13;
+  /// With the 4 dp Material adds, 15 from the edge of the box: the mockups' 14 and the outline.
+  double get _side => 11 + widget.inset;
 
   late bool _hidden = widget.obscure;
 
@@ -154,7 +158,12 @@ class _DsTextFieldState extends State<DsTextField> {
   Widget build(BuildContext context) {
     final DsColors c = DsColors.of(context);
     final TextStyle style = AppType.body
-        .copyWith(fontWeight: FontWeight.w400, color: widget.enabled ? c.text : c.muted)
+        .copyWith(
+          fontWeight: FontWeight.w400,
+          color: widget.enabled ? c.text : c.muted,
+          // Sets the words a pixel lower, where a browser puts them in an input.
+          leadingDistribution: TextLeadingDistribution.proportional,
+        )
         .merge(widget.style);
     // Half of the letter spacing goes in front of the first letter.
     final double side = math.max(0, _side - (style.letterSpacing ?? 0) / 2);

@@ -190,7 +190,7 @@ class _AttentionCardState extends State<AttentionCard> {
     final AttentionItem it = widget.item;
     final DsColors c = DsColors.of(context);
     final bool critical = it.severity == AttentionSeverity.critical;
-    final bool large = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.3;
+    final bool large = largeText(context);
     final TextStyle detail = AppType.secondary.copyWith(height: 1.5, color: c.muted);
     // One lime button at most: the thing that is broken. The rest are choices.
     final Widget primary = DsPillButton(
@@ -247,7 +247,7 @@ class _AttentionCardState extends State<AttentionCard> {
                           child: Text(it.title, style: AppType.body.copyWith(height: 1.35, color: c.text)),
                         ),
                         const SizedBox(height: AppSpace.xs),
-                        Text(it.why, style: detail),
+                        Para(it.why, style: detail),
                       ],
                     ),
                   ),

@@ -183,6 +183,7 @@ class _MemberSafetyScreenState extends State<MemberSafetyScreen> {
         ),
       ),
       DsTextField(
+        inset: 0,
         label: 'Type or paste the number from their phone',
         controller: _typed,
         keyboardType: TextInputType.number,
@@ -190,14 +191,18 @@ class _MemberSafetyScreenState extends State<MemberSafetyScreen> {
         helper: 'Compared on this phone only',
         onChanged: (_) => setState(() => _typedMatches = null),
       ),
-      DsSurface(
-        child: DsPillButton.secondary(
-          label: 'Compare',
-          icon: OrbIcons.compare,
-          height: 48,
-          fontSize: 14,
-          radius: AppRadius.md,
-          onPressed: _compare,
+      Padding(
+        // The help line over it is 1.4 tall in the mockup.
+        padding: const EdgeInsets.only(top: 2),
+        child: DsSurface(
+          child: DsPillButton.secondary(
+            label: 'Compare',
+            icon: OrbIcons.compare,
+            height: 48,
+            fontSize: 14,
+            radius: AppRadius.md,
+            onPressed: _compare,
+          ),
         ),
       ),
       if (_typedMatches != null) _Verdict(match: _typedMatches!),

@@ -454,7 +454,7 @@ class _SharingSheetState extends State<SharingSheet> {
 
   /// Equal widths side by side, or one per line at large text.
   Widget _evenRow(List<Widget> children) {
-    if (MediaQuery.textScalerOf(context).scale(16) > 16 * 1.3) {
+    if (largeText(context)) {
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: dsSpaced(children, AppSpace.sm));
     }
     return Row(
@@ -581,10 +581,7 @@ class _SharingSheetState extends State<SharingSheet> {
                 _avatar(s),
                 const SizedBox(width: AppSpace.md),
                 Expanded(
-                  child: _TwoLines(
-                    title: 'Sharing with ${s.name}',
-                    detail: formatTimeLeft(s.expiresAt.difference(now)),
-                  ),
+                  child: DsTwoLines('Sharing with ${s.name}', formatTimeLeft(s.expiresAt.difference(now)), size: 14),
                 ),
                 const SizedBox(width: AppSpace.md),
                 _SheetButton(
@@ -989,27 +986,6 @@ class _NoteField extends StatelessWidget {
   }
 }
 
-/// 14 / 600 over 12, muted.
-class _TwoLines extends StatelessWidget {
-  const _TwoLines({required this.title, required this.detail});
-
-  final String title;
-  final String detail;
-
-  @override
-  Widget build(BuildContext context) {
-    final DsColors c = DsColors.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Text(title, style: AppType.body.copyWith(fontSize: 14, height: AppType.normalLine, color: c.text)),
-        Text(detail, style: AppType.helper.copyWith(height: AppType.normalLine, color: c.muted)),
-      ],
-    );
-  }
-}
-
 /// A link that still works: its name, the time left and the way to end it.
 class _LinkRow extends StatelessWidget {
   const _LinkRow({
@@ -1029,12 +1005,12 @@ class _LinkRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final DsColors c = DsColors.of(context);
     final String name = link.label.isEmpty ? 'Link $index' : link.label;
-    final bool large = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.3;
+    final bool large = largeText(context);
     final Widget words = Row(
       children: <Widget>[
         Icon(OrbIcons.link, size: 18, color: c.text),
         const SizedBox(width: AppSpace.s10),
-        Expanded(child: _TwoLines(title: name, detail: formatTimeLeft(left))),
+        Expanded(child: DsTwoLines(name, formatTimeLeft(left), size: 14)),
       ],
     );
     final Widget stop = DsPillButton.small(

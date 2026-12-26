@@ -1,14 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 
 import '../theme/app_theme.dart';
 import 'ds/ds.dart';
 
 // Building blocks of the Settings family of pages (Settings, Security, Notifications, Diagnostics, Watch...)
 // that the mockups repeat and the design system does not have.
-
-/// True when the text is so large that things drawn side by side go under each other.
-bool settingsLargeText(BuildContext context) => MediaQuery.textScalerOf(context).scale(16) > 16 * 1.3;
 
 double _inset(BuildContext context) => DsRowScope.maybeOf(context)?.inset ?? AppSpace.lg;
 
@@ -33,7 +29,7 @@ class SettingsChoiceBlock<T> extends StatelessWidget {
     final DsColors c = DsColors.of(context);
     final double side = _inset(context);
     final Widget name = Semantics(header: true, child: Text(title, style: AppType.body.copyWith(color: c.text)));
-    if (settingsLargeText(context)) {
+    if (largeText(context)) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
@@ -108,7 +104,7 @@ class SettingsSelectRow extends StatelessWidget {
       trailing: const Icon(OrbIcons.chevronDown, size: 16),
     );
     final Widget? hint = info == null ? null : InfoHint(title: title, body: info!);
-    final bool large = settingsLargeText(context);
+    final bool large = largeText(context);
     return ConstrainedBox(
       constraints: BoxConstraints(minHeight: minHeight),
       child: Padding(
@@ -154,7 +150,7 @@ class QuietTimesRow extends StatelessWidget {
     ];
     return Padding(
       padding: EdgeInsets.fromLTRB(_inset(context), AppSpace.sm, _inset(context), AppSpace.md),
-      child: settingsLargeText(context)
+      child: largeText(context)
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[buttons[0], const SizedBox(height: AppSpace.sm), buttons[1]],
@@ -336,6 +332,7 @@ class SettingsCodeField extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DsTextField(
         controller: controller,
+        inset: 0,
         label: 'Authenticator or recovery code',
         hint: '123456',
         helper: '6-digit code, or a recovery code like ABCDE-FGHJK',
@@ -355,59 +352,8 @@ class SettingsText extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => ExactLines(
-        lineHeight: MediaQuery.textScalerOf(context).scale(13) * 1.5,
-        child: Text(text, style: AppType.secondary.copyWith(height: 1.5, color: DsColors.of(context).textSecondary)),
-      );
-}
-
-/// Makes a paragraph as tall as its lines are in the mockups. Flutter rounds every line of text to whole
-/// pixels (19.5 becomes 20), so what follows a long paragraph would sit a few pixels off. The space is taken
-/// from (or added to) the end of [child], which must be nothing but one paragraph.
-class ExactLines extends SingleChildRenderObjectWidget {
-  const ExactLines({super.key, required this.lineHeight, required Widget super.child});
-
-  /// Height of one line, text size included.
-  final double lineHeight;
-
-  @override
-  RenderObject createRenderObject(BuildContext context) => _RenderExactLines(lineHeight);
-
-  @override
-  void updateRenderObject(BuildContext context, RenderObject renderObject) =>
-      (renderObject as _RenderExactLines).lineHeight = lineHeight;
-}
-
-class _RenderExactLines extends RenderProxyBox {
-  _RenderExactLines(this._lineHeight);
-
-  double _lineHeight;
-  set lineHeight(double v) {
-    if (v == _lineHeight) return;
-    _lineHeight = v;
-    markNeedsLayout();
-  }
-
-  /// Whole pixels, so that the edges of the next box stay sharp.
-  double _exact(double h) => ((h / _lineHeight).round() * _lineHeight).roundToDouble();
-
-  @override
-  double computeMinIntrinsicHeight(double width) => _exact(super.computeMinIntrinsicHeight(width));
-
-  @override
-  double computeMaxIntrinsicHeight(double width) => _exact(super.computeMaxIntrinsicHeight(width));
-
-  @override
-  Size computeDryLayout(BoxConstraints constraints) {
-    final Size s = child!.getDryLayout(constraints.copyWith(minHeight: 0));
-    return constraints.constrain(Size(s.width, _exact(s.height)));
-  }
-
-  @override
-  void performLayout() {
-    child!.layout(constraints.copyWith(minHeight: 0), parentUsesSize: true);
-    size = constraints.constrain(Size(child!.size.width, _exact(child!.size.height)));
-  }
+  Widget build(BuildContext context) =>
+      Para(text, style: AppType.secondary.copyWith(height: 1.5, color: DsColors.of(context).textSecondary));
 }
 
 /// The calm 14 / 1.5 line under a page title.

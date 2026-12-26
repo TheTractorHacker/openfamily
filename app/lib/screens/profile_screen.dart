@@ -454,6 +454,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
         const DsSectionHeader('About you'),
         DsTextField(
+          inset: 0,
           label: 'Name',
           controller: _nameController,
           enabled: !locked,
@@ -461,6 +462,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           onChanged: _onNameChanged,
         ),
         DsTextField(
+          inset: 0,
           label: 'Phone (SMS alerts)',
           hint: '+15551234567',
           controller: _phoneController,

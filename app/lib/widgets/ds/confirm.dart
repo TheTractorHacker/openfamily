@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import 'text.dart';
 import 'pill_button.dart';
 import 'surface.dart';
 
@@ -47,7 +48,7 @@ class DsDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final DsColors c = DsColors.of(context);
-    final bool large = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.4;
+    final bool large = largeText(context, 1.4);
     final List<Widget> blocks = <Widget>[
       if (icon != null) Align(alignment: AlignmentDirectional.centerStart, child: icon),
       Semantics(header: true, child: Text(title, style: titleStyle.copyWith(color: c.text))),

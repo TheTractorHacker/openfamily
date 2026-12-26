@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import 'text.dart';
 import 'list_row.dart';
 
 /// Section label above a card of rows: 13 / 600, muted, sentence case, on the page gutter
@@ -168,7 +169,7 @@ class DsFact extends StatelessWidget {
   Widget build(BuildContext context) {
     final DsColors c = DsColors.of(context);
     final TextStyle line = AppType.secondary.copyWith(height: 19 / 13);
-    final bool large = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.4;
+    final bool large = largeText(context, 1.4);
     final Widget name = Text(label, style: line.copyWith(color: c.muted));
     final Widget val = Text(
       value,

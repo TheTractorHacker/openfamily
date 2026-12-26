@@ -41,7 +41,7 @@ class DsParagraph extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final DsColors c = DsColors.of(context);
-    return Text(
+    return Para(
       text,
       textAlign: center ? TextAlign.center : null,
       style: small

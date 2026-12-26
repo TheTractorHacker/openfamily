@@ -506,6 +506,7 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 DsTextField(
+                  inset: 0,
                   label: 'Name',
                   controller: _name,
                   textCapitalization: TextCapitalization.words,
@@ -515,6 +516,7 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
                 ),
                 const SizedBox(height: AppSpace.md),
                 DsTextField(
+                  inset: 0,
                   label: search ? 'Address' : 'Address (optional)',
                   controller: _address,
                   focusNode: _addressFocus,

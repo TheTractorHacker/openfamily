@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import 'text.dart';
 import 'body.dart';
 import 'info_hint.dart';
 import 'surface.dart';
@@ -165,7 +166,7 @@ class DsListRow extends StatelessWidget {
   /// shrinks, so the title and the switch get the room.
   static bool compactFor(BuildContext context) =>
       MediaQuery.sizeOf(context).width < 360 ||
-      MediaQuery.textScalerOf(context).scale(16) > 16 * 1.3;
+      largeText(context);
 
   @override
   Widget build(BuildContext context) {

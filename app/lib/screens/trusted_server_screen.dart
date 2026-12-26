@@ -482,7 +482,7 @@ class _MeaningState extends State<_Meaning> {
             Icon(icon, size: 18, color: strong ? c.dangerText : c.textSecondary),
             const SizedBox(width: AppSpace.s10),
             Expanded(
-              child: Text(
+              child: Para(
                 text,
                 style: AppType.secondary.copyWith(
                   height: 1.5,
