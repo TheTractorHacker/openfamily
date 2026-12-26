@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:latlong2/latlong.dart' hide Path;
 
 import '../widgets/openfamily_map_layers.dart';
 import '../models/trip.dart';
@@ -422,7 +422,7 @@ class TripRouteMap extends StatelessWidget {
                     color: DsColors.of(context).trail,
                     strokeWidth: 5,
                     borderColor: const Color(0xFFFAFAFA),
-                    borderStrokeWidth: 1.5,
+                    borderStrokeWidth: 3,
                   ),
                 ],
               ),
@@ -431,10 +431,10 @@ class TripRouteMap extends StatelessWidget {
                   for (final TripStop s in stops)
                     Marker(
                       point: s.position,
-                      width: 26,
-                      height: 26,
+                      width: _Pin.size,
+                      height: _Pin.size,
                       child: const _Pin(
-                        icon: OrbIcons.pauseCircle,
+                        glyph: _PinGlyph.stop,
                         color: Color(0xFFFBBF24),
                         label: 'Stop',
                       ),
@@ -443,30 +443,30 @@ class TripRouteMap extends StatelessWidget {
                     if (e.position != null)
                       Marker(
                         point: e.position!,
-                        width: 26,
-                        height: 26,
+                        width: _Pin.size,
+                        height: _Pin.size,
                         child: _Pin(
-                          icon: eventIcon(e.kind),
+                          glyph: _PinGlyph.of(e.kind),
                           color: eventColor(e.kind),
                           label: '${e.kind.label} (estimated)',
                         ),
                       ),
                   Marker(
                     point: start,
-                    width: 26,
-                    height: 26,
+                    width: _Pin.size,
+                    height: _Pin.size,
                     child: const _Pin(
-                      icon: OrbIcons.playOutline,
+                      glyph: _PinGlyph.start,
                       color: Color(0xFF22C55E),
                       label: 'Trip start',
                     ),
                   ),
                   Marker(
                     point: end,
-                    width: 26,
-                    height: 26,
+                    width: _Pin.size,
+                    height: _Pin.size,
                     child: const _Pin(
-                      icon: OrbIcons.check,
+                      glyph: _PinGlyph.end,
                       color: Color(0xFFF87171),
                       label: 'Trip end',
                     ),
@@ -481,26 +481,107 @@ class TripRouteMap extends StatelessWidget {
   }
 }
 
-class _Pin extends StatelessWidget {
-  const _Pin({required this.icon, required this.color, required this.label});
+/// What a pin on the route map says.
+enum _PinGlyph {
+  start,
+  end,
+  stop,
+  speeding,
+  phoneUse,
+  rapidAccel,
+  hardBrake;
 
-  final IconData icon;
+  static _PinGlyph of(DrivingEventKind kind) => switch (kind) {
+        DrivingEventKind.speeding => speeding,
+        DrivingEventKind.phoneUse => phoneUse,
+        DrivingEventKind.rapidAccel => rapidAccel,
+        DrivingEventKind.hardBrake => hardBrake,
+      };
+
+  /// The glyph in the 24 x 24 box of the icon set.
+  Path get path => switch (this) {
+        start => Path()..addPolygon(const <Offset>[Offset(8, 5), Offset(8, 19), Offset(19, 12)], true),
+        end => Path()..addPolygon(const <Offset>[Offset(5, 12), Offset(9, 16), Offset(19, 6)], false),
+        stop => Path()
+          ..addOval(Rect.fromCircle(center: const Offset(12, 12), radius: 9))
+          ..addPolygon(const <Offset>[Offset(10, 9), Offset(10, 15)], false)
+          ..addPolygon(const <Offset>[Offset(14, 9), Offset(14, 15)], false),
+        speeding => Path()
+          ..moveTo(4, 17)
+          ..arcToPoint(const Offset(20, 17), radius: const Radius.circular(8), largeArc: true)
+          ..addPolygon(const <Offset>[Offset(12, 17), Offset(16, 12)], false),
+        phoneUse => Path()
+          ..addRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(7, 3, 10, 18), const Radius.circular(2)))
+          ..addPolygon(const <Offset>[Offset(11, 18), Offset(13, 18)], false),
+        rapidAccel => Path()
+          ..addPolygon(
+            const <Offset>[
+              Offset(13, 3), Offset(5, 14), Offset(11, 14), Offset(10, 21), Offset(18, 10), Offset(12, 10), //
+            ],
+            true,
+          ),
+        hardBrake => Path()
+          ..addPolygon(
+            const <Offset>[
+              Offset(8, 3), Offset(16, 3), Offset(21, 8), Offset(21, 16), //
+              Offset(16, 21), Offset(8, 21), Offset(3, 16), Offset(3, 8),
+            ],
+            true,
+          )
+          ..addPolygon(const <Offset>[Offset(12, 8), Offset(12, 13)], false)
+          ..addPolygon(const <Offset>[Offset(12, 16), Offset(12, 16.8)], false),
+      };
+}
+
+/// A 28 dp pin: a disc with a white edge. The map glyphs are drawn heavier than the icon
+/// font's so they stay readable over the tiles.
+class _Pin extends StatelessWidget {
+  const _Pin({required this.glyph, required this.color, required this.label});
+
+  static const double size = 28;
+
+  final _PinGlyph glyph;
   final Color color;
   final String label;
 
   @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      label: label,
-      excludeSemantics: true,
-      child: Container(
-        decoration: BoxDecoration(
-          color: color,
-          shape: BoxShape.circle,
-          border: Border.all(color: const Color(0xFFFAFAFA), width: 2),
-        ),
-        child: Icon(icon, color: const Color(0xFF0A0A0A), size: 16),
-      ),
-    );
+  Widget build(BuildContext context) => Semantics(
+        label: label,
+        excludeSemantics: true,
+        child: CustomPaint(painter: _PinPainter(glyph, color)),
+      );
+}
+
+class _PinPainter extends CustomPainter {
+  const _PinPainter(this.glyph, this.color);
+
+  final _PinGlyph glyph;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Offset center = size.center(Offset.zero);
+    canvas
+      ..drawCircle(center, 13, Paint()..color = color)
+      ..drawCircle(
+        center,
+        13,
+        Paint()
+          ..color = kMapPaper
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2,
+      )
+      ..translate(center.dx - 8, center.dy - 8)
+      ..scale(16 / 24)
+      ..drawPath(
+        glyph.path,
+        Paint()
+          ..color = AppColors.onAccent
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.6,
+      );
   }
+
+  @override
+  bool shouldRepaint(_PinPainter old) => old.glyph != glyph || old.color != color;
 }

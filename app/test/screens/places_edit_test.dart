@@ -152,6 +152,24 @@ void main() {
     expect(find.text('Home'), findsNothing);
   });
 
+  testWidgets('a failed alert switch goes back and says so inside the sheet',
+      (WidgetTester t) async {
+    // No server in tests: the request fails.
+    await t.pumpWidget(_screen());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Home'));
+    await t.pumpAndSettle();
+    await t.tap(find.descendant(of: find.byType(DsSheet), matching: find.byType(DsToggle)));
+    for (int i = 0; i < 20 && find.byType(DsMessage).evaluate().isEmpty; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await t.pump(const Duration(milliseconds: 500));
+    }
+    await t.pumpAndSettle();
+    expect(t.widget<DsToggleRow>(find.byType(DsToggleRow)).value, isTrue);
+    expect(find.descendant(of: find.byType(DsSheet), matching: find.byType(DsMessage)), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
   testWidgets('people who cannot manage places see no edit or delete',
       (WidgetTester t) async {
     await t.pumpWidget(_screen(role: 'child'));

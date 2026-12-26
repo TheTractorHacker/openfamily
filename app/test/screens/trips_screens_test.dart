@@ -5,7 +5,6 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:openfamily/theme/app_theme.dart';
 import 'package:openfamily/models/member.dart';
 import 'package:openfamily/models/trip.dart';
 import 'package:openfamily/screens/driving_report_screen.dart';
@@ -212,8 +211,8 @@ void main() {
     );
     expect(find.text('Driving trip'), findsOneWidget);
     expect(find.text('Average'), findsOneWidget);
-    expect(find.byIcon(OrbIcons.playOutline), findsOneWidget);
-    expect(find.byIcon(OrbIcons.check), findsOneWidget);
+    expect(find.byWidgetPredicate((Widget w) => w is Semantics && w.properties.label == 'Trip start'), findsOneWidget);
+    expect(find.byWidgetPredicate((Widget w) => w is Semantics && w.properties.label == 'Trip end'), findsOneWidget);
   });
 
   testWidgets('trip detail handles 404', (t) async {

@@ -99,9 +99,9 @@ class MemberProfileScreen extends StatelessWidget {
             PlainRow(
               minHeight: 60,
               icon: OrbIcons.pin,
-              title: member.address,
+              title: member.address.isEmpty ? '—' : member.address,
               subtitle: 'Address',
-              semanticLabel: 'Address: ${member.address}',
+              semanticLabel: 'Address: ${member.address.isEmpty ? 'unknown' : member.address}',
             ),
           ],
         ),
@@ -393,7 +393,7 @@ class _AccuracyMapPreview extends StatelessWidget {
   /// Close enough to see the circle (52 dp when there is room), never past street level.
   double _zoom(double latitude) {
     final double lat = latitude.clamp(-80.0, 80.0) * math.pi / 180;
-    return (math.log(156543.03392 * math.cos(lat) * 52 / _radiusFor()) / math.ln2).clamp(9.0, 18.0);
+    return (math.log(156543.03392 * math.cos(lat) * 52 / _radiusFor()) / math.ln2).clamp(9.0, 19.0);
   }
 
   double _radiusFor() {

@@ -87,6 +87,10 @@ class _PlacesScreenState extends State<PlacesScreen> {
   /// True while a geofence create/delete is in flight, to disable the toggle.
   bool _toggling = false;
 
+  /// Why the last alert switch did not work; said in the place's sheet, which covers snack bars.
+  String? _alertError;
+  bool _sheetOpen = false;
+
   /// Private circles whose places on this phone the others cannot read yet.
   Set<String> _unshared = <String>{};
 
@@ -395,6 +399,7 @@ class _PlacesScreenState extends State<PlacesScreen> {
     // Optimistically flip the toggle; revert on failure.
     setState(() {
       _toggling = true;
+      _alertError = null;
       places[index] = place.copyWith(alertsOn: turningOn);
     });
 
@@ -424,10 +429,14 @@ class _PlacesScreenState extends State<PlacesScreen> {
       }
     } catch (e) {
       if (!mounted) return;
-      setState(() => places[index] = place); // revert
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_errorMessage(e))),
-      );
+      final String why = e is ApiException ? e.message : 'Couldn\'t change the alerts. Please try again.';
+      setState(() {
+        places[index] = place; // revert
+        if (_sheetOpen) _alertError = why;
+      });
+      if (!_sheetOpen) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(why)));
+      }
     } finally {
       if (mounted) {
         setState(() => _toggling = false);
@@ -452,7 +461,10 @@ class _PlacesScreenState extends State<PlacesScreen> {
   }
 
   /// Everything there is to do with one place besides editing it: the alert switch, and delete.
-  Future<void> _openPlace(String id) => showDsSheet<void>(
+  Future<void> _openPlace(String id) async {
+    _alertError = null;
+    _sheetOpen = true;
+    await showDsSheet<void>(
         context,
         builder: (BuildContext sheet) => ValueListenableBuilder<int>(
           valueListenable: _changes,
@@ -488,6 +500,7 @@ class _PlacesScreenState extends State<PlacesScreen> {
                     ),
                   ],
                 ),
+                if (_alertError != null) DsMessage(_alertError!, topGap: 0),
                 DsPillButton(
                   label: 'Delete place',
                   icon: OrbIcons.trash,
@@ -499,6 +512,8 @@ class _PlacesScreenState extends State<PlacesScreen> {
           },
         ),
       );
+    _sheetOpen = false;
+  }
 
   @override
   Widget build(BuildContext context) {

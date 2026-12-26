@@ -700,9 +700,14 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
                     borderRadius: BorderRadius.circular(AppRadius.pill),
                     border: Border.all(color: c.borderStrong),
                   ),
-                  child: Text(
-                    _formatCoordinates(_position),
-                    style: inter(13, weight: FontWeight.w700, color: c.text),
+                  // One line at any text size: a second one would hide the pin.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      _formatCoordinates(_position),
+                      maxLines: 1,
+                      style: inter(13, weight: FontWeight.w700, color: c.text),
+                    ),
                   ),
                 ),
               ),

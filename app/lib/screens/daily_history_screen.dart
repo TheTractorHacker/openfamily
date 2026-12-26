@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -152,6 +153,7 @@ class _DailyHistoryScreenState extends State<DailyHistoryScreen>
   }
 
   void _fitCamera() {
+    _fitZoom = null;
     if (!_mapReady || _timeline.isEmpty) return;
     final List<LatLng> coords = <LatLng>[
       for (final HistoryTrailPoint p in _timeline.points) p.position,
@@ -164,9 +166,10 @@ class _DailyHistoryScreenState extends State<DailyHistoryScreen>
         } else {
           _map.fitCamera(CameraFit.coordinates(
             coordinates: coords,
-            padding: const EdgeInsets.fromLTRB(40, 120, 40, 260),
+            padding: _fitPadding,
             maxZoom: 16,
           ));
+          _fitZoom = _map.camera.zoom;
         }
       } catch (_) {
         // Map not attached yet.
@@ -174,9 +177,25 @@ class _DailyHistoryScreenState extends State<DailyHistoryScreen>
     });
   }
 
+  /// Zoom at which the whole of the loaded day fits; null until it has been fitted.
+  double? _fitZoom;
+
+  static const EdgeInsets _fitPadding = EdgeInsets.fromLTRB(40, 120, 40, 260);
+
+  /// Keeps the person on screen. While the whole route is in view they already are, so the map
+  /// stays put; zoomed in (or dragged away) it follows them.
   void _followAvatar(LatLng pos) {
     if (!_mapReady) return;
     try {
+      final MapCamera cam = _map.camera;
+      final double? fit = _fitZoom;
+      if (fit != null && cam.zoom <= fit + 0.01) {
+        final Rect clear = _fitPadding
+            .deflateRect(Rect.fromLTWH(0, 0, cam.nonRotatedSize.x, cam.nonRotatedSize.y))
+            .inflate(20);
+        final math.Point<double> at = cam.latLngToScreenPoint(pos);
+        if (clear.contains(Offset(at.x, at.y))) return;
+      }
       _map.move(pos, _map.camera.zoom);
     } catch (_) {}
   }

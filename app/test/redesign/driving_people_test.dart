@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -40,11 +41,91 @@ import 'package:openfamily/theme/app_theme.dart';
 import 'package:openfamily/widgets/ds/ds.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'harness.dart';
+import 'harness.dart' as harness;
 
 /// Pictures of the Driving, Trips, Day, People and Places screens with the mockups' own example
-/// data, to lay next to the reference images. Skipped without an output directory (see
-/// harness.dart); never commit the PNGs.
+/// data, to lay next to the reference images (skipped without an output directory, see
+/// harness.dart; never commit the PNGs), and checks that each fits small screens and large text.
+
+/// `OF_LIGHT=1` draws the pictures in the light theme.
+final bool _light = Platform.environment['OF_LIGHT'] == '1';
+
+/// Set while a screen is drawn as a fit check instead of a picture.
+({Size size, double text})? _fit;
+
+/// The picture at the mockup's size, or with [_fit] the same state on that screen, scrolled to
+/// its end so that everything is laid out. Overflow fails the test.
+Future<void> shoot(
+  WidgetTester t,
+  String name,
+  Widget screen, {
+  double height = 844,
+  bool pushed = true,
+  Future<void> Function(WidgetTester tester)? before,
+}) async {
+  final ({Size size, double text})? fit = _fit;
+  if (fit == null) {
+    await harness.shoot(t, name, screen, height: height, pushed: pushed, before: before, dark: !_light);
+    return;
+  }
+  await harness.shoot(
+    t,
+    '$name-${fit.size.width.round()}-${fit.text}',
+    screen,
+    width: fit.size.width,
+    height: fit.size.height,
+    textScale: fit.text,
+    padding: const EdgeInsets.only(top: 24, bottom: 24),
+    pushed: pushed,
+    before: (WidgetTester t) async {
+      if (before != null) await before(t);
+      await t.pump(const Duration(milliseconds: 400));
+      for (int i = 0; i < 6; i++) {
+        for (final ScrollableState s in t.stateList<ScrollableState>(find.byType(Scrollable))) {
+          if (s.position.axis == Axis.vertical && s.position.maxScrollExtent > 0 && s.widget.restorationId == null) {
+            s.position.jumpTo((s.position.pixels + 400).clamp(0, s.position.maxScrollExtent));
+          }
+        }
+        await t.pump(const Duration(milliseconds: 50));
+      }
+    },
+  );
+}
+
+/// Scrolls the page until [f] is built and on screen.
+Future<void> _reveal(WidgetTester t, Finder f) async {
+  final ScrollPosition page = t.stateList<ScrollableState>(find.byType(Scrollable)).first.position;
+  while (f.evaluate().isEmpty && page.pixels < page.maxScrollExtent) {
+    page.jumpTo((page.pixels + 200).clamp(0, page.maxScrollExtent));
+    await t.pump();
+  }
+  await t.ensureVisible(f);
+}
+
+Future<void> _tap(WidgetTester t, Finder f) async {
+  await t.pump(const Duration(milliseconds: 400)); // lets a focused field finish scrolling itself in
+  await _reveal(t, f);
+  await t.pump();
+  await t.tap(f);
+}
+
+/// One picture (only with an output directory) and the fit checks, which always run.
+void shotTest(String name, Future<void> Function(WidgetTester tester) body) {
+  harness.shotTest(name, body);
+  for (final ({Size size, double text}) fit in <({Size size, double text})>[
+    (size: const Size(360, 740), text: 1),
+    (size: const Size(360, 740), text: 1.3),
+    (size: const Size(390, 844), text: 1.3),
+    (size: const Size(320, 640), text: 2),
+  ]) {
+    testWidgets('fits: $name at ${fit.size.width.round()} wide, text ${fit.text}', (WidgetTester t) async {
+      _fit = fit;
+      addTearDown(() => _fit = null);
+      await body(t);
+      expect(t.takeException(), isNull);
+    });
+  }
+}
 
 const double _mi = 1609.344;
 const double _mph = 1 / 2.2369362920544;
@@ -379,6 +460,7 @@ MemberHistory _replay() {
       p(300, 215, _on26(8, 54), mph: 38),
       p(326, 180, _on26(12, 5)),
       p(326, 180, _on26(12, 17)),
+      p(326, 180, _on26(14, 14)),
     ],
     visits: const <HistoryVisit>[],
   );
@@ -511,13 +593,13 @@ void main() {
   shotTest(
     'DrivingEvent',
     (WidgetTester t) => shoot(t, 'DrivingEvent', _driving(), pushed: false, before: (WidgetTester t) async {
-      await t.tap(find.text('Speeding'));
+      await _tap(t, find.text('Speeding'));
     }),
   );
   shotTest(
     'DrivingEvent2',
     (WidgetTester t) => shoot(t, 'DrivingEvent2', _driving(), pushed: false, before: (WidgetTester t) async {
-      await t.tap(find.text('Phone use'));
+      await _tap(t, find.text('Phone use'));
     }),
   );
 
@@ -550,7 +632,7 @@ void main() {
       'DrivingReport',
       DrivingReportScreen(member: alex, api: _TripsApi(report: _summary())),
       height: 884,
-      before: (WidgetTester t) => t.tap(find.text('Week')),
+      before: (WidgetTester t) => _tap(t, find.text('Week')),
     ),
   );
   shotTest(
@@ -609,7 +691,7 @@ void main() {
   shotTest(
     'DayDetail2',
     (WidgetTester t) => shoot(t, 'DayDetail2', _dayDetail(), before: (WidgetTester t) async {
-      await t.tap(find.byTooltip('Save as place'));
+      await _tap(t, find.byTooltip('Save as place'));
     }),
   );
   shotTest(
@@ -625,7 +707,7 @@ void main() {
       ),
       before: (WidgetTester t) async {
         // 8:51 AM.
-        t.widget<Slider>(find.byType(Slider)).onChanged!(531 / 737);
+        t.widget<Slider>(find.byType(Slider)).onChanged!(531 / 854);
       },
     ),
   );
@@ -691,8 +773,9 @@ void main() {
       ),
       height: 1248,
       before: (WidgetTester t) async {
+        await _reveal(t, find.byType(TextField));
         await t.enterText(find.byType(TextField), '48213 90574 16630');
-        await t.tap(find.text('Compare'));
+        await _tap(t, find.text('Compare'));
         FocusManager.instance.primaryFocus?.unfocus();
       },
     ),

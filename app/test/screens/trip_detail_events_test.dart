@@ -85,5 +85,12 @@ void main() {
     expect(find.text('Estimated from GPS'), findsOneWidget);
     expect(find.byIcon(OrbIcons.octagonAlert), findsWidgets);
     expect(find.byIcon(OrbIcons.gauge), findsWidgets);
+    // And a pin on the map for each.
+    for (final String kind in <String>['Hard braking', 'Speeding']) {
+      expect(
+        find.byWidgetPredicate((Widget w) => w is Semantics && w.properties.label == '$kind (estimated)'),
+        findsWidgets,
+      );
+    }
   });
 }
