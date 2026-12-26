@@ -139,27 +139,30 @@ class _DeleteAccountScreenState extends State<DeleteAccountScreen> {
             ],
           ),
         ),
-        Text.rich(
-          TextSpan(
-            children: <InlineSpan>[
-              const TextSpan(
-                text: 'If you are the last admin of a circle that still has other people, promote someone else '
-                    'first. Want a copy of your data? ',
-              ),
-              // This page is only opened from Security, so the way there is back.
-              TextSpan(
-                text: 'Download it from Security',
-                style: TextStyle(
-                  color: c.accentInk,
-                  decoration: TextDecoration.underline,
-                  decorationColor: c.accentInk,
+        ExactLines(
+          lineHeight: MediaQuery.textScalerOf(context).scale(13) * 1.5,
+          child: Text.rich(
+            TextSpan(
+              children: <InlineSpan>[
+                const TextSpan(
+                  text: 'If you are the last admin of a circle that still has other people, promote someone else '
+                      'first. Want a copy of your data? ',
                 ),
-                recognizer: _toSecurity,
-              ),
-              const TextSpan(text: ' before deleting.'),
-            ],
+                // This page is only opened from Security, so the way there is back.
+                TextSpan(
+                  text: 'Download it from Security',
+                  style: TextStyle(
+                    color: c.accentInk,
+                    decoration: TextDecoration.underline,
+                    decorationColor: c.accentInk,
+                  ),
+                  recognizer: _toSecurity,
+                ),
+                const TextSpan(text: ' before deleting.'),
+              ],
+            ),
+            style: AppType.secondary.copyWith(height: 1.5, color: c.muted),
           ),
-          style: AppType.secondary.copyWith(height: 1.5, color: c.muted),
         ),
         DsTextField(
           controller: _password,

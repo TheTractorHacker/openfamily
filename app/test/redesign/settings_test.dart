@@ -188,7 +188,7 @@ Future<http.Response> _server(http.Request r) async {
 
 typedef _Build = Widget Function();
 
-/// The picture itself, plus (with OF_VARIANTS) a light one and one at 2x text on a narrow phone.
+/// The picture itself, plus a light one and ones on a narrow phone at normal, 1.3x and 2x text.
 void _shot(String name, _Build build, {double height = 844, Future<void> Function(WidgetTester)? before}) {
   Future<void> go(WidgetTester t, String file,
           {bool dark = true, double scale = 1, double? h, double width = 390}) =>
@@ -200,6 +200,18 @@ void _shot(String name, _Build build, {double height = 844, Future<void> Functio
   shotTest('${name}_light', (WidgetTester t) => go(t, 'variants/${name}_light', dark: false));
   shotTest('${name}_large', (WidgetTester t) async {
     await go(t, 'variants/${name}_large', scale: 2, h: height * 2, width: 360);
+    expect(t.takeException(), isNull);
+  });
+  // A small phone at its real height, at normal and at 1.3x text (the last size with things side by side).
+  for (final (String size, double scale) in <(String, double)>[('small', 1), ('small13', 1.3)]) {
+    shotTest('${name}_$size', (WidgetTester t) async {
+      await go(t, 'variants/${name}_$size', scale: scale, h: 740, width: 360);
+      expect(t.takeException(), isNull);
+    });
+  }
+  // The whole page at 1.3x, so that every row is laid out.
+  shotTest('${name}_text13', (WidgetTester t) async {
+    await go(t, 'variants/${name}_text13', scale: 1.3, h: height * 1.5, width: 360);
     expect(t.takeException(), isNull);
   });
 }
@@ -236,6 +248,8 @@ void main() {
   });
 
   _shot('Settings', () => const SettingsScreen(), height: 2700, before: (WidgetTester t) async {
+    // On the small phone the row is below the list that is built: that picture is the top of the page.
+    if (find.byKey(const Key('settings-advanced')).evaluate().isEmpty) return;
     await t.tap(find.byKey(const Key('settings-advanced')));
   });
   _shot('Profile', () => ProfileScreen(securityApi: _api()), height: 870);

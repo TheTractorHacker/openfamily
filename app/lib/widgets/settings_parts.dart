@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../theme/app_theme.dart';
 import 'ds/ds.dart';
@@ -204,6 +205,7 @@ class _TimeButton extends StatelessWidget {
                     Text(
                       time,
                       style: AppType.body.copyWith(
+                        height: AppType.normalLine,
                         fontWeight: FontWeight.w700,
                         color: onTap == null ? c.faint : c.text,
                       ),
@@ -353,8 +355,59 @@ class SettingsText extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) =>
-      Text(text, style: AppType.secondary.copyWith(height: 1.5, color: DsColors.of(context).textSecondary));
+  Widget build(BuildContext context) => ExactLines(
+        lineHeight: MediaQuery.textScalerOf(context).scale(13) * 1.5,
+        child: Text(text, style: AppType.secondary.copyWith(height: 1.5, color: DsColors.of(context).textSecondary)),
+      );
+}
+
+/// Makes a paragraph as tall as its lines are in the mockups. Flutter rounds every line of text to whole
+/// pixels (19.5 becomes 20), so what follows a long paragraph would sit a few pixels off. The space is taken
+/// from (or added to) the end of [child], which must be nothing but one paragraph.
+class ExactLines extends SingleChildRenderObjectWidget {
+  const ExactLines({super.key, required this.lineHeight, required Widget super.child});
+
+  /// Height of one line, text size included.
+  final double lineHeight;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderExactLines(lineHeight);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) =>
+      (renderObject as _RenderExactLines).lineHeight = lineHeight;
+}
+
+class _RenderExactLines extends RenderProxyBox {
+  _RenderExactLines(this._lineHeight);
+
+  double _lineHeight;
+  set lineHeight(double v) {
+    if (v == _lineHeight) return;
+    _lineHeight = v;
+    markNeedsLayout();
+  }
+
+  /// Whole pixels, so that the edges of the next box stay sharp.
+  double _exact(double h) => ((h / _lineHeight).round() * _lineHeight).roundToDouble();
+
+  @override
+  double computeMinIntrinsicHeight(double width) => _exact(super.computeMinIntrinsicHeight(width));
+
+  @override
+  double computeMaxIntrinsicHeight(double width) => _exact(super.computeMaxIntrinsicHeight(width));
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    final Size s = child!.getDryLayout(constraints.copyWith(minHeight: 0));
+    return constraints.constrain(Size(s.width, _exact(s.height)));
+  }
+
+  @override
+  void performLayout() {
+    child!.layout(constraints.copyWith(minHeight: 0), parentUsesSize: true);
+    size = constraints.constrain(Size(child!.size.width, _exact(child!.size.height)));
+  }
 }
 
 /// The calm 14 / 1.5 line under a page title.

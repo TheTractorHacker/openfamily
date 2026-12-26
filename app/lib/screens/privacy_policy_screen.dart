@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/settings_parts.dart';
 
 /// Available offline and before sign-in so users can review data handling
 /// before connecting to a server or granting location permission.
@@ -102,7 +103,13 @@ class PrivacyPolicyScreen extends StatelessWidget {
             children: <Widget>[
               Semantics(header: true, child: Text(title, style: AppType.body.copyWith(color: c.text))),
               const SizedBox(height: 6),
-              SelectableText(text, style: AppType.secondary.copyWith(height: 1.55, color: c.textSecondary)),
+              // Not SelectableText: it keeps 3 px free for a cursor, and lines break too early.
+              SelectionArea(
+                child: ExactLines(
+                  lineHeight: MediaQuery.textScalerOf(context).scale(13) * 1.55,
+                  child: Text(text, style: AppType.secondary.copyWith(height: 1.55, color: c.textSecondary)),
+                ),
+              ),
             ],
           ),
       ],

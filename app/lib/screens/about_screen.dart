@@ -105,8 +105,8 @@ class _AboutScreenState extends State<AboutScreen> {
           children: <Widget>[
             ExcludeSemantics(child: Icon(OrbIcons.orbit, size: 80, color: c.accentInk)),
             const SizedBox(height: 6),
-            Text(Brand.name, style: AppType.pageTitle.copyWith(height: 30 / 24, color: c.text)),
-            const SizedBox(height: 6),
+            Text(Brand.name, style: AppType.pageTitle.copyWith(height: 28 / 24, color: c.text)),
+            const SizedBox(height: 8),
             Text(
               Brand.tagline,
               textAlign: TextAlign.center,

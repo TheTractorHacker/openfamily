@@ -301,7 +301,8 @@ class _WorkingRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final DsColors c = DsColors.of(context);
     final double side = DsRowScope.maybeOf(context)?.inset ?? AppSpace.lg;
-    final bool large = settingsLargeText(context);
+    // Earlier than the other rows: name, answer and button on one line leave no room for a word of the name.
+    final bool large = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.15;
     final Widget name = Text(_shortTitle(check), style: AppType.text.copyWith(height: 18 / 14, color: c.text));
     final Widget found = Text(
       value,
@@ -439,13 +440,19 @@ class _Summary extends StatelessWidget {
           children: <Widget>[
             busy
                 ? SizedBox(width: 30, height: 30, child: CircularProgressIndicator(strokeWidth: 3, color: ink))
-                : Icon(good ? OrbIcons.checkCircle : OrbIcons.warningPlain, size: 30, color: ink),
+                : Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Icon(good ? OrbIcons.checkCircle : OrbIcons.warningPlain, size: 30, color: ink),
+                  ),
             const SizedBox(width: AppSpace.md),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Text(headline, style: AppType.heading.copyWith(height: 24 / 18, color: text)),
+                  Transform.translate(
+                    offset: const Offset(0, -1),
+                    child: Text(headline, style: AppType.heading.copyWith(height: 24 / 18, color: text)),
+                  ),
                   Text(sub, style: AppType.secondary.copyWith(height: 19 / 13, color: text)),
                 ],
               ),
@@ -482,7 +489,7 @@ class DiagCheckCard extends StatelessWidget {
     final List<DiagFix> fixes = <DiagFix?>[check.fix, check.secondaryFix].nonNulls.toList();
     final bool large = settingsLargeText(context);
     final Widget pill = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+      padding: const EdgeInsets.fromLTRB(9, 2, 9, 3),
       decoration: BoxDecoration(
         border: Border.all(color: ink),
         borderRadius: BorderRadius.circular(AppRadius.pill),
