@@ -22,6 +22,10 @@ const (
 	E2EEBatchBodyLimit int64 = 2 << 20
 	// E2EEBlobBodyLimit matches the sealed chat photo handler (5 MiB + overhead).
 	E2EEBlobBodyLimit int64 = 6 << 20
+	// ChatPhotoBodyLimit leaves headroom over the Normal-circle chat photo
+	// handler's own 5 MiB cap (which returns its specific error). Under the
+	// 64 KiB default almost every photo was refused before it got there.
+	ChatPhotoBodyLimit int64 = 6 << 20
 )
 
 // BodyLimitFor returns the maximum request body size for a request.
@@ -38,6 +42,8 @@ func BodyLimitFor(r *http.Request) int64 {
 		return E2EEBatchBodyLimit
 	case r.Method == http.MethodPost && strings.HasPrefix(p, "/circles/") && strings.HasSuffix(p, "/e2ee/blobs"):
 		return E2EEBlobBodyLimit
+	case r.Method == http.MethodPost && strings.HasPrefix(p, "/circles/") && strings.HasSuffix(p, "/chat/photo"):
+		return ChatPhotoBodyLimit
 	}
 	return DefaultBodyLimit
 }

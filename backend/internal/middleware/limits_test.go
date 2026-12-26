@@ -61,6 +61,8 @@ func TestBodyLimitRouteOverrides(t *testing.T) {
 		{"POST", "/internal/e2ee/ingest", E2EEBatchBodyLimit},
 		{"POST", "/circles/3c0fd4e8-2622-4c80-add8-3d46f28031b1/e2ee/batch", E2EEBatchBodyLimit},
 		{"POST", "/circles/3c0fd4e8-2622-4c80-add8-3d46f28031b1/e2ee/blobs", E2EEBlobBodyLimit},
+		{"POST", "/circles/3c0fd4e8-2622-4c80-add8-3d46f28031b1/chat/photo", ChatPhotoBodyLimit},
+		{"POST", "/circles/3c0fd4e8-2622-4c80-add8-3d46f28031b1/chat", DefaultBodyLimit},
 		{"GET", "/circles/3c0fd4e8-2622-4c80-add8-3d46f28031b1/e2ee/batch", DefaultBodyLimit},
 	}
 	for _, c := range cases {
