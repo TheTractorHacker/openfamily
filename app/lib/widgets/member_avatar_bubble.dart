@@ -501,9 +501,21 @@ class ClusterBubble extends StatelessWidget {
                       Positioned(
                         left: i * _overlap,
                         top: 0,
-                        child: StatusAvatar(
-                          member: preview[i],
-                          size: _avatarSize,
+                        // The same colours as the single pin and the People list.
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: <Widget>[
+                            StatusAvatar(
+                              member: preview[i],
+                              size: _avatarSize,
+                              plain: true,
+                              ring: 2,
+                              ringColor: preview[i].status == MemberStatus.normal ? null : preview[i].status.color,
+                              fontSize: 12,
+                            ),
+                            if (preview[i].status == MemberStatus.error)
+                              const Positioned(top: -3, right: -3, child: _ErrorBadge(size: _avatarSize)),
+                          ],
                         ),
                       ),
                     Positioned(

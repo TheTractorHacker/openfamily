@@ -324,6 +324,10 @@ void main() {
     final List<DsAvatar> a = t.widgetList<DsAvatar>(find.byType(DsAvatar)).toList();
     expect(a.first.you, isTrue);
     expect(a.last.you, isFalse);
+
+    // Pins that overlap on the map keep the same colours.
+    await _pump(t, Scaffold(body: Center(child: ClusterBubble(members: <Member>[me, sam]))));
+    expect(t.widgetList<DsAvatar>(find.byType(DsAvatar)).map((DsAvatar d) => d.you), <bool>[true, false]);
   });
 
   for (final bool dark in <bool>[true, false]) {

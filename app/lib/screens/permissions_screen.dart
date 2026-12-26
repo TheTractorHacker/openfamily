@@ -170,22 +170,22 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
 
   Future<void> _notNow() async {
     final _PermissionStep step = _steps[_index];
-    final bool skip = await showDsDialog<bool>(
-          context,
-          builder: (BuildContext context) => DsDialog(
-            title: 'Skip ${step.title}?',
-            message: step.consequence,
-            insetPadding: const EdgeInsets.all(AppSpace.xxl),
-            padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.xl, AppSpace.lg, AppSpace.lg),
-            actions: <Widget>[
-              DsButton(label: 'Enable', onPressed: () => Navigator.of(context).pop(false)),
-              DsButton.secondary(label: 'Skip anyway', onPressed: () => Navigator.of(context).pop(true)),
-            ],
-            children: const <Widget>[DsParagraph('You can enable it later in Settings.', small: true)],
-          ),
-        ) ??
-        false;
-    if (!mounted) return;
+    final bool? skip = await showDsDialog<bool>(
+      context,
+      builder: (BuildContext context) => DsDialog(
+        title: 'Skip ${step.title}?',
+        message: step.consequence,
+        insetPadding: const EdgeInsets.all(AppSpace.xxl),
+        padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.xl, AppSpace.lg, AppSpace.lg),
+        actions: <Widget>[
+          DsButton(label: 'Enable', onPressed: () => Navigator.of(context).pop(false)),
+          DsButton.secondary(label: 'Skip anyway', onPressed: () => Navigator.of(context).pop(true)),
+        ],
+        children: const <Widget>[DsParagraph('You can enable it later in Settings.', small: true)],
+      ),
+    );
+    // Back (or a tap beside the question) answers neither: stay on this step.
+    if (!mounted || skip == null) return;
     if (skip) {
       _advance();
     } else {

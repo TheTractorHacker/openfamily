@@ -45,5 +45,16 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('Allow Location'), findsOneWidget);
+
+    // Back on the "Skip?" question asks Android for nothing.
+    final int asked = requests.length;
+    await tester.tap(find.text('Not now'));
+    await tester.pumpAndSettle();
+    expect(find.text('Skip anyway'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Skip anyway'), findsNothing);
+    expect(find.text('Allow Location'), findsOneWidget);
+    expect(requests.length, asked);
   });
 }
