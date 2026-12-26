@@ -279,10 +279,28 @@ Future<MemberDay> _day(Member _, DateTime __) async {
 
 /// The map tab as the app shell shows it.
 class _MapTab extends StatelessWidget {
-  const _MapTab({this.person, this.strip = false});
+  const _MapTab({this.person, this.strip = false, this.warnings = false, this.stale = false, this.solo = false});
 
   final String? person;
   final bool strip;
+
+  /// Sharing is paused in this circle and location is off.
+  final bool warnings;
+
+  /// Sam's phone went quiet.
+  final bool stale;
+
+  /// Nobody else is here yet.
+  final bool solo;
+
+  List<Member> get _roster => <Member>[
+        for (final Member m in _people())
+          if (!solo || m.id == 'alex')
+            stale && m.id == 'sam'
+                ? m.copyWith(
+                    status: MemberStatus.stopped, lastSeen: DateTime.now().subtract(const Duration(hours: 3)))
+                : m,
+      ];
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -290,8 +308,12 @@ class _MapTab extends StatelessWidget {
           map: _DrawnMap(person: person != null),
           circleName: 'Family',
           circles: const <Circle>[_family, _trip, _school],
-          members: _people(),
+          members: _roster,
           selfId: 'alex',
+          circleSharingPaused: warnings,
+          onResumeCircleSharing: () {},
+          locationOff: warnings,
+          onEnableLocation: () {},
           placesLoader: _places,
           personId: person,
           onClosePerson: () {},
@@ -427,54 +449,66 @@ Future<void> _tapText(WidgetTester t, String s) async {
   await _settle(t);
 }
 
-void main() {
-  setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
+/// How one picture is taken.
+class _Look {
+  const _Look(this.suffix,
+      {this.width = 390, this.tall, this.dark = true, this.scale = 1, this.bars = EdgeInsets.zero});
 
-  for (final (String, bool, double) v in const <(String, bool, double)>[
-    ('', true, 1),
-    ('_light', false, 1),
-    ('_2x', true, 2),
-  ]) {
-    final (String s, bool dark, double scale) = v;
-    shotTest('Main$s', (WidgetTester t) async {
-      await shoot(t, 'Main$s', const _MapTab(strip: true), pushed: false, dark: dark, textScale: scale);
+  final String suffix;
+  final double width;
+
+  /// Height of the phone; null keeps the height the mockup was drawn at.
+  final double? tall;
+  final bool dark;
+  final double scale;
+  final EdgeInsets bars;
+}
+
+typedef _Draw = Future<void> Function(WidgetTester t, _Look look);
+
+Future<void> _shoot(WidgetTester t, String name, _Look k, Widget screen,
+        {double height = 844, Future<void> Function(WidgetTester t)? before}) =>
+    shoot(t, '$name${k.suffix}', screen,
+        pushed: false,
+        width: k.width,
+        height: k.tall ?? height,
+        dark: k.dark,
+        textScale: k.scale,
+        padding: k.bars,
+        before: before);
+
+final Map<String, _Draw> _screens = <String, _Draw>{
+  'Main': (WidgetTester t, _Look k) => _shoot(t, 'Main', k, const _MapTab(strip: true)),
+  'MapPlaces': (WidgetTester t, _Look k) =>
+      _shoot(t, 'MapPlaces', k, const _MapTab(), before: (WidgetTester t) => _tapText(t, 'Places')),
+  'Person': (WidgetTester t, _Look k) => _shoot(t, 'Person', k, const _MapTab(person: 'sam')),
+  'CircleSwitcher': (WidgetTester t, _Look k) =>
+      _shoot(t, 'CircleSwitcher', k, const _MapTab(), before: (WidgetTester t) => _tapText(t, 'Family')),
+  'Attention': (WidgetTester t, _Look k) async {
+    final _Attention svc = _Attention(_items);
+    addTearDown(svc.dispose);
+    await _shoot(t, 'Attention', k, const _MapTab(), height: 1040, before: (WidgetTester t) async {
+      final BuildContext c = t.element(find.byType(LocationTabView));
+      showDsSheet<void>(c, builder: (_) => AttentionSheet(service: svc, actions: const AttentionActions(), host: c));
+      await _settle(t);
+      final Finder more = find.byKey(const Key('attention-info-server'));
+      if (more.evaluate().isEmpty) return;
+      await t.ensureVisible(more);
+      await _settle(t);
+      await t.tap(more);
+      await _settle(t);
     });
-    shotTest('MapPlaces$s', (WidgetTester t) async {
-      await shoot(t, 'MapPlaces$s', const _MapTab(),
-          pushed: false, dark: dark, textScale: scale, before: (WidgetTester t) => _tapText(t, 'Places'));
-    });
-    shotTest('Person$s', (WidgetTester t) async {
-      await shoot(t, 'Person$s', const _MapTab(person: 'sam'), pushed: false, dark: dark, textScale: scale);
-    });
-    shotTest('CircleSwitcher$s', (WidgetTester t) async {
-      await shoot(t, 'CircleSwitcher$s', const _MapTab(),
-          pushed: false, dark: dark, textScale: scale, before: (WidgetTester t) => _tapText(t, 'Family'));
-    });
-    shotTest('Attention$s', (WidgetTester t) async {
-      final _Attention svc = _Attention(_items);
-      addTearDown(svc.dispose);
-      await shoot(t, 'Attention$s', const _MapTab(), pushed: false, dark: dark, textScale: scale, height: 1040,
-          before: (WidgetTester t) async {
-        final BuildContext c = t.element(find.byType(LocationTabView));
-        showDsSheet<void>(c, builder: (_) => AttentionSheet(service: svc, actions: const AttentionActions(), host: c));
-        await _settle(t);
-        final Finder more = find.byKey(const Key('attention-info-server'));
-        if (more.evaluate().isEmpty) return;
-        await t.tap(more);
-        await _settle(t);
-      });
-    });
-    shotTest('SharingSheet$s', (WidgetTester t) async {
-      await shoot(t, 'SharingSheet$s', const _MapTab(), pushed: false, dark: dark, textScale: scale, height: 900,
-          before: (WidgetTester t) async {
+  },
+  'SharingSheet': (WidgetTester t, _Look k) =>
+      _shoot(t, 'SharingSheet', k, const _MapTab(), height: 900, before: (WidgetTester t) async {
         _openSharing(t.element(find.byType(LocationTabView)));
         await _settle(t);
+        await t.ensureVisible(find.text('Start sharing'));
+        await _settle(t);
         await _tapText(t, 'Start sharing');
-      });
-    });
-    shotTest('SharingSheet2$s', (WidgetTester t) async {
-      await shoot(t, 'SharingSheet2$s', const _MapTab(), pushed: false, dark: dark, textScale: scale, height: 980,
-          before: (WidgetTester t) async {
+      }),
+  'SharingSheet2': (WidgetTester t, _Look k) =>
+      _shoot(t, 'SharingSheet2', k, const _MapTab(), height: 980, before: (WidgetTester t) async {
         _openSharing(t.element(find.byType(LocationTabView)));
         await _settle(t);
         for (final String key in <String>['more-person', 'more-pause', 'more-checkin']) {
@@ -493,7 +527,53 @@ void main() {
         }
         await t.drag(find.byType(SingleChildScrollView).last, const Offset(0, -2000));
         await _settle(t);
-      });
-    });
-  }
+      }),
+  // States the mockups do not draw.
+  'StateWarnings': (WidgetTester t, _Look k) => _shoot(t, 'StateWarnings', k, const _MapTab(warnings: true)),
+  'StatePersonWarnings': (WidgetTester t, _Look k) =>
+      _shoot(t, 'StatePersonWarnings', k, const _MapTab(person: 'sam', warnings: true)),
+  'StateStale': (WidgetTester t, _Look k) => _shoot(t, 'StateStale', k, const _MapTab(person: 'sam', stale: true)),
+  'StateSelf': (WidgetTester t, _Look k) => _shoot(t, 'StateSelf', k, const _MapTab(person: 'alex')),
+  'StateDriver': (WidgetTester t, _Look k) => _shoot(t, 'StateDriver', k, const _MapTab(person: 'jordan')),
+  'StateSolo': (WidgetTester t, _Look k) => _shoot(t, 'StateSolo', k, const _MapTab(solo: true)),
+  'StateMore': (WidgetTester t, _Look k) =>
+      _shoot(t, 'StateMore', k, const _MapTab(person: 'sam'), before: (WidgetTester t) async {
+        for (int i = 0; i < 3; i++) {
+          await t.drag(find.byType(CustomScrollView).last, const Offset(0, -500));
+          await _settle(t);
+        }
+      }),
+};
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
+
+  const EdgeInsets android = EdgeInsets.only(top: 24, bottom: 24);
+  const EdgeInsets iphone = EdgeInsets.only(top: 59, bottom: 34);
+  _screens.forEach((String name, _Draw draw) {
+    for (final _Look k in const <_Look>[
+      _Look(''),
+      _Look('_light', dark: false),
+      _Look('_13', scale: 1.3),
+      _Look('_2x', scale: 2),
+      _Look('_small', width: 360, tall: 740, bars: android),
+      _Look('_ios', width: 393, tall: 852, bars: iphone),
+    ]) {
+      shotTest('$name${k.suffix}', (WidgetTester t) => draw(t, k));
+    }
+
+    // Always run, without pictures: an overflow is an exception and fails the test.
+    for (final _Look k in const <_Look>[
+      _Look('', tall: 844),
+      _Look('', width: 360, tall: 740, bars: android),
+      _Look('', width: 360, tall: 740, bars: android, scale: 1.3),
+      _Look('', width: 393, tall: 852, bars: iphone, scale: 1.3),
+      _Look('', width: 360, tall: 740, bars: android, scale: 2),
+    ]) {
+      testWidgets('$name fits ${k.width.toInt()}x${k.tall!.toInt()} at text ${k.scale}', (WidgetTester t) async {
+        await draw(t, k);
+        expect(t.takeException(), isNull);
+      }, skip: shotDir != null);
+    }
+  });
 }

@@ -683,22 +683,43 @@ class _LocationTabViewState extends State<LocationTabView> {
     );
   }
 
-  /// With a person open only the way back stays over the map.
-  Widget _personTop() => Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          DsIconButton(
-            key: const Key('person_close'),
-            icon: OrbIcons.back,
-            tooltip: 'Back to everyone',
-            size: 46,
-            floating: true,
-            onPressed: _closePerson,
+  /// First that you are not being seen, whatever is open below; then the host's own notices.
+  List<Widget> _notices() => <Widget>[
+        if (widget.circleSharingPaused)
+          MapStrip(
+            message: 'Sharing paused. People in ${widget.circleName} can\'t see where you are.',
+            actionLabel: 'Resume',
+            onAction: widget.onResumeCircleSharing,
           ),
-          const SizedBox(width: AppSpace.md),
-          Expanded(child: widget.topOverlay ?? const SizedBox.shrink()),
-        ],
-      );
+        if (widget.locationOff)
+          MapStrip(
+            message: 'Location sharing is off, so your family can\'t see where you are.',
+            actionLabel: 'Enable',
+            onAction: widget.onEnableLocation,
+          ),
+        if (widget.topOverlay != null) widget.topOverlay!,
+      ];
+
+  /// With a person open only the way back stays over the map; what must not be missed sits
+  /// next to it, off the person.
+  Widget _personTop() {
+    final List<Widget> notices = _notices();
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        DsIconButton(
+          key: const Key('person_close'),
+          icon: OrbIcons.back,
+          tooltip: 'Back to everyone',
+          size: 46,
+          floating: true,
+          onPressed: _closePerson,
+        ),
+        const SizedBox(width: AppSpace.md),
+        Expanded(child: Column(children: dsSpaced(notices, AppSpace.s10))),
+      ],
+    );
+  }
 
   Widget _mainTop(BuildContext context) {
     final Circle? active = _activeCircle;
@@ -731,29 +752,8 @@ class _LocationTabViewState extends State<LocationTabView> {
               serverAssist: active?.serverAssist == true,
             ),
           ),
-        if (widget.circleSharingPaused)
-          Padding(
-            padding: const EdgeInsets.only(top: AppSpace.s10),
-            child: MapStrip(
-              message: 'Sharing paused. People in ${widget.circleName} can\'t see where you are.',
-              actionLabel: 'Resume',
-              onAction: widget.onResumeCircleSharing,
-            ),
-          ),
-        if (widget.locationOff)
-          Padding(
-            padding: const EdgeInsets.only(top: AppSpace.s10),
-            child: MapStrip(
-              message: 'Location sharing is off, so your family can\'t see where you are.',
-              actionLabel: 'Enable',
-              onAction: widget.onEnableLocation,
-            ),
-          ),
-        if (widget.topOverlay != null)
-          Padding(
-            padding: const EdgeInsets.only(top: AppSpace.s10),
-            child: widget.topOverlay,
-          ),
+        for (final Widget n in _notices())
+          Padding(padding: const EdgeInsets.only(top: AppSpace.s10), child: n),
       ],
     );
   }
@@ -960,7 +960,8 @@ class _LocationTabViewState extends State<LocationTabView> {
                 labels: const <String>['People', 'Places'],
                 selected: _tab,
                 onChanged: (int i) => setState(() => _tab = i),
-                height: 34,
+                // As drawn: a little taller above the places than above the people.
+                height: _tab == 0 ? 34 : 38,
                 track: DsColors.of(context).nav,
                 outlined: false,
               ),

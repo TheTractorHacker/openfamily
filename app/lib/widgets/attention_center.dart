@@ -253,7 +253,7 @@ class _AttentionCardState extends State<AttentionCard> {
                   ),
                   if (it.info != null) ...<Widget>[
                     // The button lies over this corner; see the Positioned below.
-                    const SizedBox(width: AppSpace.md + 24),
+                    const SizedBox(width: AppSpace.md + 34),
                   ],
                 ],
               ),

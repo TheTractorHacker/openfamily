@@ -218,6 +218,26 @@ void main() {
     }
   });
 
+  for (final (String state, String words, String fix, String call) in const <(String, String, String, String)>[
+    ('paused sharing', 'Sharing paused.', 'Resume', 'resume'),
+    ('location off', 'Location sharing is off', 'Enable', 'enable'),
+  ]) {
+    testWidgets('$state stays on screen, with its fix, while a person is open', (tester) async {
+      _phone(tester);
+      final calls = _Calls();
+      await tester.pumpWidget(
+          _app(calls: calls, circleSharingPaused: call == 'resume', locationOff: call == 'enable'));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey<String>('person-u1')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('person_name')), findsOneWidget);
+      expect(find.textContaining(words), findsOneWidget);
+      calls.log.clear();
+      await tester.tap(find.text(fix));
+      expect(calls.log, <String>[call]);
+    });
+  }
+
   testWidgets('SOS stays reachable however far the list is scrolled', (tester) async {
     _phone(tester);
     final calls = _Calls();
