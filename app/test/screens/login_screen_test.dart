@@ -33,6 +33,24 @@ void main() {
     }, () => MockClient((_) async => http.Response(jsonEncode(<String, String>{'error': '2FA code required'}), 401)));
   });
 
+  testWidgets('an open keyboard leaves only Sign in pinned, and Enter in the password field signs in', (WidgetTester t) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    t.view.physicalSize = const Size(1080, 2400);
+    await t.pumpWidget(const MaterialApp(home: LoginScreen()));
+    expect(find.text('Have a reset code?'), findsOneWidget);
+    t.view.viewInsets = const FakeViewPadding(bottom: 900);
+    addTearDown(t.view.reset);
+    await t.pumpAndSettle();
+    expect(find.widgetWithText(DsPillButton, 'Sign in'), findsOneWidget);
+    expect(find.text('Have a reset code?'), findsNothing);
+    expect(find.text('Sign up'), findsNothing);
+
+    await t.showKeyboard(find.descendant(of: find.widgetWithText(DsTextField, 'Password'), matching: find.byType(EditableText)));
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pumpAndSettle();
+    expect(find.text('Enter your email and password.'), findsOneWidget);
+  });
+
   testWidgets('a field whose place is taken by a password field hides it', (WidgetTester t) async {
     final TextEditingController email = TextEditingController(text: 'a@b.c');
     final TextEditingController password = TextEditingController(text: 'secret');

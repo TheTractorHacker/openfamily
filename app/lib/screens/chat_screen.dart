@@ -962,16 +962,20 @@ class _PhotoViewer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
+    // Always dark: the light theme's back tile is white, and so is the arrow on this black page.
+    return Theme(
+      data: buildDarkTheme(),
+      child: Scaffold(
         backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
-      ),
-      body: Center(
-        child: InteractiveViewer(
-          maxScale: 5,
-          child: Image.memory(bytes, key: const Key('chat-photo-full')),
+        appBar: AppBar(
+          backgroundColor: Colors.black,
+          foregroundColor: Colors.white,
+        ),
+        body: Center(
+          child: InteractiveViewer(
+            maxScale: 5,
+            child: Image.memory(bytes, key: const Key('chat-photo-full')),
+          ),
         ),
       ),
     );

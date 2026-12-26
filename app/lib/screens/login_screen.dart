@@ -42,6 +42,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _submit() async {
+    if (_submitting) return;
     if (_identifier.text.trim().isEmpty || _password.text.isEmpty) {
       setState(() => _error = 'Enter your email and password.');
       return;
@@ -116,6 +117,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Over an open keyboard only "Sign in" stays: with all three pinned there was no room left
+    // for the field being typed in.
+    final bool typing = MediaQuery.viewInsetsOf(context).bottom > 0;
     return DsScreen(
       title: 'Sign in',
       backSize: 46,
@@ -127,23 +131,25 @@ class _LoginScreenState extends State<LoginScreen> {
           busy: _submitting,
           onPressed: _submit,
         ),
-        DsButton.secondary(
-          label: 'Have a reset code?',
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => ResetPasswordScreen(
-                initialEmail: _identifier.text.trim(),
+        if (!typing) ...<Widget>[
+          DsButton.secondary(
+            label: 'Have a reset code?',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ResetPasswordScreen(
+                  initialEmail: _identifier.text.trim(),
+                ),
               ),
             ),
           ),
-        ),
-        AuthSwitchLine(
-          question: "Don't have an account?",
-          action: 'Sign up',
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const SignUpScreen()),
+          AuthSwitchLine(
+            question: "Don't have an account?",
+            action: 'Sign up',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const SignUpScreen()),
+            ),
           ),
-        ),
+        ],
       ],
       children: <Widget>[
         if (!_totpRequired)
@@ -164,6 +170,7 @@ class _LoginScreenState extends State<LoginScreen> {
           label: 'Email',
           controller: _identifier,
           keyboardType: TextInputType.emailAddress,
+          textInputAction: TextInputAction.next,
           autocorrect: false,
           autofillHints: const <String>[AutofillHints.username],
           onChanged: (_) {
@@ -185,6 +192,7 @@ class _LoginScreenState extends State<LoginScreen> {
           controller: _password,
           obscure: true,
           autofillHints: const <String>[AutofillHints.password],
+          onSubmitted: (_) => _submit(),
         ),
         if (_totpRequired) ...<Widget>[
           DsTextField(
@@ -198,6 +206,7 @@ class _LoginScreenState extends State<LoginScreen> {
             enableSuggestions: false,
             autofillHints: const <String>[AutofillHints.oneTimeCode],
             style: const TextStyle(letterSpacing: 2),
+            onSubmitted: (_) => _submit(),
           ),
           Align(
             alignment: AlignmentDirectional.centerStart,
