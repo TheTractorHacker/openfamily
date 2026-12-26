@@ -151,13 +151,15 @@ void main() {
         service: svc,
         now: () => DateTime(2026, 1, 1, 12),
       )));
-      expect(find.text('Use the slider to adjust the size of your Bubble'), findsOneWidget);
+      expect(find.text('How big?'), findsOneWidget);
+      expect(find.text('Step 1 of 2'), findsOneWidget);
+      expect(find.textContaining('leaves this circle'), findsOneWidget);
       expect(find.byType(Slider), findsOneWidget);
-      expect(find.text('Radius: 656 ft'), findsOneWidget);
+      expect(find.text('656 ft'), findsOneWidget);
 
       await tester.drag(find.byType(Slider), const Offset(300, 0));
       await tester.pump();
-      expect(find.text('Radius: 656 ft'), findsNothing);
+      expect(find.text('656 ft'), findsNothing);
 
       await tester.tap(find.text('Continue'));
       await tester.pump();
@@ -168,7 +170,7 @@ void main() {
       expect(find.textContaining('never where it is'), findsOneWidget);
 
       await tester.tap(find.text('4 hours'));
-      await tester.tap(find.byType(Switch));
+      await tester.tap(find.byKey(const Key('bubble-reenter')));
       await tester.pump();
       await tester.tap(find.widgetWithText(DsBusyButton, 'Create Bubble'));
       await tester.pumpAndSettle();
@@ -195,7 +197,7 @@ void main() {
       await tester.pumpWidget(_wrap(BubbleCreateScreen(member: _sam, service: FakeBubbleService())));
       await tester.tap(find.text('Continue'));
       await tester.pump();
-      await tester.tap(find.byType(BackButton));
+      await tester.tap(find.byTooltip('Back'));
       await tester.pump();
       expect(find.byType(Slider), findsOneWidget);
     });

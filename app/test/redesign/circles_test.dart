@@ -1,26 +1,51 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:latlong2/latlong.dart' show LatLng;
+import 'package:openfamily/models/bubble.dart';
 import 'package:openfamily/models/circle.dart';
 import 'package:openfamily/models/member.dart';
+import 'package:openfamily/models/security_models.dart';
+import 'package:openfamily/screens/bubble_create_screen.dart';
+import 'package:openfamily/screens/bubbles_screen.dart';
 import 'package:openfamily/screens/circle_detail_screen.dart';
 import 'package:openfamily/screens/circle_tab_screen.dart';
 import 'package:openfamily/screens/circles_screen.dart';
+import 'package:openfamily/screens/encryption_circle_screen.dart';
+import 'package:openfamily/screens/encryption_keys_screen.dart';
 import 'package:openfamily/screens/families_screen.dart';
 import 'package:openfamily/screens/invite_screen.dart';
+import 'package:openfamily/screens/issue_reset_code_screen.dart';
+import 'package:openfamily/screens/key_log_screen.dart';
+import 'package:openfamily/screens/link_device_screen.dart';
+import 'package:openfamily/screens/my_processing_screen.dart';
+import 'package:openfamily/screens/processing_policy_screen.dart';
+import 'package:openfamily/screens/processing_screen.dart';
+import 'package:openfamily/screens/viewer_approval_screen.dart';
+import 'package:openfamily/services/e2ee/e2ee_crypto.dart';
 import 'package:openfamily/services/e2ee/e2ee_models.dart';
+import 'package:openfamily/services/e2ee/e2ee_service.dart';
+import 'package:openfamily/services/e2ee/e2ee_trust.dart';
+import 'package:openfamily/services/e2ee/e2ee_vault.dart';
+import 'package:openfamily/services/e2ee/lanes_store.dart';
+import 'package:openfamily/services/e2ee/processing_controller.dart';
 import 'package:openfamily/services/server_config.dart';
 import 'package:openfamily/theme/app_theme.dart';
 import 'package:openfamily/widgets/ds/ds.dart';
 import 'package:openfamily/widgets/private_circle_dialog.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../screens/bubble_screens_test.dart' show FakeBubbleService;
 import '../screens/circles_screens_test.dart' show FakeCircleService;
+import '../support/fake_e2ee_server.dart';
 import '../support/fake_processing_controller.dart';
+import '../support/fake_security_api.dart';
+import '../support/viewer_fixture.dart';
 import 'harness.dart';
 
 /// Pictures of the circle, encryption and processing pages next to the mockups
@@ -164,4 +189,321 @@ void main() {
       _http(family, () => shoot(t, f, const FamiliesScreen(), dark: dark, textScale: scale)));
   looks('Families2', (WidgetTester t, String f, bool dark, double scale) =>
       _http(const <String, Object>{}, () => shoot(t, f, const FamiliesScreen(), dark: dark, textScale: scale)));
+
+  // ------------------------------------------------------------- bubbles
+
+  final DateTime afternoon = DateTime(2026, 12, 26, 14, 40);
+  final Member samHere = Member(
+    id: sam,
+    name: 'Sam',
+    position: const LatLng(40.7421, -73.9911),
+    status: MemberStatus.normal,
+    batteryPercent: 80,
+    address: '',
+  );
+  looks('Bubbles', (WidgetTester t, String f, bool dark, double scale) => shoot(
+        t,
+        f,
+        BubblesScreen(
+          now: () => afternoon,
+          service: FakeBubbleService(
+            list0: BubbleList(
+              mine: <Bubble>[
+                Bubble(
+                  id: 'b1',
+                  subjectId: sam,
+                  subjectName: 'Sam',
+                  center: const LatLng(1, 2),
+                  radiusM: 200,
+                  expiresAt: afternoon.add(const Duration(hours: 2, minutes: 10)),
+                ),
+              ],
+              aboutMe: <BubbleAboutMe>[
+                BubbleAboutMe(id: 'x', creatorName: 'Jordan', expiresAt: afternoon.add(const Duration(minutes: 40))),
+              ],
+            ),
+          ),
+        ),
+        dark: dark,
+        textScale: scale,
+      ));
+  Widget create() => BubbleCreateScreen(member: samHere, service: FakeBubbleService(), now: () => afternoon);
+  looks('BubbleCreate', (WidgetTester t, String f, bool dark, double scale) =>
+      shoot(t, f, create(), dark: dark, textScale: scale));
+  looks('BubbleCreate2', (WidgetTester t, String f, bool dark, double scale) => shoot(t, f, create(),
+      dark: dark, textScale: scale, before: (WidgetTester t) => t.tap(find.text('Continue'))));
+
+  // ---------------------------------------------------------- encryption
+
+  /// Alex (this phone), Sam and Jordan with keys; Alex made the private circle "Family".
+  Future<_Keys> keys(WidgetTester t, {bool samNewPhone = false}) async {
+    final _Keys k = _Keys();
+    await t.runAsync(() async {
+      k.server.names.addAll(<String, String>{uAlex: 'Alex', uSam: 'Sam', uJordan: 'Jordan'});
+      k.server.circle(kFamily, members: <String>[uAlex, uSam, uJordan], admin: uAlex);
+      k.server.circle(kTrip, members: <String>[uAlex, uSam], admin: uAlex);
+      k.server.circle(kSchool, members: <String>[uAlex, uSam], admin: uSam);
+      final E2eeService s = k.phone(uSam), j = k.phone(uJordan);
+      await k.alex.registerThisDevice(label: 'This phone');
+      await s.registerThisDevice();
+      await j.registerThisDevice();
+      await k.alex.enableCircle(kFamily);
+      await k.alex.enableCircle(kTrip);
+      await k.trust.markVerified(uJordan, k.server.activeOf(uJordan).map((DeviceKey d) => d.fingerprint));
+      if (samNewPhone) await k.phone(uSam).registerThisDevice(reset: true);
+      k.server.circles[kFamily]!.rekey = true;
+      k.server.circles[kTrip]!.rekey = false;
+    });
+    return k;
+  }
+
+  Widget encryptionCircle(_Keys k) => EncryptionCircleScreen(
+        circle: const Circle(id: kFamily, name: 'Family', role: 'admin', sharingEnabled: true, memberCount: 3, e2eeMode: 'private'),
+        service: k.alex,
+        laneFacts: (String _) async => (status: LaneStatus.serverAssisted, assist: true),
+      );
+  looks('EncryptionCircle', (WidgetTester t, String f, bool dark, double scale) async {
+    final _Keys k = await keys(t, samNewPhone: true);
+    await shoot(t, f, encryptionCircle(k), height: scale > 1 ? 2900 : 1308, dark: dark, textScale: scale, before: _turns);
+  });
+  looks('EncryptionCircle2', (WidgetTester t, String f, bool dark, double scale) async {
+    final _Keys k = await keys(t, samNewPhone: true);
+    await shoot(t, f, encryptionCircle(k), height: scale > 1 ? 1500 : 844, dark: dark, textScale: scale,
+        before: (WidgetTester t) async {
+      await _turns(t);
+      await t.tap(find.text('Compare and approve'));
+      await _turns(t);
+    });
+  });
+
+  looks('EncryptionKeys', (WidgetTester t, String f, bool dark, double scale) async {
+    final _Keys k = await keys(t);
+    await shoot(t, f, EncryptionKeysScreen(service: k.alex, circles: _PrivateCircles()),
+        height: scale > 1 ? 3400 : 1592, dark: dark, textScale: scale, before: (WidgetTester t) async {
+      await _turns(t);
+      await t.tap(find.byKey(const Key('keys-advanced')));
+    });
+  });
+  looks('EncryptionKeys2', (WidgetTester t, String f, bool dark, double scale) async {
+    final _Keys k = await keys(t);
+    k.vault.data['identity_user'] = Uint8List.fromList(<int>[0xff, 0xfe, 0xfd]);
+    k.server.keys.clear();
+    await shoot(t, f, EncryptionKeysScreen(service: k.again(), circles: _PrivateCircles()),
+        height: scale > 1 ? 1900 : 904, dark: dark, textScale: scale, before: _turns);
+  });
+  looks('KeyLog', (WidgetTester t, String f, bool dark, double scale) async {
+    final _Keys k = await keys(t);
+    await shoot(t, f, KeyLogScreen(service: k.alex), height: scale > 1 ? 2300 : 1068, dark: dark, textScale: scale,
+        before: (WidgetTester t) async {
+      await _turns(t);
+      await t.tap(find.text("Check the server's log now"));
+      await _turns(t);
+    });
+  });
+
+  looks('LinkDevice', (WidgetTester t, String f, bool dark, double scale) async {
+    final _Keys k = _Keys();
+    await shoot(t, f, LinkDeviceScreen(service: k.alex), height: scale > 1 ? 1500 : 844, dark: dark, textScale: scale,
+        before: (WidgetTester t) => t.tap(find.text('No other phone?')));
+  });
+  looks('LinkDevice2', (WidgetTester t, String f, bool dark, double scale) async {
+    final _Keys k = await keys(t);
+    final String request = (await t.runAsync(() => k.phone(uAlex).createLinkRequest()))!;
+    await shoot(t, f, LinkDeviceScreen(service: k.alex, role: LinkRole.existingPhone),
+        height: scale > 1 ? 1500 : 844, dark: dark, textScale: scale, before: (WidgetTester t) async {
+      await t.enterText(find.byKey(const Key('link-request-in')), request);
+      await t.pump();
+      await t.tap(find.byKey(const Key('link-check')));
+      await _turns(t);
+    });
+  });
+  shotTest('LinkDevice waiting', (WidgetTester t) async {
+    final _Keys k = _Keys();
+    await shoot(t, 'LinkDevice_waiting', LinkDeviceScreen(service: k.alex, role: LinkRole.newPhone), height: 1000,
+        before: (WidgetTester t) async {
+      await t.tap(find.byKey(const Key('link-make-code')));
+      await _turns(t);
+    });
+  });
+
+  Future<(_Keys, String)> viewers(WidgetTester t) async {
+    final _Keys k = await keys(t);
+    k.alex.lanes = true;
+    final E2eeService s = k.phones[uSam]!;
+    final String request = (await t.runAsync(() async {
+      Future<void> pair(String owner, E2eeService phone, String kind, String name) async {
+        final ViewerFixture v = await ViewerFixture.create(owner);
+        final String ap = await phone.approveLinkRequest(await phone.inspectViewerRequest(await v.request(kind: kind, name: name)));
+        await v.register(k.server, ap, kind: kind, label: name);
+      }
+
+      await pair(uAlex, k.alex, 'service', 'Dawarich at home');
+      await k.alex.processPending(kFamily);
+      k.alex.skipAuto = true;
+      await pair(uAlex, k.alex, 'web', 'Kitchen browser');
+      await pair(uSam, s, 'web', 'Office browser');
+      return (await ViewerFixture.create(uAlex)).request(name: 'Kitchen browser');
+    }))!;
+    return (k, request);
+  }
+
+  Widget viewerScreen(_Keys k) => ViewerApprovalScreen(
+        circle: const Circle(id: kFamily, name: 'Family', role: 'admin', sharingEnabled: true, memberCount: 3, e2eeMode: 'private'),
+        service: k.alex,
+      );
+  looks('ViewerApproval', (WidgetTester t, String f, bool dark, double scale) async {
+    final (_Keys k, _) = await viewers(t);
+    await shoot(t, f, viewerScreen(k), height: scale > 1 ? 2600 : 1240, dark: dark, textScale: scale, before: _turns);
+  });
+  looks('ViewerApproval2', (WidgetTester t, String f, bool dark, double scale) async {
+    final (_Keys k, String request) = await viewers(t);
+    await shoot(t, f, viewerScreen(k), height: scale > 1 ? 2300 : 1016, dark: dark, textScale: scale,
+        before: (WidgetTester t) async {
+      await _turns(t);
+      await t.enterText(find.byKey(const Key('viewer-code')), request);
+      await t.tap(find.text('Check this code'));
+      await _turns(t);
+    });
+  });
+
+  looks('ResetCode', (WidgetTester t, String f, bool dark, double scale) => shoot(
+        t,
+        f,
+        IssueResetCodeScreen(selfId: 'me', api: _Security()),
+        height: scale > 1 ? 1500 : 844,
+        dark: dark,
+        textScale: scale,
+        before: (WidgetTester t) async {
+          await t.tap(find.text('New code').first);
+          await _turns(t);
+          await t.tap(find.text('Issue code'));
+          await _turns(t);
+        },
+      ));
+
+  // ---------------------------------------------------------- processing
+
+  const Circle private = Circle(id: 'c1', name: 'Family', role: 'admin', sharingEnabled: true, memberCount: 3, e2eeMode: 'private');
+  ProcessingSnapshot snap({bool me = true, int optOut = E2ee.optOutAllowed}) => ProcessingSnapshot(
+        circleId: 'c1',
+        isPrivate: true,
+        policy: StoredPolicy(assist: true, skGen: 1, defaultForNew: E2ee.lineServer, memberOptOut: optOut),
+        status: me ? LaneStatus.serverAssisted : LaneStatus.phoneOnly,
+        iAmAdmin: true,
+        serverKeyShort: '7F3A 91C2 D04E 5B68',
+        serverKeyDigits: '30715 88246 54093 17628 90351 42786 06519 73840 25964 81307 69472 13058',
+        serverKeyFingerprint: fakeFp,
+        viewers: const <ProcessingViewer>[ProcessingViewer('Alex', 'web')],
+        members: <ProcessingMember>[
+          ProcessingMember(
+              userId: 'me', name: 'Alex', lane: me ? E2ee.lineServer : E2ee.linePhone, verified: true, isMe: true, isAdmin: true),
+          const ProcessingMember(userId: sam, name: 'Sam', lane: E2ee.lineServer, verified: true, isMe: false, isAdmin: false),
+          const ProcessingMember(userId: jordan, name: 'Jordan', lane: E2ee.linePhone, verified: false, isMe: false, isAdmin: false),
+        ],
+      );
+  looks('Processing', (WidgetTester t, String f, bool dark, double scale) => shoot(
+      t, f, ProcessingScreen(circle: private, controller: FakeProcessingController(snap())),
+      height: scale > 1 ? 3000 : 1364, dark: dark, textScale: scale));
+  looks('Processing2', (WidgetTester t, String f, bool dark, double scale) => shoot(
+      t, f, ProcessingScreen(circle: private, controller: FakeProcessingController(snap(me: false))),
+      height: scale > 1 ? 1500 : 844,
+      dark: dark,
+      textScale: scale,
+      before: (WidgetTester t) => t.tap(find.text('Let the server process my data'))));
+  shotTest('Processing opt out', (WidgetTester t) => shoot(
+      t, 'Processing_optout', ProcessingScreen(circle: private, controller: FakeProcessingController(snap())),
+      before: (WidgetTester t) => t.tap(find.text('Let the server process my data'))));
+  looks('ProcessingPolicy', (WidgetTester t, String f, bool dark, double scale) => shoot(
+      t, f, ProcessingPolicyScreen(circle: private, controller: FakeProcessingController(snap())),
+      height: scale > 1 ? 1900 : 900, dark: dark, textScale: scale));
+  looks('ProcessingPolicy2', (WidgetTester t, String f, bool dark, double scale) => shoot(
+      t, f, ProcessingPolicyScreen(circle: private, controller: FakeProcessingController(snap())),
+      height: scale > 1 ? 1500 : 844,
+      dark: dark,
+      textScale: scale,
+      before: (WidgetTester t) => t.tap(find.text('No, server processing is required'))));
+  looks('MyProcessing', (WidgetTester t, String f, bool dark, double scale) => shoot(
+      t, f, MyProcessingScreen(controller: _PerCircle(snap()), circles: _PrivateCircles()),
+      height: scale > 1 ? 1500 : 844, dark: dark, textScale: scale));
+}
+
+const String uAlex = '11111111-1111-4111-8111-111111111111';
+// Ids whose colours are the mockups' sky and pink.
+const String uSam = '22222215-2222-4222-8222-222222222222';
+const String uJordan = '22222216-2222-4222-8222-222222222222';
+const String kFamily = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const String kTrip = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const String kSchool = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+
+/// Real crypto runs as plain futures: give them a few turns.
+Future<void> _turns(WidgetTester t) async {
+  for (int i = 0; i < 6; i++) {
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+    await t.pump(const Duration(milliseconds: 100));
+  }
+}
+
+class _Service extends E2eeService {
+  _Service({required super.api, required super.vault, required super.trust, required super.userIdProvider});
+  bool skipAuto = false;
+  bool lanes = false;
+  @override
+  Future<PendingReport> processPending(String circleId) async => skipAuto ? const PendingReport() : super.processPending(circleId);
+  @override
+  Future<bool> lanesOn(String circleId) async => lanes;
+}
+
+class _Keys {
+  final FakeE2eeServer server = FakeE2eeServer();
+  final MemoryVault vault = MemoryVault();
+  final TrustStore trust = TrustStore(MemoryTrustKv());
+  final Map<String, E2eeService> phones = <String, E2eeService>{};
+  late final _Service alex = again();
+
+  _Service again() => _Service(api: server.client(uAlex), vault: vault, trust: trust, userIdProvider: () async => uAlex);
+
+  E2eeService phone(String user) => phones[user] = E2eeService(
+      api: server.client(user), vault: MemoryVault(), trust: TrustStore(MemoryTrustKv()), userIdProvider: () async => user);
+}
+
+class _PrivateCircles extends FakeCircleService {
+  _PrivateCircles() {
+    circles = const <Circle>[
+      Circle(id: kFamily, name: 'Family', role: 'admin', sharingEnabled: true, memberCount: 3, e2eeMode: 'private'),
+      Circle(id: kTrip, name: 'Road trip', role: 'admin', sharingEnabled: true, memberCount: 2, e2eeMode: 'private'),
+      Circle(id: kSchool, name: 'School run', role: 'member', sharingEnabled: true, memberCount: 2),
+    ];
+  }
+}
+
+/// Phone only in "Road trip".
+class _PerCircle extends FakeProcessingController {
+  _PerCircle(super.snap);
+  @override
+  Future<ProcessingSnapshot> load(String circleId, {bool force = false}) async {
+    if (circleId != kTrip) return snap;
+    final ProcessingSnapshot s = snap;
+    return ProcessingSnapshot(
+      circleId: circleId,
+      isPrivate: true,
+      policy: s.policy,
+      status: LaneStatus.phoneOnly,
+      iAmAdmin: true,
+      members: const <ProcessingMember>[
+        ProcessingMember(userId: 'me', name: 'Alex', lane: E2ee.linePhone, verified: true, isMe: true, isAdmin: true),
+      ],
+    );
+  }
+}
+
+class _Security extends FakeSecurityApi {
+  @override
+  Future<List<ResettableMember>> listFamilyMembers() async => const <ResettableMember>[
+        ResettableMember(id: 'me', name: 'Alex', role: 'admin'),
+        ResettableMember(id: sam, name: 'Sam', role: 'member'),
+        ResettableMember(id: jordan, name: 'Jordan', role: 'child'),
+      ];
+  @override
+  Future<ResetCodeResult> issueMemberResetCode(String memberId, {bool sendSms = false}) async =>
+      ResetCodeResult(code: 'R7K2M9QX', expiresAt: DateTime(2026, 12, 26, 15, 10), smsSent: false);
 }

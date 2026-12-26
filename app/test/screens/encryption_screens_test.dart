@@ -160,7 +160,7 @@ void main() {
       tall(t);
       await setup(t);
       await open(t);
-      expect(find.text('Normal circle'), findsWidgets);
+      expect(find.text('Normal circle, not encrypted'), findsWidgets);
       await t.runAsync(() => alice.enableCircle(circleId));
       await open(t);
       expect(find.text('Private'), findsWidgets);
@@ -224,13 +224,20 @@ void main() {
 
       await t.tap(toggle());
       await t.pump(const Duration(milliseconds: 300));
-      expect(find.textContaining('encrypted on each phone'), findsOneWidget);
+      expect(find.textContaining('Each phone encrypts them'), findsOneWidget);
+      expect(find.textContaining('cannot read where'), findsOneWidget);
+      expect(find.textContaining('You cannot go back to a normal circle'), findsOneWidget);
       expect(find.textContaining('Trips, driving reports'), findsOneWidget);
       await t.tap(find.text('Turn on'));
       await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 600)));
       await t.pump(const Duration(milliseconds: 300));
       expect(server.circles[circleId]!.mode, 'private');
-      expect(t.widget<DsToggleRow>(toggle()).value, isTrue);
+      // On is a fact, not a switch: it cannot be turned off again.
+      expect(toggle(), findsNothing);
+      final Finder row = find.widgetWithText(DsListRow, 'Private circle');
+      expect(row, findsOneWidget);
+      expect(find.descendant(of: row, matching: find.text('On')), findsOneWidget);
+      expect(find.descendant(of: row, matching: find.textContaining('cannot be switched back')), findsOneWidget);
     });
 
     testWidgets('once the server is added the row says so instead of offering to add it', (t) async {
@@ -376,20 +383,21 @@ void main() {
       tall(t);
       await setup(t);
       await t.pumpWidget(wrap(KeyLogScreen(service: alice)));
-      await t.tap(find.text('Verify the server\'s log now'));
+      await t.tap(find.text('Check the server\'s log now'));
       await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
       await t.pump();
       expect(find.byKey(const Key('log-verdict')), findsOneWidget);
-      expect(textOfKey(t, 'log-verdict'), startsWith('OK'));
+      expect(
+          find.descendant(of: find.byKey(const Key('log-verdict')), matching: find.text('Everything checks out')), findsOneWidget);
       final String token = textOfKey(t, 'head-token');
-      await t.enterText(find.widgetWithText(TextField, 'Their token (number:hash)'), token);
+      await t.enterText(find.widgetWithText(DsTextField, 'Their token (number:hash)'), token);
       await t.tap(find.text('Compare'));
       await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
       await t.pump();
       expect(textOfKey(t, 'compare-result'), startsWith('SAME HISTORY'));
 
       final String bad = '${token.split(':').first}:${'00' * 32}';
-      await t.enterText(find.widgetWithText(TextField, 'Their token (number:hash)'), bad);
+      await t.enterText(find.widgetWithText(DsTextField, 'Their token (number:hash)'), bad);
       await t.tap(find.text('Compare'));
       await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
       await t.pump();

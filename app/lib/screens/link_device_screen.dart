@@ -8,7 +8,9 @@ import '../services/e2ee/e2ee_crypto.dart' show E2eeFormatException;
 import '../services/e2ee/e2ee_service.dart';
 import '../services/error_copy.dart';
 import '../theme/app_theme.dart';
+import '../widgets/circle_ds.dart';
 import '../widgets/ds/ds.dart';
+import 'encryption_widgets.dart';
 
 /// Which of the two phones this screen runs on.
 enum LinkRole {
@@ -274,16 +276,14 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
           _confirmLeave();
         }
       },
-      child: DsPage(
+      child: DsScreen(
         // A new step starts at the top, not where the last step's list was scrolled to.
         key: ValueKey<LinkStep>(_step),
         title: 'Link another phone',
-        // The page gutter of the settings lists (16 dp, 12 narrow): one left edge with them.
-        gutter: DsListRow.compactFor(context) ? AppSpace.md : AppSpace.lg,
         actions: actions,
         children: <Widget>[
           ...body,
-          if (_message != null) DsMessage(_message!, key: const Key('link-message')),
+          if (_message != null) DsMessage(_message!, key: const Key('link-message'), topGap: 0),
         ],
       ),
     );
@@ -323,12 +323,12 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
 
   (List<Widget>, List<Widget>) _choose() => (
         <Widget>[
-          const DsHeading('Which phone is this?', compact: true,
-              subtitle: 'Linking takes a minute. Keep both phones in front of you, signed in to the same account.'),
-          DsRowGroup(children: <Widget>[
+          const CircleHeading('Which phone is this?'),
+          const CircleNote('It takes a minute. Keep both phones in front of you, signed in to the same account.'),
+          DsRowGroup(metrics: DsRowMetrics.roomy, children: <Widget>[
             DsListRow(
               key: const Key('link-choose-new'),
-              leading: DsListRow.iconTile(context, Icons.phone_android, decorative: true),
+              leading: circleTile(context, OrbIcons.phone, tone: DsTileTone.accent),
               title: 'This is the new phone',
               subtitle: 'Make a code here, approve it there',
               chevron: true,
@@ -336,14 +336,13 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
             ),
             DsListRow(
               key: const Key('link-choose-existing'),
-              leading: DsListRow.iconTile(context, Icons.verified_user_outlined, decorative: true),
+              leading: circleTile(context, OrbIcons.shieldCheck, tone: DsTileTone.accent),
               title: 'This is the phone I already use',
               subtitle: 'Approve a new phone with its code',
               chevron: true,
               onTap: () => _go(LinkStep.existingPaste),
             ),
           ]),
-          const SizedBox(height: AppSpace.xxl),
           _NoOtherPhone(busy: _busy, onReset: _reset),
         ],
         const <Widget>[],
@@ -351,21 +350,21 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
 
   (List<Widget>, List<Widget>) _newStart() => (
         <Widget>[
-          const DsHeading('Link this phone', compact: true,
-              subtitle: 'Your other phone approves this one, so your private circles open here too.'),
+          const CircleHeading('Link this phone'),
+          const CircleNote('Your other phone approves this one, so your private circles open here too.'),
           const _Steps(<String>[
             'Make a code on this phone.',
             'Send it to your other phone, for example in a message to yourself.',
             'Approve it there, then paste the answer here.',
           ]),
-          const SizedBox(height: AppSpace.xxl),
           _NoOtherPhone(busy: _busy, onReset: _reset),
         ],
         <Widget>[
           DsBusyButton(
             key: const Key('link-make-code'),
             label: 'Make a code',
-            icon: Icons.qr_code_2,
+            icon: OrbIcons.qr,
+            height: 52,
             busy: _busy,
             onPressed: _makeCode,
           ),
@@ -374,9 +373,9 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
 
   (List<Widget>, List<Widget>) _newWaiting() => (
         <Widget>[
-          const DsHeading('Send this code to your other phone', compact: true,
-              subtitle: 'On your other phone open Settings, Devices, Link another phone, '
-                  'and choose "This is the phone I already use".'),
+          const CircleHeading('Send this code to your other phone'),
+          const CircleNote('On your other phone open Settings, Devices, Link another phone, '
+              'and choose "This is the phone I already use".'),
           _CodeCard(
             code: _request!,
             codeKey: const Key('link-request'),
@@ -384,12 +383,8 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
             onCopy: () => _copy(_request!),
             onShare: () => _share(_request!),
           ),
-          if (_ownShort != null) ...<Widget>[
-            const SizedBox(height: AppSpace.lg),
-            _CheckCode(short: _ownShort!, note: 'Your other phone will show the same check code.'),
-          ],
-          const SizedBox(height: AppSpace.xxl),
-          const DsSectionHeader('Then paste the answer', padding: EdgeInsets.only(bottom: AppSpace.xs)),
+          if (_ownShort != null) _CheckCode(short: _ownShort!, note: 'Your other phone will show the same check code.'),
+          ...circleSection('Then paste the answer'),
           _CodeField(
             controller: _approvalIn,
             fieldKey: const Key('link-approval-in'),
@@ -401,7 +396,8 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
           DsBusyButton(
             key: const Key('link-finish'),
             label: 'Finish linking',
-            icon: Icons.check,
+            icon: OrbIcons.check,
+            height: 52,
             busy: _busy,
             onPressed: _approvalIn.text.trim().isEmpty ? null : _finishLinking,
           ),
@@ -410,9 +406,9 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
 
   (List<Widget>, List<Widget>) _existingPaste() => (
         <Widget>[
-          const DsHeading('Approve a new phone', compact: true,
-              subtitle: 'On the new phone open Settings, Devices, Link another phone and choose "This is the new phone". '
-                  'Send yourself its code and paste it here.'),
+          const CircleHeading('Approve a new phone'),
+          const CircleNote('On the new phone open Settings, Devices, Link another phone and choose "This is the new phone". '
+              'Send yourself its code and paste it here.'),
           _CodeField(
             controller: _requestIn,
             fieldKey: const Key('link-request-in'),
@@ -424,7 +420,7 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
           DsBusyButton(
             key: const Key('link-check'),
             label: 'Continue',
-            icon: Icons.arrow_forward,
+            height: 52,
             busy: _busy,
             onPressed: _requestIn.text.trim().isEmpty ? null : _checkRequest,
           ),
@@ -435,29 +431,32 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
     final LinkRequestInfo info = _info!;
     return (
       <Widget>[
-        const DsHeading('Check it is your phone', compact: true,
-            subtitle: 'Look at the new phone. Approve only if it shows the same check code.'),
+        const CircleHeading('Check it is your phone'),
+        const CircleNote('Look at the new phone. Approve only if it shows the same check code.'),
         _CheckCode(short: info.short, shortKey: const Key('link-short')),
-        const SizedBox(height: AppSpace.lg),
-        _Details(children: <Widget>[
-          Text('Long check number (the new phone shows it under Encryption keys, Advanced):',
-              style: AppType.secondary.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          const SizedBox(height: AppSpace.xs),
-          SelectableText(info.digits, key: const Key('link-digits'), style: AppType.body.copyWith(fontFamily: 'monospace')),
-        ]),
+        _Details(digits: info.digits),
+        const DsNotice(
+          tone: DsNoticeTone.warning,
+          icon: OrbIcons.warningPlain,
+          lineHeight: 19 / 13,
+          title: 'If the codes still differ, do not approve',
+          message: 'Nothing is approved. Make a new code on the new phone and try again. If they still differ, the code '
+              'did not come from your phone.',
+        ),
       ],
       <Widget>[
         DsBusyButton(
           key: const Key('link-approve'),
           label: 'They match: approve',
-          icon: Icons.verified_user,
+          icon: OrbIcons.check,
+          height: 52,
           busy: _busy,
           onPressed: _approve,
         ),
-        DsPillButton(
+        DsButton.secondary(
           key: const Key('link-no-match'),
           label: 'They are different',
-          style: DsPillStyle.outlined,
+          height: 52,
           onPressed: _busy ? null : _noMatch,
         ),
       ],
@@ -466,8 +465,8 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
 
   (List<Widget>, List<Widget>) _existingApproved() => (
         <Widget>[
-          const DsHeading('Approved. One last step', compact: true,
-              subtitle: 'Send this answer to the new phone and paste it there under "Then paste the answer".'),
+          const CircleHeading('Approved. One last step'),
+          const CircleNote('Send this answer to the new phone and paste it there under "Then paste the answer".'),
           _CodeCard(
             code: _approval!,
             codeKey: const Key('link-approval'),
@@ -477,9 +476,10 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
           ),
         ],
         <Widget>[
-          DsPillButton(
+          DsButton(
             key: const Key('link-done'),
             label: 'Done',
+            height: 52,
             onPressed: () => Navigator.of(context).pop(),
           ),
         ],
@@ -487,56 +487,57 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
 
   (List<Widget>, List<Widget>) _done(String title, String text) => (
         <Widget>[
-          const SizedBox(height: AppSpace.xxl),
-          Icon(Icons.check_circle, size: 64, color: BrandTheme.of(context).accentInk),
-          const SizedBox(height: AppSpace.lg),
+          const DsGap(48),
+          const Center(child: DsHeroIcon(OrbIcons.checkCircle)),
+          const DsGap(20),
           DsHeading(title, subtitle: text, center: true, compact: true),
         ],
         <Widget>[
-          DsPillButton(
+          DsButton(
             key: const Key('link-done'),
             label: 'Done',
+            height: 52,
             onPressed: () => Navigator.of(context).pop(),
           ),
         ],
       );
 }
 
-/// Numbered steps, plain text.
+/// Numbered steps in a card.
 class _Steps extends StatelessWidget {
   const _Steps(this.steps);
   final List<String> steps;
 
   @override
   Widget build(BuildContext context) {
-    final BrandTheme brand = BrandTheme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        for (int i = 0; i < steps.length; i++)
-          Padding(
-            padding: const EdgeInsets.only(bottom: AppSpace.md),
-            child: Row(
+    final DsColors c = DsColors.of(context);
+    return DsCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: dsSpaced(<Widget>[
+          for (int i = 0; i < steps.length; i++)
+            Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Container(
-                  width: 28,
-                  height: 28,
+                  constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
                   alignment: Alignment.center,
-                  decoration: BoxDecoration(color: brand.accent.withValues(alpha: 0.18), shape: BoxShape.circle),
-                  child: Text('${i + 1}', style: AppType.label.copyWith(color: brand.accentInk)),
+                  width: 24 * MediaQuery.textScalerOf(context).scale(13) / 13,
+                  height: 24 * MediaQuery.textScalerOf(context).scale(13) / 13,
+                  decoration: BoxDecoration(color: c.accentSoft, shape: BoxShape.circle),
+                  child: Text('${i + 1}', style: AppType.label.copyWith(color: c.accentSoftText)),
                 ),
                 const SizedBox(width: AppSpace.md),
                 Expanded(
                   child: Padding(
-                    padding: const EdgeInsets.only(top: AppSpace.xs),
-                    child: Text(steps[i], style: AppType.body),
+                    padding: const EdgeInsets.only(top: 1),
+                    child: Text(steps[i], style: AppType.text.copyWith(color: c.textSecondary)),
                   ),
                 ),
               ],
             ),
-          ),
-      ],
+        ], AppSpace.md),
+      ),
     );
   }
 }
@@ -560,63 +561,54 @@ class _CodeCardState extends State<_CodeCard> {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return Material(
-      color: BrandTheme.of(context).sheet,
-      borderRadius: BorderRadius.circular(AppRadius.lg),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpace.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Text(widget.label, style: AppType.label.copyWith(color: cs.onSurfaceVariant)),
-            const SizedBox(height: AppSpace.sm),
-            Semantics(
+    final DsColors c = DsColors.of(context);
+    return DsCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: dsSpaced(<Widget>[
+          Text(widget.label, style: AppType.label.copyWith(height: 18 / 13, color: c.text)),
+          DsWell(
+            child: Semantics(
               label: widget.label,
               child: SelectableText(
                 widget.code,
                 key: widget.codeKey,
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 13, height: 1.4),
+                style: AppType.mono.copyWith(fontSize: 12, height: 18 / 12, letterSpacing: 0, color: c.textSecondary),
               ),
             ),
-            if (_qr) ...<Widget>[
-              const SizedBox(height: AppSpace.md),
-              Center(
-                child: Semantics(
-                  label: 'QR code of the ${widget.label.toLowerCase()}',
-                  child: Container(
-                    key: const Key('link-qr'),
-                    color: Colors.white,
-                    padding: const EdgeInsets.all(AppSpace.sm),
-                    child: QrImageView(data: widget.code, size: 220),
-                  ),
+          ),
+          if (_qr)
+            Center(
+              child: Semantics(
+                image: true,
+                label: 'QR code of the ${widget.label.toLowerCase()}',
+                child: Container(
+                  key: const Key('link-qr'),
+                  decoration: BoxDecoration(color: const Color(0xFFFAFAFA), borderRadius: BorderRadius.circular(AppRadius.md)),
+                  padding: const EdgeInsets.all(AppSpace.md),
+                  child: QrImageView(data: widget.code, size: 220, padding: EdgeInsets.zero),
                 ),
+              ),
+            ),
+          CircleButtonRow(
+            children: <Widget>[
+              DsButton.small(key: const Key('link-copy'), label: 'Copy', icon: OrbIcons.copySquare, onPressed: widget.onCopy),
+              DsButton.small(key: const Key('link-share'), label: 'Share', icon: OrbIcons.share, onPressed: widget.onShare),
+              DsButton.small(
+                key: const Key('link-qr-toggle'),
+                label: _qr ? 'Hide QR code' : 'QR code',
+                icon: OrbIcons.qr,
+                onPressed: () => setState(() => _qr = !_qr),
               ),
             ],
-            const SizedBox(height: AppSpace.md),
-            Wrap(
-              spacing: AppSpace.sm,
-              runSpacing: AppSpace.sm,
-              children: <Widget>[
-                DsPillButton(key: const Key('link-copy'), label: 'Copy', icon: Icons.copy, style: DsPillStyle.tonal, onPressed: widget.onCopy),
-                DsPillButton(key: const Key('link-share'), label: 'Share', icon: Icons.share, style: DsPillStyle.outlined, onPressed: widget.onShare),
-                DsPillButton(
-                  key: const Key('link-qr-toggle'),
-                  label: _qr ? 'Hide QR code' : 'QR code',
-                  icon: Icons.qr_code,
-                  style: DsPillStyle.outlined,
-                  onPressed: () => setState(() => _qr = !_qr),
-                ),
-              ],
-            ),
-          ],
-        ),
+          ),
+        ], AppSpace.md),
       ),
     );
   }
 }
 
-/// The short check code, large, for comparing two screens side by side.
+/// The short check code, large and on two lines, for comparing two screens side by side.
 class _CheckCode extends StatelessWidget {
   const _CheckCode({required this.short, this.note, this.shortKey});
   final String short;
@@ -625,25 +617,34 @@ class _CheckCode extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
+    final List<String> parts = short.split(' ');
+    final int half = (parts.length / 2).ceil();
     return Semantics(
       container: true,
       label: 'Check code $short',
       excludeSemantics: true,
-      child: Container(
-        padding: const EdgeInsets.all(AppSpace.lg),
-        decoration: BoxDecoration(
-          border: Border.all(color: cs.outlineVariant),
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-        ),
+      child: DsCard(
+        radius: AppRadius.card,
+        padding: const EdgeInsets.symmetric(vertical: AppSpace.xxl, horizontal: AppSpace.md),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Text('Check code', style: AppType.label.copyWith(color: cs.onSurfaceVariant)),
-            const SizedBox(height: AppSpace.xs),
-            Text(short, key: shortKey, style: AppType.title.copyWith(fontSize: 28, letterSpacing: 2, fontFamily: 'monospace')),
+            const CircleNote('Check code', line: 18, center: true),
+            const SizedBox(height: AppSpace.md),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                parts.length < 2 ? short : '${parts.take(half).join(' ')}\n${parts.skip(half).join(' ')}',
+                key: shortKey,
+                textAlign: TextAlign.center,
+                style: AppType.mono
+                    .copyWith(fontSize: 34, height: 46 / 34, fontWeight: FontWeight.w700, letterSpacing: 2, color: c.text),
+              ),
+            ),
             if (note != null) ...<Widget>[
-              const SizedBox(height: AppSpace.xs),
-              Text(note!, textAlign: TextAlign.center, style: AppType.secondary.copyWith(color: cs.onSurfaceVariant)),
+              const SizedBox(height: AppSpace.md),
+              CircleNote(note!, center: true),
             ],
           ],
         ),
@@ -661,113 +662,83 @@ class _CodeField extends StatelessWidget {
   final VoidCallback onPaste;
 
   @override
-  Widget build(BuildContext context) {
-    return TextField(
-      key: fieldKey,
-      controller: controller,
-      autocorrect: false,
-      enableSuggestions: false,
-      minLines: 1,
-      maxLines: 3,
-      style: const TextStyle(fontFamily: 'monospace', fontSize: 13),
-      decoration: InputDecoration(
-        labelText: label,
-        suffixIcon: IconButton(
-          tooltip: 'Paste',
-          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-          icon: const Icon(Icons.content_paste),
-          onPressed: onPaste,
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => DsTextField(
+        label: label,
+        hint: 'Paste the whole code',
+        fieldKey: fieldKey,
+        controller: controller,
+        autocorrect: false,
+        enableSuggestions: false,
+        minLines: 1,
+        maxLines: 3,
+        suffix: DsIconButton(plain: true, icon: OrbIcons.paste, tooltip: 'Paste', onPressed: onPaste),
+      );
 }
 
-/// Technical details, folded away.
-class _Details extends StatelessWidget {
-  const _Details({required this.children});
-  final List<Widget> children;
+/// The long number behind the check code, folded away.
+class _Details extends StatefulWidget {
+  const _Details({required this.digits});
+  final String digits;
 
   @override
-  Widget build(BuildContext context) {
-    return Theme(
-      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-      child: ExpansionTile(
-        key: const Key('link-details'),
-        tilePadding: EdgeInsets.zero,
-        childrenPadding: const EdgeInsets.only(bottom: AppSpace.md),
-        expandedCrossAxisAlignment: CrossAxisAlignment.start,
-        title: const Text('Details', style: AppType.body),
-        children: children,
-      ),
-    );
-  }
+  State<_Details> createState() => _DetailsState();
+}
+
+class _DetailsState extends State<_Details> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) => DsRowGroup(metrics: DsRowMetrics.roomy, dividers: false, children: <Widget>[
+        Semantics(
+          expanded: _open,
+          child: DsListRow(
+            key: const Key('link-details'),
+            title: 'Details',
+            subtitle: 'A longer number to compare. The new phone shows it under Encryption keys, Advanced.',
+            trailing: Icon(_open ? OrbIcons.chevronUp : OrbIcons.chevronDownW20, size: 18, color: DsColors.of(context).muted),
+            onTap: () => setState(() => _open = !_open),
+          ),
+        ),
+        if (_open)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(AppSpace.lg, 0, AppSpace.lg, AppSpace.lg),
+            child: DigitBlock(key: const Key('link-digits'), digits: widget.digits, copyLabel: null),
+          ),
+      ]);
 }
 
 /// The way out when no other phone is available, folded away so it never
-/// competes with the normal path. The reset itself is one quiet row inside
-/// the fold, not a red button.
+/// competes with the normal path.
 class _NoOtherPhone extends StatelessWidget {
   const _NoOtherPhone({required this.busy, required this.onReset});
   final bool busy;
   final VoidCallback onReset;
 
   @override
-  Widget build(BuildContext context) {
-    final double inset = DsRowScope.insetFor(context);
-    final Color line = Theme.of(context).colorScheme.outlineVariant;
-    return DsRowGroup(children: <Widget>[
-      Theme(
-        data: Theme.of(context).copyWith(
-          dividerColor: Colors.transparent,
-          // Title on the same x as the rows above: tile (40) + 12.
-          listTileTheme: Theme.of(context).listTileTheme.copyWith(horizontalTitleGap: AppSpace.md, minLeadingWidth: 40),
-        ),
-        child: ExpansionTile(
-          key: const Key('link-no-other-phone'),
-          tilePadding: EdgeInsets.symmetric(horizontal: inset),
-          leading: DsListRow.compactFor(context)
-              ? null
-              : DsListRow.iconTile(context, Icons.help_outline, decorative: true),
-          childrenPadding: EdgeInsets.zero,
-          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-          title: const Text('No other phone?', style: AppType.body),
-          children: <Widget>[
-            Divider(height: 1, indent: inset, color: line),
-            Padding(
-              padding: EdgeInsets.fromLTRB(inset, AppSpace.md, inset, AppSpace.md),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    'If you have your recovery phrase, go back to Encryption keys and restore with it instead.',
-                    style: AppType.secondary.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-                  ),
-                  const SizedBox(height: AppSpace.sm),
-                  Text(
-                    'Without your other phone or the phrase you can start over with new keys: everyone you share a '
-                    'private circle with sees that your keys changed, and a circle admin must approve this phone '
-                    'before it can read anything.',
-                    style: AppType.secondary.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-                  ),
-                ],
-              ),
-            ),
-            Divider(height: 1, indent: inset, color: line),
-            DsListRow(
-              key: const Key('link-reset'),
-              leading: DsListRow.iconTile(context, Icons.restart_alt, color: AppColors.sosRed, decorative: true),
-              title: 'Reset my keys',
-              subtitle: 'Start over with new keys',
-              destructive: true,
-              chevron: true,
-              onTap: busy ? null : onReset,
-            ),
-          ],
-        ),
-      ),
-    ]);
-  }
+  Widget build(BuildContext context) => CircleFoldCard(
+        headerKey: const Key('link-no-other-phone'),
+        title: 'No other phone?',
+        children: <Widget>[
+          const CircleNote('If you have your recovery phrase, restore with it from Encryption keys instead.'),
+          const CircleNote(
+            'Without your other phone or the phrase, you can start over with new keys. Everyone you share a private '
+            'circle with sees that your keys changed, and a circle admin must approve this phone before it can read '
+            'anything.',
+          ),
+          CircleNote(
+            'Your old keys are revoked. Encrypted data you could not read yet stays unreadable to you.',
+            color: DsColors.of(context).dangerText,
+          ),
+          DsButton(
+            key: const Key('link-reset'),
+            label: 'Reset my keys',
+            icon: OrbIcons.history,
+            style: DsPillStyle.softDanger,
+            height: 48,
+            onPressed: busy ? null : onReset,
+          ),
+        ],
+      );
 }
 
 /// The reset confirmation. [serverKey]: this account holds the key the server uses (it approved the server), so

@@ -12,6 +12,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openfamily/widgets/ds/ds.dart';
 import 'package:openfamily/screens/encryption_keys_screen.dart';
 import 'package:openfamily/services/diagnostics/diagnostics_probe.dart';
 import 'package:openfamily/services/e2ee/e2ee_crypto.dart';
@@ -851,7 +852,7 @@ void main() {
       expect(find.byKey(const Key('keys-repair-title')), findsOneWidget);
 
       api.online = true; // within a minute of the failed attempt: Try again still asks
-      await t.tap(find.text('Try again'));
+      await t.tap(find.widgetWithText(DsPillButton, 'Try again'));
       await t.pumpAndSettle();
       expect(find.byKey(const Key('keys-repair-title')), findsNothing);
       expect(utf8.decode(v.data['device_id']!), serverId);

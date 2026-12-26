@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openfamily/widgets/ds/ds.dart';
 import 'package:openfamily/models/circle.dart';
 import 'package:openfamily/screens/encryption_circle_screen.dart';
 import 'package:openfamily/services/e2ee/e2ee_models.dart';
@@ -73,11 +74,11 @@ void main() {
   testWidgets('rule on: Approve as owner asks for the password and approves', (t) async {
     await setup(t, ownerApproval: true);
     expect(find.byKey(const Key('approve-as-owner')), findsOneWidget);
-    expect(find.textContaining('approve it yourself'), findsOneWidget);
+    expect(find.textContaining('You created this circle, so you can approve it yourself'), findsOneWidget);
     await t.tap(find.byKey(const Key('approve-as-owner')));
     await t.pumpAndSettle();
     await t.enterText(find.byKey(const Key('owner-stepup-password')), FakeCircle.password);
-    await t.tap(find.widgetWithText(FilledButton, 'Approve'));
+    await t.tap(find.widgetWithText(DsPillButton, 'Approve'));
     await settle(t);
     expect(server.circles[cid]!.selfApprovals, contains(newKey.deviceId));
     expect(find.text('Waiting for approval'), findsNothing);

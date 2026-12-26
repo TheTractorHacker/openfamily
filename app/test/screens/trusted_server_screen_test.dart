@@ -166,7 +166,7 @@ void main() {
     await settle(t);
     final ViewerFixture v = (await t.runAsync(() => ViewerFixture.create(uA)))!;
     await t.enterText(find.byKey(const Key('viewer-code')), (await t.runAsync(() => v.request(kind: 'server', name: 'Orbitly server')))!);
-    await t.tap(find.text('Inspect'));
+    await t.tap(find.text('Check this code'));
     await settle(t);
     expect(find.text('Orbitly server (can read the circle)'), findsOneWidget);
     expect(find.byKey(const Key('viewer-server-warning')), findsOneWidget);

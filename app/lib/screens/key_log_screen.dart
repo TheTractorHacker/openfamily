@@ -6,6 +6,7 @@ import '../services/e2ee/e2ee_models.dart';
 import '../services/e2ee/e2ee_service.dart';
 import '../services/e2ee/e2ee_trust.dart';
 import '../theme/app_theme.dart';
+import '../widgets/circle_ds.dart';
 import '../widgets/ds/ds.dart';
 import 'encryption_widgets.dart';
 import 'security_widgets.dart';
@@ -29,6 +30,9 @@ class _KeyLogScreenState extends State<KeyLogScreen> {
   List<E2eeAlarm> _laneAlarms = <E2eeAlarm>[];
   bool _busy = false;
   String? _compareResult;
+
+  /// Whether the other phone holds the same history; null when it could not be told.
+  bool? _same;
   final TextEditingController _peer = TextEditingController();
 
   @override
@@ -80,19 +84,30 @@ class _KeyLogScreenState extends State<KeyLogScreen> {
     final List<String> parts = _peer.text.trim().split(':');
     final int? seq = parts.length == 2 ? int.tryParse(parts[0].trim()) : null;
     if (seq == null || !RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(parts[1].trim())) {
-      setState(() => _compareResult = 'Enter it as  number:hash  exactly as shown on their phone.');
+      setState(() {
+        _same = null;
+        _compareResult = 'Enter it as  number:hash  exactly as shown on their phone.';
+      });
       return;
     }
     setState(() => _busy = true);
     try {
       final bool? same = await _svc.compareHead(seq, parts[1].trim());
-      setState(() => _compareResult = same == null
-          ? 'The server has no entry number $seq (yet).'
-          : same
-              ? 'SAME HISTORY - the server showed both of you the same log up to entry $seq.'
-              : 'DIFFERENT - the server shows you another history than the one on their phone. Do not trust this server until you find out why.');
+      if (!mounted) return;
+      setState(() {
+        _same = same;
+        _compareResult = same == null
+            ? 'The server has no entry number $seq (yet).'
+            : same
+                ? 'SAME HISTORY - the server showed both of you the same log up to entry $seq.'
+                : 'DIFFERENT - the server shows you another history than the one on their phone. Do not trust this server until you find out why.';
+      });
     } catch (e) {
-      setState(() => _compareResult = errorText(e));
+      if (!mounted) return;
+      setState(() {
+        _same = null;
+        _compareResult = errorText(e);
+      });
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -100,67 +115,104 @@ class _KeyLogScreenState extends State<KeyLogScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
     final LogHead? h = _head;
-    final LogCheck? c = _result?.check;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Key log')),
-      body: SafeArea(
-        child: ListView(padding: const EdgeInsets.all(AppSpace.xl), children: <Widget>[
-          const Text(
-            'Every key registration, revocation and circle key change is entered in a log '
-            'where each entry is signed by the phone that made it and chained to the one before. '
-            'This phone remembers the newest entry it saw and checks that the server only ever adds to it.',
-            style: AppType.secondary,
+    final LogCheck? check = _result?.check;
+    return DsScreen(
+      title: 'Key history',
+      children: <Widget>[
+        const CircleNote(
+          'Every new key, revoked key and circle key change goes into a log. The phone that made the change signs it, '
+          'and each entry is chained to the one before. This phone remembers the newest entry it saw and checks that '
+          'the server only ever adds to the log.',
+        ),
+        for (final E2eeAlarm a in _laneAlarms) AlarmBanner(key: Key('lane-alarm-${a.circleId}'), alarm: a, margin: 0),
+        if (check != null) ...<Widget>[
+          Semantics(
+            liveRegion: true,
+            container: true,
+            child: check.ok
+                ? DsRowGroup(key: const Key('log-verdict'), metrics: DsRowMetrics.roomy, children: <Widget>[
+                    DsListRow(
+                      leading: circleTile(context, OrbIcons.check, tone: DsTileTone.accent),
+                      title: 'Everything checks out',
+                      subtitle: 'The log only grew and every signature verifies.',
+                    ),
+                  ])
+                : DsNotice(
+                    key: const Key('log-verdict'),
+                    tone: DsNoticeTone.danger,
+                    strong: true,
+                    icon: OrbIcons.warningPlain,
+                    lineHeight: 19 / 13,
+                    title: 'There is a problem with the log',
+                    message: check.detail,
+                  ),
           ),
-          const SizedBox(height: AppSpace.lg),
-          for (final E2eeAlarm a in _laneAlarms)
-            Padding(padding: const EdgeInsets.only(bottom: AppSpace.md), child: AlarmBanner(key: Key('lane-alarm-${a.circleId}'), alarm: a)),
-          if (h == null)
-            const Text('No log head pinned yet. Verify once to pin it.')
-          else ...<Widget>[
-            Text('Pinned head: entry ${h.seq}', style: AppType.headline),
-            const SizedBox(height: AppSpace.sm),
-            DigitBlock(digits: _digits, label: 'Log head', copyLabel: 'Copy digits'),
-            const SizedBox(height: AppSpace.sm),
-            SelectableText('${h.seq}:${h.hex}', key: const Key('head-token'), style: AppType.secondary.copyWith(fontFamily: 'monospace')),
-            const Text('Read this token to another member; they paste it below.', style: AppType.secondary),
-          ],
-          const SizedBox(height: AppSpace.lg),
-          DsPillButton(label: 'Verify the server\'s log now', icon: Icons.fact_check, onPressed: _busy ? null : _verify),
-          if (c != null) ...<Widget>[
-            const SizedBox(height: AppSpace.md),
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                c.ok ? 'OK - the log only grew and every signature verifies.' : 'PROBLEM - ${c.detail}',
-                key: const Key('log-verdict'),
-                style: AppType.body.copyWith(fontWeight: FontWeight.w800, color: c.ok ? const Color(0xFF16A34A) : AppColors.sosRed),
-              ),
+          // What the new entries mean (owner approvals, resets, new keys).
+          for (final E2eeAlarm a in _result!.alarms.where((E2eeAlarm a) => a.kind != AlarmKind.logProblem && a.seq != null))
+            AlarmBanner(alarm: a, margin: 0),
+        ],
+        DsBusyButton(
+          label: "Check the server's log now",
+          icon: OrbIcons.shieldCheck,
+          height: 52,
+          busy: _busy,
+          onPressed: _verify,
+        ),
+        if (h == null) ...<Widget>[
+          const CircleNote('This phone has not remembered an entry yet. Check the log once and it will.'),
+        ] else ...<Widget>[
+          ...circleSection('Newest entry this phone saw: ${h.seq}'),
+          DigitBlock(digits: _digits, label: 'Digits of entry ${h.seq}', copyLabel: 'Copy digits'),
+        ],
+        ...circleSection('Compare with another member'),
+        const CircleNote(
+          'A server could show you and a family member different histories. If both phones hold the same token, you were '
+          'shown the same log.',
+        ),
+        if (h != null)
+          DsCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Text('Your token', style: AppType.label.copyWith(height: 18 / 13, color: c.text)),
+                const SizedBox(height: 6),
+                SelectableText(
+                  '${h.seq}:${h.hex}',
+                  key: const Key('head-token'),
+                  style: AppType.mono.copyWith(fontSize: 12, height: 18 / 12, letterSpacing: 0, color: c.textSecondary),
+                ),
+                const SizedBox(height: 6),
+                const CircleNote('Read this to the other member. They paste it below on their phone.'),
+              ],
             ),
-            // What the new entries mean (owner approvals, resets, new keys).
-            for (final E2eeAlarm a in _result!.alarms.where((E2eeAlarm a) => a.kind != AlarmKind.logProblem && a.seq != null))
-              Padding(padding: const EdgeInsets.only(top: AppSpace.md), child: AlarmBanner(alarm: a)),
-          ],
-          const DsSectionHeader('Compare with another member', padding: EdgeInsets.fromLTRB(0, AppSpace.xl, 0, AppSpace.xs)),
-          const Text(
-            'A server could show you and a family member different histories. If both phones '
-            'hold the same entry hash at the same number, you were shown the same log.',
-            style: AppType.secondary,
           ),
-          const SizedBox(height: AppSpace.sm),
-          TextField(
-            controller: _peer,
-            autocorrect: false,
-            decoration: const InputDecoration(labelText: 'Their token (number:hash)'),
+        DsTextField(
+          label: 'Their token (number:hash)',
+          hint: '128:...',
+          controller: _peer,
+          autocorrect: false,
+          enableSuggestions: false,
+        ),
+        DsButton.secondary(label: 'Compare', height: 48, onPressed: _busy ? null : _compare),
+        if (_compareResult != null)
+          Semantics(
+            liveRegion: true,
+            container: true,
+            child: DsNotice(
+              tone: switch (_same) {
+                true => DsNoticeTone.success,
+                false => DsNoticeTone.danger,
+                null => DsNoticeTone.warning,
+              },
+              strong: _same == false,
+              icon: _same == true ? OrbIcons.check : OrbIcons.warningPlain,
+              lineHeight: 19 / 13,
+              child: Text(_compareResult!, key: const Key('compare-result')),
+            ),
           ),
-          const SizedBox(height: AppSpace.sm),
-          DsPillButton(label: 'Compare', style: DsPillStyle.tonal, onPressed: _busy ? null : _compare),
-          if (_compareResult != null) ...<Widget>[
-            const SizedBox(height: AppSpace.sm),
-            Semantics(liveRegion: true, child: Text(_compareResult!, key: const Key('compare-result'), style: AppType.body)),
-          ],
-        ]),
-      ),
+      ],
     );
   }
 }

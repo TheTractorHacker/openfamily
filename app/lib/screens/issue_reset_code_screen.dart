@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/security_models.dart';
 import '../services/security_api.dart';
 import '../theme/app_theme.dart';
+import '../widgets/circle_ds.dart';
 import '../widgets/ds/ds.dart';
 import 'security_widgets.dart';
 import '../services/error_copy.dart';
@@ -82,92 +84,125 @@ class _IssueResetCodeScreenState extends State<IssueResetCodeScreen> {
     }
   }
 
+  static String _role(String r) => r.isEmpty ? r : '${r[0].toUpperCase()}${r.substring(1)}';
+
   @override
   Widget build(BuildContext context) {
+    const String title = 'Password reset code';
     final List<ResettableMember>? members = _members;
     if (members == null) {
-      return SecurityPage(
-        title: 'Issue reset code',
-        children: <Widget>[
-          LoadStateView(error: _loadError, offline: _loadCopy?.connection ?? false, title: _loadCopy?.title, onRetry: _load),
-        ],
+      return DsScreen(
+        title: title,
+        body: _loadError == null
+            ? null
+            : LoadStateView(error: _loadError, offline: _loadCopy?.connection ?? false, title: _loadCopy?.title, onRetry: _load),
+        children: const <Widget>[DsSkeletonList(rows: 4)],
       );
     }
-    return SecurityPage(
-      title: 'Issue reset code',
-      heading: 'Help someone get back in',
-      subtitle: 'If someone in your family forgot their password, issue a '
-          'one-time code and give it to them. They enter it under "Have a '
-          'reset code?" on the log-in screen.',
+    return DsScreen(
+      title: title,
       children: <Widget>[
-        if (_result != null) ..._resultCard(),
-        if (_error != null) ErrorText(_error!),
-        if (members.isEmpty)
+        const CircleHeading('Help someone get back in'),
+        const CircleNote(
+          'If someone forgot their password, give them a one-time code. They enter it under "Have a reset code?" on the '
+          'log-in screen.',
+        ),
+        if (_error != null) DsMessage(_error!, topGap: 0),
+        if (_result != null) ...<Widget>[
+          _resultCard(_result!),
+          const DsNotice(
+            tone: DsNoticeTone.warning,
+            icon: OrbIcons.warningPlain,
+            lineHeight: 19 / 13,
+            title: 'Share it privately',
+            message: 'Anyone with the code can set a new password. A new code stops any earlier unused code for that person.',
+          ),
+        ],
+        if (members.isEmpty) ...<Widget>[
+          const DsGap(32),
           const DsEmptyState(
-            icon: Icons.group_outlined,
+            icon: OrbIcons.people,
             title: 'No other members yet',
-            message: 'Invite someone to your family and they will show up '
-                'here.',
-          )
-        else
+            message: 'Invite someone to your family and they will show up here.',
+          ),
+        ] else ...<Widget>[
+          ...circleSection('Family members'),
           DsRowGroup(
+            metrics: DsRowMetrics.roomy,
             children: <Widget>[
               for (final ResettableMember m in members)
                 DsListRow(
-                  leading: DsListRow.iconTile(context, Icons.person_outline),
+                  leading: CirclePersonAvatar(id: m.id, name: m.name),
                   title: m.name,
-                  subtitle: m.role,
+                  subtitle: _role(m.role),
                   trailing: _issuingFor == m.id
-                      ? const SizedBox(
-                          width: 24,
-                          height: 24,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : TextButton(
-                          onPressed:
-                              _issuingFor == null ? () => _issue(m) : null,
-                          child: const Text('Issue code'),
+                      ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
+                      : DsButton.small(
+                          label: 'New code',
+                          semanticLabel: 'New code for ${m.name}',
+                          onPressed: _issuingFor == null ? () => _issue(m) : null,
                         ),
                 ),
             ],
           ),
+        ],
       ],
     );
   }
 
-  List<Widget> _resultCard() {
-    final ResetCodeResult r = _result!;
-    final String until = r.expiresAt == null
-        ? 'in about 30 minutes'
-        : 'at ${TimeOfDay.fromDateTime(r.expiresAt!).format(context)}';
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return <Widget>[
-      Container(
-        padding: const EdgeInsets.all(AppSpace.lg),
-        decoration: BoxDecoration(
-          color: BrandTheme.of(context).sheet,
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-        ),
+  Widget _resultCard(ResetCodeResult r) {
+    final DsColors c = DsColors.of(context);
+    final String until = r.expiresAt == null ? 'in about 30 minutes' : 'at ${circleClock(context, r.expiresAt!)}';
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: DsCard(
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text('Code for $_resultName', style: AppType.headline),
-            const SizedBox(height: AppSpace.sm),
-            CopyableValue(value: r.code, label: 'Reset code'),
-            const SizedBox(height: AppSpace.sm),
-            Text(
-              'Works once, expires $until.',
-              style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
-            ),
-            if (r.smsNote != null)
-              Text(
-                r.smsNote!,
-                style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: dsSpaced(<Widget>[
+            Text('Code for $_resultName', style: AppType.heading.copyWith(fontSize: 17, height: 22 / 17, color: c.text)),
+            DsWell(
+              radius: AppRadius.button,
+              padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.s10 + 1, AppSpace.s10 + 1, AppSpace.s10 + 1),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Semantics(
+                      label: 'Reset code',
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: SelectableText(
+                          r.code,
+                          maxLines: 1,
+                          style: AppType.mono
+                              .copyWith(fontSize: 24, height: 32 / 24, fontWeight: FontWeight.w700, letterSpacing: 2, color: c.text),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpace.s10),
+                  DsButton.small(
+                    label: 'Copy',
+                    semanticLabel: 'Copy Reset code',
+                    style: DsPillStyle.filled,
+                    fontSize: 14,
+                    padding: AppSpace.lg,
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: r.code));
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Reset code copied')));
+                      }
+                    },
+                  ),
+                ],
               ),
-          ],
+            ),
+            CircleNote('Works once. Expires $until.', color: c.textSecondary),
+            if (r.smsNote != null) CircleNote(r.smsNote!, color: c.textSecondary),
+          ], AppSpace.md),
         ),
       ),
-      const SizedBox(height: AppSpace.lg),
-    ];
+    );
   }
 }

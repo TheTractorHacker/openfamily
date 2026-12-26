@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../screens/trusted_server_screen.dart' show kTrustedServerWarning;
 import '../theme/app_theme.dart';
+import 'ds/ds.dart';
 
 /// Remembers, per circle, that this person dismissed the trusted-server prompt.
 class TrustedServerPromptStore {
@@ -25,51 +26,22 @@ class TrustedServerPrompt extends StatelessWidget {
   final VoidCallback onDismiss;
 
   @override
-  Widget build(BuildContext context) {
-    const Color color = Color(0xFFD97706);
-    return Semantics(
-      container: true,
-      label: 'Notice: your server admin suggests trusting the server',
-      child: Container(
+  Widget build(BuildContext context) => DsNotice(
         key: const Key('trusted-server-prompt'),
-        margin: const EdgeInsets.only(bottom: AppSpace.md),
-        padding: const EdgeInsets.all(AppSpace.md),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          border: Border.all(color: color),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-            const Icon(Icons.dns_outlined, color: color),
-            const SizedBox(width: AppSpace.md),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-                Text('Your server admin suggests trusting the server', style: AppType.body.copyWith(fontWeight: FontWeight.w800)),
-                const SizedBox(height: AppSpace.xs),
-                const Text(
-                  'Nothing has changed and nothing is shared: the server cannot read your data unless you allow it. If you want '
-                  'it to, you decide for your own data on the Server processing screen and confirm it there. You can say no and '
-                  'keep your data on your phone.',
-                  style: AppType.secondary,
-                ),
-              ]),
-            ),
-            IconButton(
-              key: const Key('trusted-server-prompt-dismiss'),
-              tooltip: 'Dismiss',
-              icon: const Icon(Icons.close),
-              onPressed: onDismiss,
-            ),
-          ]),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(key: const Key('trusted-server-prompt-open'), onPressed: onOpen, child: const Text('Review')),
-          ),
-        ]),
-      ),
-    );
-  }
+        tone: DsNoticeTone.warning,
+        icon: OrbIcons.server,
+        lineHeight: 19 / 13,
+        semanticPrefix: 'Notice',
+        title: 'Your server admin suggests trusting the server',
+        message: 'Nothing has changed and nothing is shared: the server cannot read your data unless you allow it. If you want '
+            'it to, you decide for your own data on the Server processing screen and confirm it there. You can say no and '
+            'keep your data on your phone.',
+        actionsInRow: true,
+        actions: <Widget>[
+          DsButton.secondary(key: const Key('trusted-server-prompt-dismiss'), label: 'Dismiss', height: 48, onPressed: onDismiss),
+          DsButton.secondary(key: const Key('trusted-server-prompt-open'), label: 'Review', height: 48, onPressed: onOpen),
+        ],
+      );
 }
 
 enum PrivateModeChoice { trusted, strict }

@@ -9,6 +9,7 @@ import '../services/e2ee/e2ee_trust.dart';
 import '../services/e2ee/lanes_store.dart' show LaneStatus;
 import '../services/e2ee/private_runtime.dart';
 import '../theme/app_theme.dart';
+import '../widgets/circle_ds.dart';
 import '../widgets/ds/ds.dart';
 import '../widgets/trusted_server_prompt.dart';
 import 'encryption_widgets.dart';
@@ -22,8 +23,8 @@ import 'viewer_approval_screen.dart';
 /// owner-approval action. Null when cancelled.
 Future<({String password, String totp})?> askOwnerStepUp(BuildContext context,
         {required String title, required String message, required String confirmLabel}) =>
-    showDialog<({String password, String totp})>(
-      context: context,
+    showDsDialog<({String password, String totp})>(
+      context,
       builder: (_) => _OwnerStepUpDialog(title: title, message: message, confirmLabel: confirmLabel),
     );
 
@@ -50,35 +51,34 @@ class _OwnerStepUpDialogState extends State<_OwnerStepUpDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.title),
-      content: SingleChildScrollView(
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-          Text(widget.message),
-          const SizedBox(height: AppSpace.md),
-          TextField(
-            key: const Key('owner-stepup-password'),
-            controller: _pw,
-            obscureText: true,
-            autofocus: true,
-            decoration: const InputDecoration(labelText: 'Your password'),
-          ),
-          TextField(
-            key: const Key('owner-stepup-totp'),
-            controller: _code,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'Two-factor code (only if you use one)'),
-          ),
-        ]),
-      ),
+    return DsDialog(
+      title: widget.title,
+      message: widget.message,
+      actionsGap: AppSpace.s10,
       actions: <Widget>[
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-        FilledButton(
+        DsButton(
+          label: widget.confirmLabel,
+          height: 52,
           onPressed: () {
             if (_pw.text.isEmpty) return;
             Navigator.of(context).pop((password: _pw.text, totp: _code.text.trim()));
           },
-          child: Text(widget.confirmLabel),
+        ),
+        DsButton.secondary(label: 'Cancel', height: 48, onPressed: () => Navigator.of(context).pop()),
+      ],
+      children: <Widget>[
+        DsTextField(
+          fieldKey: const Key('owner-stepup-password'),
+          controller: _pw,
+          label: 'Your password',
+          obscure: true,
+          autofocus: true,
+        ),
+        DsTextField(
+          fieldKey: const Key('owner-stepup-totp'),
+          controller: _code,
+          label: 'Two-factor code (only if you use one)',
+          keyboardType: TextInputType.number,
         ),
       ],
     );
@@ -297,35 +297,47 @@ class _EncryptionCircleScreenState extends State<EncryptionCircleScreen> {
     await _run(() => _svc.approveDevice(widget.circle.id, key, password: auth.password, totpCode: auth.totp), 'This phone is approved');
   }
 
-  /// Shows who is asking, for which circles, and the safety number; returns true
+  /// Shows who is asking, for which circle, and the safety number; returns true
   /// only when the user states the numbers match.
-  Future<bool> _confirmRequest(PendingItem item, {required String action}) async {
+  Future<bool> _confirmRequest(PendingItem item, {required bool newPhone}) async {
     final r = await _svc.safetyWith(item.key.userId);
-    // Circles both of us are in: the only ones this request can ever affect.
-    final String circles = widget.circle.name;
     if (!mounted) return false;
-    final bool? ok = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: Text('${item.key.userName ?? 'A member'} is requesting a key'),
-        content: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-            Text('Reason: ${item.result.reason}.'),
-            const SizedBox(height: AppSpace.sm),
-            Text('Circle affected: $circles (only circles you both belong to are ever shared).'),
-            const SizedBox(height: AppSpace.sm),
-            Text('New key: ${item.key.short}'),
-            const SizedBox(height: AppSpace.md),
-            const Text('Safety number. Ask them in person, or on a call you trust, to read theirs and compare:'),
-            const SizedBox(height: AppSpace.sm),
-            DigitBlock(digits: r.number, label: 'Safety number'),
-            const SizedBox(height: AppSpace.sm),
-            const Text('Only continue if every group matches. If it does not, someone may be impersonating them.'),
-          ]),
-        ),
+    final String? known = item.key.userName;
+    final String name = known ?? 'this member';
+    final bool? ok = await showDsDialog<bool>(
+      context,
+      builder: (BuildContext ctx) => DsDialog(
+        title: 'Is this really $name?',
+        message: '${known ?? 'A member'} is asking for the key to this circle with a new phone.',
+        actionsGap: AppSpace.s10,
         actions: <Widget>[
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Does not match')),
-          FilledButton(onPressed: () => Navigator.of(ctx).pop(true), child: Text(action)),
+          DsButton(
+            label: newPhone ? 'It matches: approve' : 'It matches: share key',
+            height: 52,
+            onPressed: () => Navigator.of(ctx).pop(true),
+          ),
+          DsButton.secondary(label: 'Does not match', height: 48, onPressed: () => Navigator.of(ctx).pop(false)),
+        ],
+        children: <Widget>[
+          if (!newPhone) DsFact(label: 'Reason', value: '${item.result.reason}.'),
+          // The only circles this request can ever affect are ones both of us are in.
+          DsFact(label: 'Circle', value: '${widget.circle.name}. Only circles you both belong to are ever shared.'),
+          DsFact(label: 'New key', value: item.key.short, mono: true),
+          DigitBlock(digits: r.number, label: 'Safety number', copyLabel: null),
+          Text(
+            'Ask ${known ?? 'them'} to read their number to you, in person or on a call you trust.',
+            style: AppType.text.copyWith(color: DsColors.of(ctx).textSecondary),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpace.xs),
+            child: DsNotice(
+              tone: DsNoticeTone.warning,
+              icon: OrbIcons.warningPlain,
+              lineHeight: 19 / 13,
+              title: 'Continue only if every group matches',
+              message: 'If it does not, someone may be impersonating ${known ?? 'them'}.',
+            ),
+          ),
         ],
       ),
     );
@@ -334,17 +346,16 @@ class _EncryptionCircleScreenState extends State<EncryptionCircleScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(widget.circle.name, overflow: TextOverflow.ellipsis)),
-      body: SafeArea(
-        child: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : _error != null
-                ? (_errorCause != null
-                    ? LoadStateView.forError(_errorCause!, onRetry: _load)
-                    : LoadStateView(error: _error, offline: false, onRetry: _load))
-                : _body(_state!),
-      ),
+    final bool failed = _error != null && !_loading;
+    return DsScreen(
+      title: '${widget.circle.name} encryption',
+      onRefresh: _loading || failed ? null : _load,
+      body: failed
+          ? (_errorCause != null
+              ? LoadStateView.forError(_errorCause!, onRetry: _load)
+              : LoadStateView(error: _error, offline: false, onRetry: _load))
+          : null,
+      children: _loading ? const <Widget>[DsSkeletonList(rows: 5)] : (failed ? const <Widget>[] : _page(_state!)),
     );
   }
 
@@ -359,237 +370,251 @@ class _EncryptionCircleScreenState extends State<EncryptionCircleScreen> {
         'You\'re the only admin. Make another member an admin so they can approve this phone, or turn on owner approval for this circle.',
       OwnKeyAction.soleAdmin => 'You\'re the only admin. Make another member an admin so they can approve this phone.',
     };
-    return Container(
+    return DsNotice(
       key: Key('own-waiting-${p.key.deviceId}'),
-      padding: const EdgeInsets.all(AppSpace.md),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-        Row(children: <Widget>[
-          const Icon(Icons.hourglass_top),
-          const SizedBox(width: AppSpace.sm),
-          Expanded(child: Text('Waiting for approval', style: AppType.body.copyWith(fontWeight: FontWeight.w800))),
-        ]),
-        const SizedBox(height: AppSpace.xs),
-        Text(text, style: AppType.secondary),
-        const SizedBox(height: AppSpace.sm),
-        Wrap(spacing: AppSpace.sm, runSpacing: AppSpace.sm, children: <Widget>[
-          if (a.action == OwnKeyAction.approveAsOwner)
-            DsPillButton(
-              key: const Key('approve-as-owner'),
-              label: 'Approve as owner',
-              icon: Icons.verified_user_outlined,
-              onPressed: _busy ? null : () => _approveAsOwner(p.key),
-            ),
-          if (a.action == OwnKeyAction.soleAdminCanEnable)
-            DsPillButton(
-              key: const Key('enable-owner-approval'),
-              label: 'Turn on owner approval',
-              icon: Icons.admin_panel_settings_outlined,
-              onPressed: _busy ? null : () => _setOwnerApproval(true),
-            ),
-          if (a.action == OwnKeyAction.soleAdminCanEnable || a.action == OwnKeyAction.soleAdmin)
-            DsPillButton(
-              key: const Key('open-members'),
-              label: 'Members',
-              icon: Icons.group_outlined,
-              style: DsPillStyle.outlined,
-              onPressed: _busy ? null : _openMembers,
-            ),
-        ]),
-      ]),
+      tone: DsNoticeTone.warning,
+      icon: OrbIcons.phone,
+      lineHeight: 19 / 13,
+      title: 'Waiting for approval',
+      message: text,
+      actions: <Widget>[
+        if (a.action == OwnKeyAction.approveAsOwner)
+          DsButton(
+            key: const Key('approve-as-owner'),
+            label: 'Approve as owner',
+            height: 48,
+            onPressed: _busy ? null : () => _approveAsOwner(p.key),
+          ),
+        if (a.action == OwnKeyAction.soleAdminCanEnable)
+          DsButton(
+            key: const Key('enable-owner-approval'),
+            label: 'Turn on owner approval',
+            height: 48,
+            onPressed: _busy ? null : () => _setOwnerApproval(true),
+          ),
+        if (a.action == OwnKeyAction.soleAdminCanEnable || a.action == OwnKeyAction.soleAdmin)
+          DsButton.secondary(
+            key: const Key('open-members'),
+            label: 'Members',
+            height: 48,
+            onPressed: _busy ? null : _openMembers,
+          ),
+      ],
     );
   }
 
-  Widget _body(CircleE2eeState st) {
+  /// Someone else's new phone or key. [share]: the key only has to be handed over; otherwise the phone needs approval.
+  Widget _requestCard(PendingItem p, {required bool share, required bool admin, required bool first}) {
+    final String? known = p.key.userName;
+    final String name = known ?? 'A member';
+    final String them = known ?? 'them';
+    final bool can = share || admin;
+    Future<void> act() async {
+      if (!await _confirmRequest(p, newPhone: !share)) return;
+      if (share) {
+        await _run(() => _svc.confirmWrap(widget.circle.id, p.key, markVerified: true), 'Key shared');
+      } else {
+        await _run(() => _svc.approveDevice(widget.circle.id, p.key), 'Approved for this circle');
+      }
+    }
+
+    final VoidCallback? onPressed = _busy ? null : act;
+    final String label = share ? 'Compare and share key' : 'Compare and approve';
+    return DsNotice(
+      key: Key('request-${p.key.deviceId}'),
+      tone: DsNoticeTone.warning,
+      icon: share ? OrbIcons.key : OrbIcons.phone,
+      lineHeight: 19 / 13,
+      title: share ? '$name needs the circle key' : '$name has a new phone to approve',
+      message: share
+          ? '${p.result.reason[0].toUpperCase()}${p.result.reason.substring(1)}. Compare safety numbers with $them, then share the key.'
+          : (admin ? 'Compare safety numbers with $them first, then approve it.' : 'A circle admin must approve it.'),
+      actions: <Widget>[
+        if (can)
+          first
+              ? DsButton(label: label, height: 48, onPressed: onPressed)
+              : DsButton.secondary(label: label, height: 48, onPressed: onPressed),
+      ],
+    );
+  }
+
+  /// Everything that waits for someone, most urgent first.
+  List<Widget> _needs(CircleE2eeState st) {
     final bool admin = widget.circle.isAdmin;
-    final List<PendingItem> ownWaiting = _pending.waiting.where((PendingItem p) => p.key.userId == _me).toList();
-    final List<PendingItem> otherWaiting = _pending.waiting.where((PendingItem p) => p.key.userId != _me).toList();
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(AppSpace.xl),
-        children: <Widget>[
-          for (final E2eeAlarm a in _laneAlarms)
-            Padding(padding: const EdgeInsets.only(bottom: AppSpace.md), child: AlarmBanner(key: Key('lane-alarm-${a.circleId}'), alarm: a)),
-          Row(children: <Widget>[
-            Expanded(child: Text(st.isPrivate ? 'Private circle' : 'Normal circle', style: AppType.headline)),
-            if (st.isPrivate)
-              InfoHint(
-                title: 'Private circle',
-                body: (widget.circle.e2eeServerMember
-                        ? 'The circle key is held by members\' phones AND by your Orbitly server (old trusted-server mode): the server can read this circle. An admin can upgrade it under Server processing.'
-                        : 'The circle key is held only by members\' phones. The server cannot read what is sealed for phones only. Members who allow server processing under "Server processing" can be read by the server.') +
-                    '\n\nAdvanced: key epoch ${st.epoch}.',
-              ),
-          ]),
-          const SizedBox(height: AppSpace.xs),
-          Text(
-            st.isPrivate
-                ? (widget.circle.e2eeServerMember ? 'Old mode: the server can read this circle.' : 'Only members can read locations here.')
-                : 'Not encrypted. Admins can turn on "Private circle".',
-            style: AppType.secondary,
-          ),
-          if (_showTrustPrompt) ...<Widget>[
-            const SizedBox(height: AppSpace.lg),
-            TrustedServerPrompt(
-              onOpen: () async {
-                await Navigator.of(context).push<void>(MaterialPageRoute<void>(
-                    builder: (_) => ProcessingScreen(circle: widget.circle, service: _svc)));
-                if (mounted) _load();
-              },
-              onDismiss: () async {
-                await widget.promptStore.dismiss(widget.circle.id);
-                if (mounted) setState(() => _showTrustPrompt = false);
-              },
-            ),
-          ],
-          if (st.isPrivate && st.rekeyRequired) ...<Widget>[
-            const SizedBox(height: AppSpace.lg),
-            AlarmBanner(
-              alarm: E2eeAlarm(AlarmKind.keyChanged, 'A new circle key is needed',
-                  'A member left or a key was revoked. ${!admin ? 'A circle admin has to publish a new key.' : ownWaiting.isNotEmpty ? 'Get this phone approved first (see below), then publish a new key.' : 'Publish a new key so those who left cannot read what comes next.'}'),
-            ),
+    final List<PendingItem> own = _pending.waiting.where((PendingItem p) => p.key.userId == _me).toList();
+    final List<PendingItem> others = _pending.waiting.where((PendingItem p) => p.key.userId != _me).toList();
+    bool first = own.isEmpty;
+    bool takeFirst() {
+      final bool f = first;
+      first = false;
+      return f;
+    }
+
+    return <Widget>[
+      for (final PendingItem p in own) _ownWaitingCard(st, p),
+      for (final PendingItem p in others) _requestCard(p, share: false, admin: admin, first: admin && takeFirst()),
+      for (final PendingItem p in _pending.needConfirm) _requestCard(p, share: true, admin: admin, first: takeFirst()),
+      if (st.isPrivate && st.rekeyRequired)
+        AlarmBanner(
+          margin: 0,
+          icon: OrbIcons.key,
+          alarm: E2eeAlarm(AlarmKind.keyChanged, 'A new circle key is needed',
+              'A member left or a key was revoked. ${!admin ? 'A circle admin has to publish a new key.' : own.isNotEmpty ? 'Get this phone approved first (see above), then publish a new key.' : 'Publish a new key so those who left cannot read what comes next.'}'),
+          actions: <Widget>[
             if (admin)
-              DsPillButton(
+              DsButton.secondary(
                 key: const Key('publish-new-key'),
                 label: 'Publish new key',
-                icon: Icons.vpn_key,
-                onPressed: _busy || ownWaiting.isNotEmpty ? null : () => _run(() async => _svc.bumpEpoch(widget.circle.id), 'New key published'),
+                height: 48,
+                onPressed:
+                    _busy || own.isNotEmpty ? null : () => _run(() async => _svc.bumpEpoch(widget.circle.id), 'New key published'),
               ),
           ],
-          if (ownWaiting.isNotEmpty) ...<Widget>[
-            const DsSectionHeader('Your new key', padding: EdgeInsets.fromLTRB(0, AppSpace.xl, 0, AppSpace.xs)),
-            for (final PendingItem p in ownWaiting) _ownWaitingCard(st, p),
-          ],
-          if (_pending.needConfirm.isNotEmpty || otherWaiting.isNotEmpty) ...<Widget>[
-            const DsSectionHeader('Key requests', padding: EdgeInsets.fromLTRB(0, AppSpace.xl, 0, AppSpace.xs)),
-            DsRowGroup(children: <Widget>[
-              for (final PendingItem p in _pending.needConfirm)
-                DsListRow(
-                  leading: DsListRow.iconTile(context, Icons.key, color: const Color(0xFFD97706)),
-                  title: p.key.userName ?? 'A member',
-                  subtitle: '${p.result.reason}. Compare safety numbers first.',
-                  chevron: true,
-                  onTap: _busy
-                      ? null
-                      : () async {
-                          if (await _confirmRequest(p, action: 'It matches: share key')) {
-                            await _run(() => _svc.confirmWrap(widget.circle.id, p.key, markVerified: true), 'Key shared');
-                          }
-                        },
-                ),
-              for (final PendingItem p in otherWaiting)
-                DsListRow(
-                  leading: DsListRow.iconTile(context, Icons.hourglass_top),
-                  title: '${p.key.userName ?? 'A member'}: new phone to approve',
-                  subtitle: admin ? 'Compare safety numbers, then approve it.' : 'A circle admin must approve it.',
-                  chevron: admin,
-                  onTap: (!admin || _busy)
-                      ? null
-                      : () async {
-                          if (await _confirmRequest(p, action: 'It matches: approve')) {
-                            await _run(() => _svc.approveDevice(widget.circle.id, p.key), 'Approved for this circle');
-                          }
-                        },
-                ),
-            ]),
-          ],
-          if (st.isPrivate && admin && st.createdBy != null) ...<Widget>[
-            const SizedBox(height: AppSpace.lg),
-            DsRowGroup(children: <Widget>[
-              DsToggleRow(
-                key: const Key('owner-approval-toggle'),
-                icon: Icons.admin_panel_settings_outlined,
-                title: 'Owner approval',
-                subtitle: st.ownerApproval ? 'The owner can approve their own new phone' : 'A new phone of an admin needs another admin',
-                info: 'Lets the person who created this circle approve their own replacement phone without a second admin, '
-                    'after entering their password. Members are told each time. Only the creator can turn it on; any admin can turn it off.',
-                value: st.ownerApproval,
-                onChanged: _busy || (!st.ownerApproval && !_isCreator) ? null : _setOwnerApproval,
-              ),
-            ]),
-          ],
-          if (st.isPrivate) ...<Widget>[
-            const SizedBox(height: AppSpace.lg),
-            DsRowGroup(children: <Widget>[
-              DsListRow(
-                leading: DsListRow.iconTile(context, Icons.devices_other),
-                title: 'Approve a viewer or bridge',
-                subtitle: 'Web viewer or Dawarich bridge',
-                chevron: true,
-                onTap: _busy
-                    ? null
-                    : () async {
-                        await Navigator.of(context).push<void>(MaterialPageRoute<void>(
-                            builder: (_) => ViewerApprovalScreen(circle: widget.circle, service: _svc)));
-                        if (mounted) _load();
-                      },
-              ),
-              DsListRow(
-                key: const Key('processing-row'),
-                leading: DsListRow.iconTile(context, Icons.dns_outlined),
-                title: 'Server processing',
-                subtitle: processingRowSubtitle(legacy: widget.circle.e2eeServerMember, facts: _laneFacts),
-                info: 'Where your data is processed. Includes "Don\'t send my data to the server".',
-                chevron: true,
-                onTap: _busy
-                    ? null
-                    : () async {
-                        await Navigator.of(context).push<void>(MaterialPageRoute<void>(
-                            builder: (_) => ProcessingScreen(circle: widget.circle, service: _svc)));
-                        if (mounted) _load();
-                      },
-              ),
-            ]),
-          ],
-          const SizedBox(height: AppSpace.lg),
-          DsRowGroup(children: <Widget>[
-            DsListRow(
-              key: const Key('repair-encryption'),
-              leading: DsListRow.iconTile(context, Icons.build_circle_outlined),
-              title: 'Repair encryption',
-              subtitle: 'Use this if this phone cannot see this circle\'s members or locations',
-              info: 'Registers this phone\'s key again, gets it approved (the owner of the circle approves their own phone with their '
-                  'password) and asks for the circle key. Nothing is deleted.',
-              chevron: true,
-              onTap: _busy ? null : _repair,
+        ),
+      if (_showTrustPrompt)
+        TrustedServerPrompt(
+          onOpen: _openProcessing,
+          onDismiss: () async {
+            await widget.promptStore.dismiss(widget.circle.id);
+            if (mounted) setState(() => _showTrustPrompt = false);
+          },
+        ),
+    ];
+  }
+
+  Future<void> _openProcessing() async {
+    await Navigator.of(context)
+        .push<void>(MaterialPageRoute<void>(builder: (_) => ProcessingScreen(circle: widget.circle, service: _svc)));
+    if (mounted) _load();
+  }
+
+  List<Widget> _page(CircleE2eeState st) {
+    final bool admin = widget.circle.isAdmin;
+    final bool legacy = widget.circle.e2eeServerMember;
+    final List<Widget> needs = _needs(st);
+    return <Widget>[
+      for (final E2eeAlarm a in _laneAlarms) AlarmBanner(key: Key('lane-alarm-${a.circleId}'), alarm: a, margin: 0),
+      DsRowGroup(metrics: DsRowMetrics.roomy, children: <Widget>[
+        if (st.isPrivate)
+          DsListRow(
+            leading: circleTile(context, OrbIcons.lock, tone: legacy ? DsTileTone.warning : DsTileTone.accent),
+            title: 'Private circle',
+            subtitle: legacy
+                ? 'Old mode: the server can read this circle.'
+                : 'Locations are encrypted on each phone. The server can read only members who allow server processing.',
+            trailing: CircleRowInfo(
+              title: 'Private circle',
+              body: '${legacy ? 'The circle key is held by members\' phones AND by your Orbitly server (old trusted-server mode): the server can read this circle. An admin can upgrade it under Server processing.' : 'The circle key is held only by members\' phones. The server cannot read what is sealed for phones only. Members who allow server processing under "Server processing" can be read by the server.'}'
+                  '\n\nAdvanced: key epoch ${st.epoch}. Keys registered: '
+                  '${st.members.map((CircleE2eeMember m) => '${m.name} ${m.devices.length}').join(', ')}.',
             ),
-          ]),
-          const DsSectionHeader('Members', padding: EdgeInsets.fromLTRB(0, AppSpace.xl, 0, AppSpace.xs)),
-          DsRowGroup(children: <Widget>[
-            for (final CircleE2eeMember m in st.members)
-              DsListRow(
-                leading: DsListRow.iconTile(context, Icons.person_outline),
-                title: m.userId == _me ? '${m.name} (you)' : m.name,
-                subtitle: m.devices.isEmpty
-                    ? 'No key yet'
-                    : m.devices.any((DeviceKey d) => d.approved == false)
-                        ? 'New phone to approve'
-                        : m.devices.any((DeviceKey d) => d.ownerApproved)
-                            ? 'Approved by the owner without a second admin'
-                            : ((_trust[m.userId]?.level ?? TrustLevel.unseen) == TrustLevel.verified ? 'Verified' : 'Ready'),
-                info: m.devices.isEmpty ? null : 'Advanced: ${m.devices.length} key${m.devices.length == 1 ? '' : 's'} registered for ${m.name}.',
-                trailing: m.userId == _me ? null : VerifiedBadge(level: _trust[m.userId]?.level ?? TrustLevel.unseen),
-                chevron: m.userId != _me && m.devices.isNotEmpty,
-                onTap: (m.userId == _me || m.devices.isEmpty)
-                    ? null
-                    : () async {
-                        await Navigator.of(context).push<void>(MaterialPageRoute<void>(
-                            builder: (_) => MemberSafetyScreen(
-                                userId: m.userId,
-                                name: m.name,
-                                service: _svc,
-                                ownerApprovedDeviceIds: <String>{for (final DeviceKey d in m.devices) if (d.ownerApproved) d.deviceId})));
-                        if (mounted) _load();
-                      },
-              ),
-          ]),
+          )
+        else
+          DsListRow(
+            leading: circleTile(context, OrbIcons.globe),
+            title: 'Normal circle',
+            subtitle: 'Not encrypted. Admins can turn on "Private circle".',
+          ),
+      ]),
+      if (needs.isNotEmpty) ...<Widget>[
+        ...circleSection('Needs you'),
+        ...needs,
+      ],
+      ...circleSection('Members'),
+      DsRowGroup(metrics: DsRowMetrics.roomy, children: <Widget>[
+        for (final CircleE2eeMember m in st.members) _memberRow(m),
+      ]),
+      ...circleSection('Settings'),
+      DsRowGroup(metrics: DsRowMetrics.roomy, children: <Widget>[
+        if (st.isPrivate) ...<Widget>[
+          DsListRow(
+            key: const Key('processing-row'),
+            leading: circleTile(context, OrbIcons.server),
+            title: 'Server processing',
+            subtitle: _laneFacts == null && !legacy
+                ? processingRowSubtitle(legacy: legacy)
+                : '${processingRowSubtitle(legacy: legacy, facts: _laneFacts)}. Where your data is processed.',
+            chevron: true,
+            onTap: _busy ? null : _openProcessing,
+          ),
+          DsListRow(
+            leading: circleTile(context, OrbIcons.devices),
+            title: 'Approve a viewer or bridge',
+            subtitle: 'Web viewer or Dawarich bridge',
+            chevron: true,
+            onTap: _busy
+                ? null
+                : () async {
+                    await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                        builder: (_) => ViewerApprovalScreen(circle: widget.circle, service: _svc)));
+                    if (mounted) _load();
+                  },
+          ),
+          if (admin && st.createdBy != null)
+            DsToggleRow(
+              key: const Key('owner-approval-toggle'),
+              leading: circleTile(context, OrbIcons.shieldCheck),
+              title: 'Owner approval',
+              subtitle: _isCreator
+                  ? 'Off: your new phone needs another admin to approve it. On: you can approve it yourself with your '
+                      'password, and members are told.'
+                  : 'Off: a new phone of the owner needs another admin to approve it. On: the owner can approve it with '
+                      'their password, and members are told. Only the owner can turn it on; any admin can turn it off.',
+              value: st.ownerApproval,
+              onChanged: _busy || (!st.ownerApproval && !_isCreator) ? null : _setOwnerApproval,
+            ),
         ],
-      ),
+        DsListRow(
+          key: const Key('repair-encryption'),
+          leading: circleTile(context, OrbIcons.wrench),
+          title: 'Repair encryption',
+          subtitle: 'Use this if this phone can\'t see this circle\'s members or locations. Nothing is deleted.',
+          chevron: true,
+          onTap: _busy ? null : _repair,
+        ),
+      ]),
+    ];
+  }
+
+  Widget _memberRow(CircleE2eeMember m) {
+    final bool me = m.userId == _me;
+    final TrustLevel level = _trust[m.userId]?.level ?? TrustLevel.unseen;
+    final bool narrow = DsListRow.compactFor(context);
+    // A phone that still waits for approval has a key, only not one this phone has accepted yet.
+    final Widget? badge = me
+        ? null
+        : VerifiedBadge(level: level == TrustLevel.unseen && m.devices.isNotEmpty ? TrustLevel.seen : level);
+    final String sub = m.devices.isEmpty
+        ? 'No key yet'
+        : m.devices.any((DeviceKey d) => d.approved == false)
+            ? 'New phone to approve'
+            : m.devices.any((DeviceKey d) => d.ownerApproved)
+                ? 'Approved by the owner without a second admin'
+                : (level == TrustLevel.verified ? 'Safety number compared' : 'Ready');
+    return DsListRow(
+      leading: CirclePersonAvatar(id: m.userId, name: m.name, you: me),
+      title: me ? '${m.name} (you)' : m.name,
+      subtitle: narrow ? null : sub,
+      // At large text the badge would be cut off next to the name; it goes under it.
+      subtitleWidget: !narrow
+          ? null
+          : Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+              CircleNote(sub, line: 18),
+              if (badge != null) ...<Widget>[const SizedBox(height: AppSpace.xs), badge],
+            ]),
+      trailing: narrow ? null : badge,
+      chevron: !me && m.devices.isNotEmpty,
+      onTap: (me || m.devices.isEmpty)
+          ? null
+          : () async {
+              await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                  builder: (_) => MemberSafetyScreen(
+                      userId: m.userId,
+                      name: m.name,
+                      service: _svc,
+                      ownerApprovedDeviceIds: <String>{for (final DeviceKey d in m.devices) if (d.ownerApproved) d.deviceId})));
+              if (mounted) _load();
+            },
     );
   }
 }

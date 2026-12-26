@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/circle.dart';
 import '../models/member.dart';
 import '../theme/app_theme.dart';
+import '../utils/member_status.dart' show formatClock;
 import 'ds/ds.dart';
 import 'member_avatar_bubble.dart';
 
@@ -173,4 +174,125 @@ class CircleRowInfo extends StatelessWidget {
           ),
         ],
       );
+}
+
+/// "3:40 pm", or "15:40" on a phone set to the 24 hour clock.
+String circleClock(BuildContext context, DateTime t) {
+  final DateTime l = t.toLocal();
+  if (MediaQuery.alwaysUse24HourFormatOf(context)) {
+    return '${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}';
+  }
+  return formatClock(l);
+}
+
+/// The heading that opens a step of a flow: 20 / 26 / 700.
+class CircleHeading extends StatelessWidget {
+  const CircleHeading(this.text, {super.key, this.line = 26});
+
+  final String text;
+  final double line;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        header: true,
+        child: Text(text, style: AppType.title.copyWith(height: line / 20, color: DsColors.of(context).text)),
+      );
+}
+
+/// Title of a card (15 / 21 / 600), the same as a row's.
+class CircleCardTitle extends StatelessWidget {
+  const CircleCardTitle(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) =>
+      Text(text, style: AppType.body.copyWith(height: 21 / 15, color: DsColors.of(context).text));
+}
+
+/// A card that folds: its [title] line is always there, [children] ([gap] apart) only when
+/// open. Nothing in a closed card is built, so screen readers do not find it either.
+class CircleFoldCard extends StatefulWidget {
+  const CircleFoldCard({
+    super.key,
+    required this.title,
+    required this.children,
+    this.headerKey,
+    this.gap = AppSpace.s10,
+    this.headerHeight = 21,
+    this.initiallyOpen = false,
+  });
+
+  final String title;
+  final List<Widget> children;
+  final Key? headerKey;
+  final double gap;
+  final double headerHeight;
+  final bool initiallyOpen;
+
+  @override
+  State<CircleFoldCard> createState() => _CircleFoldCardState();
+}
+
+class _CircleFoldCardState extends State<CircleFoldCard> {
+  late bool _open = widget.initiallyOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
+    return DsCard(
+      padding: EdgeInsets.zero,
+      clip: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Semantics(
+            container: true,
+            button: true,
+            expanded: _open,
+            label: widget.title,
+            excludeSemantics: true,
+            onTap: () => setState(() => _open = !_open),
+            child: InkWell(
+              key: widget.headerKey,
+              onTap: () => setState(() => _open = !_open),
+              child: Padding(
+                // The gap to the first child belongs to the button, which keeps it 48 dp tall.
+                padding: EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.lg, AppSpace.lg, _open ? widget.gap : AppSpace.lg),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: widget.headerHeight),
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(child: CircleCardTitle(widget.title)),
+                      const SizedBox(width: AppSpace.md),
+                      Icon(_open ? OrbIcons.chevronUp : OrbIcons.chevronDownW20, size: 18, color: c.muted),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (_open)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpace.lg, 0, AppSpace.lg, AppSpace.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: dsSpaced(widget.children, widget.gap),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Buttons side by side in a card (44 dp), under each other when they do not fit.
+class CircleButtonRow extends StatelessWidget {
+  const CircleButtonRow({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) =>
+      Wrap(spacing: AppSpace.s10, runSpacing: AppSpace.sm, children: children);
 }

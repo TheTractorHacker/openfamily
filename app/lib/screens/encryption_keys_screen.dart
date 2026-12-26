@@ -10,6 +10,7 @@ import '../services/e2ee/e2ee_service.dart';
 import '../services/e2ee/e2ee_trust.dart';
 import '../services/e2ee/e2ee_vault.dart';
 import '../theme/app_theme.dart';
+import '../widgets/circle_ds.dart';
 import '../widgets/ds/ds.dart';
 import 'encryption_circle_screen.dart';
 import 'encryption_widgets.dart';
@@ -280,225 +281,177 @@ class _EncryptionKeysScreenState extends State<EncryptionKeysScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Encryption keys')),
-      body: SafeArea(
-        child: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : _error != null
-                ? (_keyProblem == LocalKeyProblem.unreadable || _keyProblem == LocalKeyProblem.invalidated
-                    ? _repairView()
-                    : (_errorCause != null
-                    ? LoadStateView.forError(_errorCause!, onRetry: _load)
-                    : LoadStateView(error: _error, offline: false, onRetry: _load)))
-                : _body(),
-      ),
+    final bool repair = _keyProblem == LocalKeyProblem.unreadable || _keyProblem == LocalKeyProblem.invalidated;
+    final bool failed = !_loading && _error != null && !repair;
+    return DsScreen(
+      title: 'Encryption keys',
+      onRefresh: _loading || _error != null ? null : _load,
+      body: failed
+          ? (_errorCause != null
+              ? LoadStateView.forError(_errorCause!, onRetry: _load)
+              : LoadStateView(error: _error, offline: false, onRetry: _load))
+          : null,
+      children: _loading
+          ? const <Widget>[DsSkeletonList(rows: 5)]
+          : _error != null
+              ? (repair ? _repairView() : const <Widget>[])
+              : _page(),
     );
   }
 
-  Widget _body() {
+  List<Widget> _page() {
     final LocalIdentity? id = _id;
-    final double gutter = DsListRow.compactFor(context) ? AppSpace.md : AppSpace.lg;
-    return RefreshIndicator(
-      onRefresh: _load,
-      // Same body as a DsSettingsList, but the list must always be pullable.
-      child: DsBody(
-        child: DsRowScope(
-          inset: DsRowScope.insetFor(context),
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.fromLTRB(gutter, AppSpace.sm, gutter, AppSpace.xxl),
-            children: <Widget>[
-              for (final E2eeAlarm a in _alarms) AlarmBanner(alarm: a),
-              if (id == null || _myRecord == null) _setupCard(id) else _statusCard(),
-              if (id != null && _myRecord != null) ...<Widget>[
-                const DsSectionHeader('Recovery and devices'),
-                DsRowGroup(children: <Widget>[
-                  DsListRow(
-                    key: const Key('keys-recovery'),
-                    leading: DsListRow.iconTile(context, Icons.pin_outlined, decorative: true),
-                    title: 'Recovery phrase',
-                    subtitle: 'Get your circles back',
-                    info: 'Write down 24 words to get your encrypted circles back on a new phone. '
-                        'If you lose every phone and the recovery phrase, the encrypted data of your private circles '
-                        'cannot be recovered by anyone, including the server operator.',
-                    chevron: true,
-                    onTap: () => _push(RecoverySetupScreen(service: _svc)),
-                  ),
-                  DsListRow(
-                    key: const Key('keys-link'),
-                    leading: DsListRow.iconTile(context, Icons.phonelink_setup, decorative: true),
-                    title: 'Link another phone',
-                    subtitle: 'Add a new phone',
-                    info: 'Use this on a new phone, or to approve a new phone from this one. '
-                        'You will need both phones in front of you.',
-                    chevron: true,
-                    onTap: () => _push(LinkDeviceScreen(service: _svc)),
-                  ),
-                ]),
-              ],
-              if (_rows.isNotEmpty) ...<Widget>[
-                const DsSectionHeader('Circles'),
-                DsRowGroup(children: <Widget>[for (final _CircleRow r in _rows) _circleRow(r)]),
-              ],
-              if (id != null && _myRecord != null) ...<Widget>[
-                const SizedBox(height: AppSpace.xl),
-                DsRowGroup(children: <Widget>[
-                  Theme(
-                    data: Theme.of(context).copyWith(
-                      dividerColor: Colors.transparent,
-                      // Title on the same x as the other rows: tile (40) + 12.
-                      listTileTheme: Theme.of(context).listTileTheme.copyWith(horizontalTitleGap: AppSpace.md, minLeadingWidth: 40),
-                    ),
-                    child: ExpansionTile(
-                      key: const Key('keys-advanced'),
-                      tilePadding: EdgeInsets.symmetric(horizontal: DsRowScope.insetFor(context)),
-                      leading: DsListRow.compactFor(context)
-                          ? null
-                          : DsListRow.iconTile(context, Icons.settings_outlined, decorative: true),
-                      title: const Text('Advanced', style: AppType.body),
-                      subtitle: Text('Fingerprint, key storage, checks',
-                          style: AppType.secondary.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                      childrenPadding: const EdgeInsets.only(bottom: AppSpace.sm),
-                      expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        Divider(height: 1, indent: DsRowScope.insetFor(context), color: Theme.of(context).colorScheme.outlineVariant),
-                        const SizedBox(height: AppSpace.md),
-                        Padding(
-                          padding: EdgeInsets.symmetric(horizontal: DsRowScope.insetFor(context)),
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: _deviceSection(id)),
-                        ),
-                        ..._advancedRows(),
-                      ],
-                    ),
-                  ),
-                ]),
-              ],
-            ],
+    final bool ready = id != null && _myRecord != null;
+    return <Widget>[
+      for (final E2eeAlarm a in _alarms) AlarmBanner(alarm: a, margin: 0),
+      if (ready) _statusCard() else _setupCard(id),
+      if (ready) ...<Widget>[
+        ...circleSection('Recovery and devices'),
+        DsRowGroup(metrics: DsRowMetrics.roomy, children: <Widget>[
+          DsListRow(
+            key: const Key('keys-recovery'),
+            leading: circleTile(context, OrbIcons.key),
+            title: 'Recovery phrase',
+            subtitle: 'Write down 24 words to get your circles back on a new phone.',
+            chevron: true,
+            onTap: () => _push(RecoverySetupScreen(service: _svc)),
           ),
+          DsListRow(
+            key: const Key('keys-link'),
+            leading: circleTile(context, OrbIcons.phone),
+            title: 'Link another phone',
+            subtitle: 'Add a new phone, or approve one from here',
+            chevron: true,
+            onTap: () => _push(LinkDeviceScreen(service: _svc)),
+          ),
+        ]),
+        const DsNotice(
+          tone: DsNoticeTone.warning,
+          icon: OrbIcons.warningPlain,
+          lineHeight: 19 / 13,
+          message: 'If you lose every phone and the recovery phrase, nobody can recover your encrypted circles, not even '
+              'the server operator.',
         ),
-      ),
-    );
+      ],
+      if (_rows.isNotEmpty) ...<Widget>[
+        ...circleSection('Circles'),
+        DsRowGroup(
+          metrics: DsRowMetrics.roomy,
+          children: <Widget>[for (final _CircleRow r in _rows) _circleRow(r)],
+        ),
+      ],
+      if (ready)
+        CircleFoldCard(
+          headerKey: const Key('keys-advanced'),
+          title: 'Advanced',
+          gap: AppSpace.s14,
+          headerHeight: 28,
+          children: _advanced(id),
+        ),
+    ];
   }
 
   Widget _statusCard() {
     final bool lockedOk = _store?.usableWhileLocked ?? true;
-    return DsRowGroup(children: <Widget>[
+    return DsRowGroup(metrics: DsRowMetrics.roomy, children: <Widget>[
       DsListRow(
         key: const Key('keys-status'),
-        leading: DsListRow.iconTile(context, Icons.verified_user_outlined, decorative: true),
+        leading: circleTile(context, OrbIcons.shieldCheck, tone: DsTileTone.accent),
         title: 'Keys are safe on this phone',
-        subtitle: lockedOk ? 'Works with the screen locked' : 'Unlock the phone once to finish updating',
-        info: 'Private circles are end-to-end encrypted: the keys are made on this phone and never leave it. '
+        subtitle: '${lockedOk ? 'They never leave it and work with the screen locked.' : 'They never leave it. Unlock the phone once to finish updating.'} '
             'The server only stores public keys and scrambled copies it cannot read.',
-        infoTitle: 'Your keys',
       ),
     ]);
   }
-
-  List<Widget> _advancedRows() => <Widget>[
-        const SizedBox(height: AppSpace.md),
-        Divider(height: 1, indent: DsRowScope.insetFor(context), color: Theme.of(context).colorScheme.outlineVariant),
-        DsListRow(
-          leading: DsListRow.iconTile(context, Icons.restore, decorative: true),
-          title: 'Restore on a new phone',
-          subtitle: 'Use your recovery phrase',
-          chevron: true,
-          onTap: () => _push(RestoreScreen(service: _svc, circles: _circles)),
-        ),
-        Divider(height: 1, indent: DsRowScope.insetFor(context), color: Theme.of(context).colorScheme.outlineVariant),
-        DsListRow(
-          leading: DsListRow.iconTile(context, Icons.fact_check_outlined, decorative: true),
-          title: 'Key history',
-          subtitle: 'Spots a server that changes key history',
-          chevron: true,
-          onTap: () => _push(KeyLogScreen(service: _svc)),
-        ),
-      ];
 
   /// This phone's stored key cannot be read. When the cause is known the screen says what is wrong in plain words;
   /// "Try again" re-runs the check (and the automatic repair of the account note); the way out of last resort is to
   /// put the unreadable copy aside and set the phone up again (restore with the recovery phrase, link from another
   /// phone, or new keys).
-  Widget _repairView() {
+  List<Widget> _repairView() {
+    final DsColors c = DsColors.of(context);
     final bool ownerNote = _keyError?.ownerRepairable ?? false;
     final bool deviceNote = _keyError?.deviceIdRepairable ?? false;
     // The stored key has the wrong size (the id note was found damaged first): there is nothing to check the server's
     // key against, so Repair would only answer "could not be checked".
     final bool canRepairDevice = deviceNote && _keyError?.repair != DeviceRepair.noKey.name;
+    final bool canRepair = ownerNote || canRepairDevice;
     final bool intact = _keyError?.keyIntact ?? false;
-    return ListView(
-      padding: EdgeInsets.all(DsListRow.compactFor(context) ? AppSpace.md : AppSpace.lg),
-      children: <Widget>[
-        Text(
-            ownerNote
-                ? 'This phone lost the note of which account its key belongs to'
-                : deviceNote
-                    ? "This phone's key is stored, but the note of its id is ${_keyError?.cause == KeyCause.deviceIdMissing ? 'missing' : 'damaged'}"
-                    : "This phone's encryption key can't be read",
-            key: const Key('keys-repair-title'), style: AppType.headline),
-        const SizedBox(height: AppSpace.sm),
-        Text(_error ?? ''),
-        if (ownerNote) ...<Widget>[
-          const SizedBox(height: AppSpace.sm),
-          const Text(
-              'Repair writes that note again, but only after the server confirms that this phone\'s key belongs to your '
-              'account. The key itself is never touched.',
-              style: AppType.secondary),
-        ],
-        if (canRepairDevice) ...<Widget>[
-          const SizedBox(height: AppSpace.sm),
-          const Text(
-              'Repair writes that id again, but only after the server confirms which id belongs to this phone\'s key. '
-              'The key itself is never touched.',
-              style: AppType.secondary),
-        ],
-        if (_repairNote != null) ...<Widget>[
-          const SizedBox(height: AppSpace.sm),
-          Text(_repairNote!, key: const Key('keys-repair-note')),
-        ],
-        const SizedBox(height: AppSpace.sm),
-        const Text(
-            'Right after an app update or a restart this can be temporary: tap Try again first, or restart the phone. '
-            'Nothing is deleted while you wait.',
-            style: AppType.secondary),
-        const SizedBox(height: AppSpace.lg),
-        if (ownerNote) ...<Widget>[
-          DsPillButton(
-            key: const Key('keys-repair-owner'),
-            label: 'Repair',
-            icon: Icons.build_outlined,
-            onPressed: _busy ? null : _repairOwner,
+    Widget card(String title, String text, Widget button) => DsCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: dsSpaced(<Widget>[CircleCardTitle(title), CircleNote(text), button], AppSpace.s10),
           ),
-          const SizedBox(height: AppSpace.sm),
-        ],
-        if (canRepairDevice) ...<Widget>[
-          DsPillButton(
-            key: const Key('keys-repair-device'),
-            label: 'Repair',
-            icon: Icons.build_outlined,
-            onPressed: _busy ? null : _repairDevice,
+        );
+    return <Widget>[
+      Semantics(
+        header: true,
+        child: Text(
+          ownerNote
+              ? 'This phone lost the note of which account its key belongs to'
+              : deviceNote
+                  ? "This phone's key is stored, but the note of its id is ${_keyError?.cause == KeyCause.deviceIdMissing ? 'missing' : 'damaged'}"
+                  : "This phone's encryption key can't be read",
+          key: const Key('keys-repair-title'),
+          style: AppType.title.copyWith(height: 27 / 20, color: c.text),
+        ),
+      ),
+      Text(
+        ownerNote ? 'The key itself is still stored on this phone.' : (_error ?? ''),
+        style: AppType.text.copyWith(color: c.textSecondary),
+      ),
+      if (_repairNote != null)
+        Semantics(
+          liveRegion: true,
+          child: DsNotice(
+            tone: DsNoticeTone.warning,
+            icon: OrbIcons.warningPlain,
+            lineHeight: 19 / 13,
+            child: Text(_repairNote!, key: const Key('keys-repair-note')),
           ),
-          const SizedBox(height: AppSpace.sm),
-        ],
-        DsPillButton(label: 'Try again', icon: Icons.refresh, onPressed: _busy ? null : _load),
-        const SizedBox(height: AppSpace.lg),
-        Text(
-            intact
-                ? 'Only if nothing above helps: set this phone up again, then restore with your recovery phrase or link it '
-                    'from your other phone. The stored key is put aside, not deleted.'
-                : 'If Try again does not help, set this phone up again, then restore with your recovery phrase or link it '
-                    'from your other phone.',
-            style: AppType.secondary),
-        const SizedBox(height: AppSpace.sm),
-        DsPillButton(
+        ),
+      if (canRepair)
+        card(
+          'Repair',
+          ownerNote
+              ? 'Writes that note again, but only after the server confirms that this phone\'s key belongs to your account. '
+                  'The key itself is never touched.'
+              : 'Writes that id again, but only after the server confirms which id belongs to this phone\'s key. The key '
+                  'itself is never touched.',
+          DsButton(
+            key: Key(ownerNote ? 'keys-repair-owner' : 'keys-repair-device'),
+            label: 'Repair',
+            icon: OrbIcons.wrench,
+            height: 52,
+            onPressed: _busy ? null : (ownerNote ? _repairOwner : _repairDevice),
+          ),
+        ),
+      card(
+        'Try again',
+        'Right after an app update or a restart this can be temporary. Try again first, or restart the phone. Nothing is '
+            'deleted while you wait.',
+        canRepair
+            ? DsButton.secondary(label: 'Try again', icon: OrbIcons.history, height: 48, onPressed: _busy ? null : _load)
+            : DsButton(label: 'Try again', icon: OrbIcons.history, height: 52, onPressed: _busy ? null : _load),
+      ),
+      ...circleSection('Only if nothing above helps'),
+      card(
+        'Set this phone up again',
+        'Then restore with your recovery phrase, or link this phone from your other phone. '
+            '${intact ? 'The stored key is put aside, not deleted. ' : ''}'
+            'If neither is possible you create new keys: the other members see that your key changed, and an admin shares '
+            'the circle keys with this phone again.',
+        DsButton(
           key: const Key('keys-repair-reset'),
           label: 'Set this phone up again',
-          icon: Icons.build_outlined,
+          style: DsPillStyle.softDanger,
+          height: 48,
           onPressed: _busy ? null : _repair,
         ),
-      ],
-    );
+      ),
+      // The exact cause with its reason code, for a support question.
+      if (ownerNote) CircleNote(_error ?? ''),
+    ];
   }
 
   /// "Repair": writes the account note again once the server confirms this phone's key (see
@@ -593,114 +546,119 @@ class _EncryptionKeysScreenState extends State<EncryptionKeysScreen> {
     await _load();
   }
 
-  Widget _setupCard(LocalIdentity? id) => DsRowGroup(children: <Widget>[
-        Padding(
-          padding: EdgeInsets.all(DsRowScope.insetFor(context)),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-            const Text('This phone has no registered key', style: AppType.headline),
-            const SizedBox(height: AppSpace.sm),
-            const Text('Create the keys on this phone and register their public halves with the server. '
+  Widget _setupCard(LocalIdentity? id) => DsCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: dsSpaced(<Widget>[
+            const CircleCardTitle('This phone has no registered key'),
+            const CircleNote('Create the keys on this phone and register their public halves with the server. '
                 'If your account already has keys, you will be asked to link this phone from your other phone or restore with your recovery phrase.'),
-            const SizedBox(height: AppSpace.lg),
-            if (id == null && _restorable != null) ...<Widget>[
-              DsPillButton(
+            if (id == null && _restorable != null)
+              DsButton(
                 key: const Key('keys-restore-previous'),
                 label: 'Bring back the key this phone had before',
-                icon: Icons.settings_backup_restore,
+                icon: OrbIcons.history,
+                height: 52,
                 onPressed: _busy ? null : _restorePrevious,
               ),
-              const SizedBox(height: AppSpace.sm),
-            ],
-            DsPillButton(label: 'Create keys on this phone', icon: Icons.key, onPressed: _busy ? null : _setup),
-            const SizedBox(height: AppSpace.sm),
-            DsPillButton(
+            if (id == null && _restorable != null)
+              DsButton.secondary(label: 'Create keys on this phone', icon: OrbIcons.key, height: 48, onPressed: _busy ? null : _setup)
+            else
+              DsButton(label: 'Create keys on this phone', icon: OrbIcons.key, height: 52, onPressed: _busy ? null : _setup),
+            DsButton.secondary(
               key: const Key('keys-setup-restore'),
               label: 'Restore with recovery phrase',
-              icon: Icons.restore,
+              icon: OrbIcons.history,
+              height: 48,
               onPressed: _busy ? null : () => _push(RestoreScreen(service: _svc, circles: _circles)),
             ),
-          ]),
+          ], AppSpace.s10),
         ),
-      ]);
+      );
 
-  List<Widget> _deviceSection(LocalIdentity id) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+  List<Widget> _advanced(LocalIdentity id) {
+    final DsColors c = DsColors.of(context);
+    final KeystoreStatus? store = _store;
+    final Widget facts = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        CircleNote('Short form: ${id.short}\nCreated: ${formatDate(_myRecord!.createdAt)}', line: 18, color: c.textSecondary),
+        const SizedBox(height: 6),
+        const CircleNote('Another person can scan this and read the numbers to compare them.', line: 18),
+      ],
+    );
+    final Widget qr = Semantics(
+      image: true,
+      label: 'QR code of this phone\'s fingerprint',
+      child: Container(
+        width: 148,
+        height: 148,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(color: const Color(0xFFFAFAFA), borderRadius: BorderRadius.circular(AppRadius.md)),
+        child: _digits.isEmpty ? null : QrImageView(data: 'Orbitly key\n$_digits', size: 132, padding: EdgeInsets.zero),
+      ),
+    );
     return <Widget>[
       DigitBlock(digits: _digits.isEmpty ? '...' : _digits, label: 'This phone\'s fingerprint', copyLabel: 'Copy fingerprint'),
-      const SizedBox(height: AppSpace.sm),
-      Text('Short form: ${id.short}', style: AppType.secondary),
-      Text('Created: ${formatDate(_myRecord!.createdAt)}', style: AppType.secondary),
-      const SizedBox(height: AppSpace.md),
-      if (_digits.isNotEmpty)
-        Center(
-          child: Semantics(
-            label: 'QR code of this phone\'s fingerprint',
-            child: Container(
-              color: Colors.white,
-              padding: const EdgeInsets.all(AppSpace.sm),
-              child: QrImageView(data: 'Orbitly key\n$_digits', size: 168),
-            ),
-          ),
-        ),
-      const SizedBox(height: AppSpace.xs),
-      Text(
-        'Another person can scan this with any QR reader and read the numbers to '
-        'compare them with this screen.',
-        style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
+      if (DsListRow.compactFor(context)) ...<Widget>[
+        Center(child: qr),
+        facts,
+      ] else
+        Row(children: <Widget>[qr, const SizedBox(width: AppSpace.s14), Expanded(child: facts)]),
+      CircleNote(
+        'Key storage: ${store?.label ?? '...'}. '
+        '${store == null ? '' : '${store.usableWhileLocked ? 'Keys available while locked' : 'Keys only work while the phone is unlocked'}. '}'
+        '${defaultTargetPlatform == TargetPlatform.iOS ? 'Only the key that protects your private keys on this phone lives in the iPhone Keychain (in the Secure Enclave when this iPhone has one).' : 'Only the key that protects your private keys on this phone lives in the Android Keystore.'} '
+        'The encryption itself runs in the app, not in secure hardware.',
+        key: const Key('keystore-level'),
       ),
-      const SizedBox(height: AppSpace.lg),
-      Text('Key storage: ${_store?.label ?? '...'}', key: const Key('keystore-level'), style: AppType.secondary),
-      if (_store != null)
-        Text(
-          _store!.usableWhileLocked ? 'Keys available while locked' : 'Keys only work while the phone is unlocked',
-          key: const Key('keystore-locked-state'),
-          style: AppType.secondary,
-        ),
-      Text(
-        defaultTargetPlatform == TargetPlatform.iOS
-            ? 'Only the key that protects your private keys at rest lives in the iPhone Keychain '
-                '(in the Secure Enclave when this iPhone has one). '
-                'The encryption itself runs in the app, not in secure hardware.'
-            : 'Only the key that protects your private keys at rest lives in the Android Keystore. '
-                'The encryption itself runs in the app, not in secure hardware.',
-        style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
-      ),
-      const SizedBox(height: AppSpace.lg),
-      DsPillButton(
+      DsButton.secondary(
         label: 'Check my keys with the server',
-        icon: Icons.fact_check,
-        style: DsPillStyle.tonal,
+        icon: OrbIcons.check,
+        height: 48,
         onPressed: _busy ? null : _checkServer,
       ),
-      if (_check != null) ...<Widget>[
-        const SizedBox(height: AppSpace.md),
-        ServerRecordCard(check: _check!),
-      ],
+      if (_check != null) ServerRecordCard(check: _check!),
+      DsRowGroup(nested: true, metrics: DsRowMetrics.roomy, children: <Widget>[
+        DsListRow(
+          leading: circleTile(context, OrbIcons.history),
+          title: 'Restore on a new phone',
+          subtitle: 'Use your recovery phrase',
+          chevron: true,
+          onTap: () => _push(RestoreScreen(service: _svc, circles: _circles)),
+        ),
+        DsListRow(
+          leading: circleTile(context, OrbIcons.list),
+          title: 'Key history',
+          subtitle: 'Spots a server that changes key history',
+          chevron: true,
+          onTap: () => _push(KeyLogScreen(service: _svc)),
+        ),
+      ]),
     ];
   }
 
   Widget _circleRow(_CircleRow r) {
     final CircleE2eeState? st = r.state;
-    String sub;
-    Widget? trailing;
-    if (st == null) {
-      sub = 'Status unavailable';
-    } else if (st.isPrivate) {
-      sub = 'Private';
-      if (st.rekeyRequired) {
-        sub = 'Private, new key needed';
-        trailing = const DsStatusChip(label: 'Action needed', icon: Icons.warning_amber_rounded, color: Color(0xFFD97706));
-      } else {
-        trailing = const DsStatusChip(label: 'Private', icon: Icons.lock, color: Color(0xFF16A34A));
-      }
-    } else {
-      sub = 'Normal circle';
-    }
+    final bool private = st?.isPrivate ?? false;
+    final bool action = private && st!.rekeyRequired;
+    final bool narrow = DsListRow.compactFor(context);
     return DsListRow(
-      leading: DsListRow.iconTile(context, st?.isPrivate == true ? Icons.lock : Icons.lock_open, decorative: true),
+      leading: circleTile(context, private || st == null ? OrbIcons.lock : OrbIcons.globe),
       title: r.circle.name,
-      subtitle: sub,
-      trailing: trailing,
+      subtitle: st == null
+          ? 'Status unavailable'
+          : action
+              ? 'Private, new key needed'
+              : private
+                  // The badge says it, unless there is no room for one.
+                  ? (narrow ? 'Private' : null)
+                  : 'Normal circle, not encrypted',
+      trailing: narrow || !private
+          ? null
+          : action
+              ? const DsBadge('Action needed', tone: DsBadgeTone.warning)
+              : const DsBadge('Private', tone: DsBadgeTone.accent),
       chevron: true,
       onTap: st == null ? null : () => _push(EncryptionCircleScreen(circle: r.circle, service: _svc)),
     );

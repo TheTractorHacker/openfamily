@@ -6,6 +6,7 @@ import '../models/bubble.dart';
 import '../models/member.dart';
 import '../services/bubble_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/circle_ds.dart';
 import '../widgets/ds/ds.dart';
 import '../widgets/member_avatar_bubble.dart';
 import '../widgets/openfamily_map_layers.dart';
@@ -52,7 +53,21 @@ class _BubbleCreateScreenState extends State<BubbleCreateScreen> {
   void _fit() {
     if (!_mapReady) return;
     final double w = MediaQuery.sizeOf(context).width;
-    _map.move(_center, bubbleZoomFor(_radius.toDouble(), _center.latitude, w));
+    // The second step has a taller panel, so the circle is drawn a little smaller there. The offset keeps the person
+    // in the middle of the part of the map that the panel leaves free.
+    _map.move(
+      _center,
+      bubbleZoomFor(_radius.toDouble(), _center.latitude, w, fraction: _durationStep ? 0.5 : 0.61),
+      offset: Offset(0, _durationStep ? -14 : -21),
+    );
+  }
+
+  void _goTo({required bool duration}) {
+    setState(() {
+      _durationStep = duration;
+      if (duration) _minutes ??= 60;
+    });
+    _fit();
   }
 
   Future<void> _confirm() async {
@@ -83,66 +98,99 @@ class _BubbleCreateScreenState extends State<BubbleCreateScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final String name = widget.member.name;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Create Bubble'),
-        leading: BackButton(
-          onPressed: () {
-            if (_durationStep && !_busy) {
-              setState(() => _durationStep = false);
-            } else {
-              Navigator.of(context).pop();
-            }
-          },
-        ),
-      ),
-      body: Column(
-        children: <Widget>[
-          Semantics(
-            liveRegion: true,
-            child: Container(
-              width: double.infinity,
-              color: BrandTheme.of(context).accent,
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpace.xl,
-                vertical: AppSpace.md,
-              ),
-              child: Text(
-                _durationStep
-                    ? 'Choose how long the Bubble around $name lasts'
-                    : 'Use the slider to adjust the size of your Bubble',
-                textAlign: TextAlign.center,
-                style: AppType.body.copyWith(
-                  color: BrandTheme.of(context).onAccent,
+    final DsColors c = DsColors.of(context);
+    final Size size = MediaQuery.sizeOf(context);
+    final bool largeText = MediaQuery.textScalerOf(context).scale(16) > 21;
+    final Widget step = Semantics(liveRegion: true, child: DsBadge('Step ${_durationStep ? 2 : 1} of 2'));
+    return PopScope(
+      // Back on the second step returns to the first, also with the system gesture.
+      canPop: !_durationStep || _busy,
+      onPopInvokedWithResult: (bool didPop, Object? _) {
+        if (!didPop && _durationStep && !_busy) _goTo(duration: false);
+      },
+      child: Scaffold(
+        backgroundColor: c.page,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            SafeArea(
+              top: false,
+              bottom: false,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(AppSpace.gutter, dsPageTop(context), AppSpace.gutter, AppSpace.s14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    DsPageHeader(title: 'New Bubble', showBack: true, trailing: <Widget>[if (!largeText) step]),
+                    // Next to the title it would leave too little room for the words at large text.
+                    if (largeText) ...<Widget>[const SizedBox(height: AppSpace.sm), step],
+                  ],
                 ),
               ),
             ),
-          ),
-          Expanded(child: _mapView()),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpace.xl,
-                AppSpace.md,
-                AppSpace.xl,
-                AppSpace.lg,
+            Expanded(
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: <Widget>[
+                  // Reaches under the panel's rounded corners.
+                  Positioned(left: 0, right: 0, top: 0, bottom: -AppRadius.xl, child: _mapView()),
+                ],
               ),
-              child: _durationStep ? _durationPanel(context) : _sizePanel(context),
             ),
-          ),
-        ],
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: size.height * 0.62),
+              child: _panel(c, _durationStep ? _durationPanel(c) : _sizePanel(c)),
+            ),
+          ],
+        ),
       ),
     );
   }
 
+  Widget _panel(DsColors c, List<Widget> children) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: c.border,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.only(top: 1),
+          child: Material(
+            color: c.card,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(AppRadius.xl)),
+            clipBehavior: Clip.antiAlias,
+            child: DsSurface(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                  AppSpace.lg,
+                  AppSpace.xl,
+                  AppSpace.lg,
+                  dsPageBottom(context, AppSpace.pageBottom),
+                ),
+                child: Center(
+                  heightFactor: 1,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: dsSpaced(children, AppSpace.s14),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
   Widget _mapView() {
+    final DsColors c = DsColors.of(context);
     return FlutterMap(
       mapController: _map,
       options: MapOptions(
         initialCenter: _center,
         initialZoom: 15,
+        backgroundColor: c.inset,
         minZoom: 3,
         maxZoom: 18,
         interactionOptions: const InteractionOptions(
@@ -161,8 +209,8 @@ class _BubbleCreateScreenState extends State<BubbleCreateScreen> {
               point: _center,
               radius: _radius.toDouble(),
               useRadiusInMeter: true,
-              color: BrandTheme.of(context).accent.withValues(alpha: 0.2),
-              borderColor: BrandTheme.of(context).accent,
+              color: c.accent.withValues(alpha: 0.18),
+              borderColor: c.accent,
               borderStrokeWidth: 2,
             ),
           ],
@@ -173,7 +221,7 @@ class _BubbleCreateScreenState extends State<BubbleCreateScreen> {
               point: _center,
               width: 52,
               height: 52,
-              child: StatusAvatar(member: widget.member, size: 48),
+              child: Center(child: StatusAvatar(member: widget.member, size: 52, plain: true, ring: 3, fontSize: 17)),
             ),
           ],
         ),
@@ -181,88 +229,187 @@ class _BubbleCreateScreenState extends State<BubbleCreateScreen> {
     );
   }
 
-  Widget _sizePanel(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Row(
-          children: <Widget>[
-            const Icon(Icons.radio_button_unchecked, size: 18),
-            const SizedBox(width: AppSpace.sm),
-            Text('Radius: ${formatBubbleRadius(_radius)}', style: AppType.body),
-          ],
-        ),
-        Slider(
-          value: _slider,
-          onChanged: (double v) {
-            setState(() => _slider = v);
-            _fit();
-          },
-          semanticFormatterCallback: (double v) =>
-              'Bubble radius ${formatBubbleRadius(bubbleRadiusFromSlider(v))}',
-        ),
-        const SizedBox(height: AppSpace.sm),
-        DsPillButton(
-          label: 'Continue',
-          onPressed: () {
-            setState(() {
-              _durationStep = true;
-              _minutes ??= 60;
-            });
-          },
-        ),
-      ],
-    );
+  Text _heading(String text, DsColors c) =>
+      Text(text, style: AppType.heading.copyWith(height: AppType.normalLine, color: c.text));
+
+  List<Widget> _sizePanel(DsColors c) {
+    final TextStyle ends = AppType.helper.copyWith(height: AppType.normalLine, color: c.muted);
+    return <Widget>[
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: <Widget>[
+          Expanded(child: Semantics(header: true, child: _heading('How big?', c))),
+          const SizedBox(width: AppSpace.md),
+          Text(
+            formatBubbleRadius(_radius),
+            style: AppType.title.copyWith(fontSize: 22, height: AppType.normalLine, color: c.text),
+          ),
+        ],
+      ),
+      CircleNote('You get an alert when ${widget.member.name} leaves this circle.'),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          SizedBox(
+            height: 44,
+            child: OverflowBox(
+              minHeight: 48,
+              maxHeight: 48,
+              child: SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 13, elevation: 0, pressedElevation: 0),
+                ),
+                child: Slider(
+                  value: _slider,
+                  onChanged: (double v) {
+                    setState(() => _slider = v);
+                    _fit();
+                  },
+                  semanticFormatterCallback: (double v) =>
+                      'Bubble radius ${formatBubbleRadius(bubbleRadiusFromSlider(v))}',
+                ),
+              ),
+            ),
+          ),
+          ExcludeSemantics(
+            child: Row(
+              children: <Widget>[
+                Expanded(child: Text('Smaller', style: ends)),
+                Text('Larger', style: ends),
+              ],
+            ),
+          ),
+        ],
+      ),
+      DsButton(
+        label: 'Continue',
+        height: 52,
+        onPressed: () => _goTo(duration: true),
+      ),
+    ];
   }
 
-  Widget _durationPanel(BuildContext context) {
+  List<Widget> _durationPanel(DsColors c) {
     final List<BubbleDuration> options = bubbleDurationOptions(_now);
-    final DateTime? until =
-        _minutes == null ? null : _now.add(Duration(minutes: _minutes!));
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Wrap(
-          spacing: AppSpace.sm,
-          children: <Widget>[
-            for (final BubbleDuration d in options)
-              ChoiceChip(
-                label: Text(d.label),
-                selected: _minutes == d.minutes,
-                onSelected: _busy
-                    ? null
-                    : (bool _) => setState(() => _minutes = d.minutes),
-              ),
+    final DateTime? until = _minutes == null ? null : _now.add(Duration(minutes: _minutes!));
+    final bool large = DsListRow.compactFor(context) && MediaQuery.textScalerOf(context).scale(16) > 21;
+    final int perRow = large ? 1 : 2;
+    Widget choice(BubbleDuration d) => _DurationChoice(
+          label: d.label,
+          selected: _minutes == d.minutes,
+          onTap: _busy ? null : () => setState(() => _minutes = d.minutes),
+        );
+    return <Widget>[
+      Semantics(header: true, child: _heading('How long?', c)),
+      Column(
+        children: <Widget>[
+          for (int i = 0; i < options.length; i += perRow) ...<Widget>[
+            if (i > 0) const SizedBox(height: AppSpace.s10),
+            Row(
+              children: <Widget>[
+                for (int j = i; j < i + perRow; j++) ...<Widget>[
+                  if (j > i) const SizedBox(width: AppSpace.s10),
+                  Expanded(child: j < options.length ? choice(options[j]) : const SizedBox.shrink()),
+                ],
+              ],
+            ),
           ],
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Also alert me when they come back'),
-          value: _reenter,
-          onChanged: _busy ? null : (bool v) => setState(() => _reenter = v),
-        ),
-        Text(
-          '${widget.member.name} is told a Bubble was created around them '
-          '(never where it is). ${until == null ? '' : 'It ends at ${_hhmm(until)}.'}',
-          style: AppType.secondary.copyWith(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ],
+      ),
+      MergeSemantics(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _busy ? null : () => setState(() => _reenter = !_reenter),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text('Also alert me when they come back', style: AppType.body.copyWith(color: c.text)),
+                ),
+                const SizedBox(width: AppSpace.md),
+                DsToggle(
+                  key: const Key('bubble-reenter'),
+                  value: _reenter,
+                  onChanged: _busy ? null : (bool v) => setState(() => _reenter = v),
+                ),
+              ],
+            ),
           ),
         ),
-        if (_error != null) DsMessage(_error!),
-        const SizedBox(height: AppSpace.sm),
-        DsBusyButton(
-          label: 'Create Bubble',
-          busy: _busy,
-          onPressed: _minutes == null ? null : _confirm,
-        ),
-      ],
-    );
+      ),
+      CircleNote(
+        '${widget.member.name} is told that you made a Bubble around them, never where it is.'
+        '${until == null ? '' : ' It ends at ${_clock(until)}.'}',
+      ),
+      if (_error != null) DsMessage(_error!, topGap: 0),
+      DsBusyButton(
+        label: 'Create Bubble',
+        busy: _busy,
+        height: 52,
+        onPressed: _minutes == null ? null : _confirm,
+      ),
+    ];
+  }
+
+  /// The end time; "tomorrow" when it is another day.
+  String _clock(DateTime t) {
+    final DateTime l = t.toLocal(), n = _now.toLocal();
+    final String time = circleClock(context, l);
+    return l.day == n.day ? time : '$time tomorrow';
   }
 }
 
-String _hhmm(DateTime t) {
-  final DateTime l = t.toLocal();
-  return '${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}';
+/// One of the "How long?" buttons: 48 dp, lime outline and wash when chosen.
+class _DurationChoice extends StatelessWidget {
+  const _DurationChoice({required this.label, required this.selected, required this.onTap});
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
+    final BorderRadius r = BorderRadius.circular(AppRadius.md);
+    return Semantics(
+      container: true,
+      button: true,
+      enabled: onTap != null,
+      selected: selected,
+      inMutuallyExclusiveGroup: true,
+      label: label,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: Material(
+        color: selected ? c.accentSoft : c.raised,
+        shape: RoundedRectangleBorder(
+          borderRadius: r,
+          side: BorderSide(color: selected ? c.accentInk : c.borderStrong),
+        ),
+        child: InkWell(
+          borderRadius: r,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Center(
+              heightFactor: 1,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm, vertical: AppSpace.xs),
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: AppType.text.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: selected ? c.accentSoftText : c.text,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
