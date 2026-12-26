@@ -1,6 +1,9 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'pinned_secure_storage.dart';
+import 'store_migration.dart';
+
 /// Credentials the background location isolate needs: the API base URL, the
 /// device id and the **device ingest key**.
 ///
@@ -23,7 +26,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class BackgroundCredentialStore {
   BackgroundCredentialStore._();
 
-  static const FlutterSecureStorage _storage = FlutterSecureStorage(
+  static const FlutterSecureStorage _storage = PinnedSecureStorage(
     aOptions: AndroidOptions(
       encryptedSharedPreferences: true,
       resetOnError: false,
@@ -122,7 +125,11 @@ class BackgroundCredentialStore {
 
   static Future<String?> readApiBaseUrl() => _storage.read(key: _apiBaseUrlKey);
 
-  static Future<String?> readDeviceId() => _storage.read(key: _deviceIdKey);
+  /// Up to v0.26.51 the key vault's note could be copied over this id: [StoreMigration] puts it right first.
+  static Future<String?> readDeviceId() async {
+    await StoreMigration.instance.ready();
+    return _storage.read(key: _deviceIdKey);
+  }
 
   /// Persists the device id (called from the foreground app after registration).
   static Future<void> saveDeviceId(String id) =>

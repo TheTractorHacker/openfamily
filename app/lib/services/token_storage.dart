@@ -7,10 +7,12 @@ import 'background_credential_store.dart';
 import 'biometric_service.dart';
 import 'location_outbox.dart';
 import 'offline/offline_sync.dart';
+import 'pinned_secure_storage.dart';
 import 'server_config.dart';
 import 'session_diary.dart';
 import 'session_gate.dart';
 import 'storage_event_log.dart';
+import 'store_migration.dart';
 
 /// One stored token pair as read from a single backing store.
 class StoredSession {
@@ -52,30 +54,39 @@ enum KeepSignedInStatus {
 /// newer writes had happened. The pair is therefore kept in two independent
 /// Keystore-backed stores and, on every read, the one whose refresh JWT was
 /// issued last (`iat`) wins:
-/// - store A: EncryptedSharedPreferences (the original location);
+/// - store A: EncryptedSharedPreferences;
 /// - store B: a separate preferences file using the plugin's own Keystore
 ///   cipher (a different code path than A);
 /// - store C: opt-in saved login credentials for the silent re-login fallback.
+///
+/// The Android files are newer than v0.26.51. In the ones before, the entries
+/// of the three got mixed up ([StoreMigration] brings them over; whatever
+/// touches a store waits for that first). iOS never used file names.
 class TokenStorage {
   TokenStorage._();
 
-  static const FlutterSecureStorage _storage = FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true, resetOnError: false),
-  );
-
-  static const FlutterSecureStorage _storageB = FlutterSecureStorage(
+  static const PinnedSecureStorage storeA = PinnedSecureStorage(
     aOptions: AndroidOptions(
+      encryptedSharedPreferences: true,
       resetOnError: false,
-      sharedPreferencesName: 'openfamily_session_b',
-      preferencesKeyPrefix: 'sb_',
+      sharedPreferencesName: 'openfamily_session_a',
+      preferencesKeyPrefix: 'sa_',
     ),
   );
 
-  static const FlutterSecureStorage _storageC = FlutterSecureStorage(
+  static const PinnedSecureStorage storeB = PinnedSecureStorage(
     aOptions: AndroidOptions(
       resetOnError: false,
-      sharedPreferencesName: 'openfamily_saved_login',
-      preferencesKeyPrefix: 'sl_',
+      sharedPreferencesName: 'openfamily_session_b2',
+      preferencesKeyPrefix: 'sb2_',
+    ),
+  );
+
+  static const PinnedSecureStorage storeC = PinnedSecureStorage(
+    aOptions: AndroidOptions(
+      resetOnError: false,
+      sharedPreferencesName: 'openfamily_saved_login2',
+      preferencesKeyPrefix: 'sl2_',
     ),
   );
 
@@ -90,13 +101,13 @@ class TokenStorage {
   // Store B and C use distinct key names too, so they never alias store A.
   static const String _accessKeyB = 'session_b_access';
   static const String _refreshKeyB = 'session_b_refresh';
-  static const String _credEmailKey = 'saved_login_email';
-  static const String _credPasswordKey = 'saved_login_password';
-  static const String _keepSignedInPref = 'keep_signed_in_on_device';
+  static const String credEmailKey = 'saved_login_email';
+  static const String credPasswordKey = 'saved_login_password';
+  static const String keepSignedInPref = 'keep_signed_in_on_device';
   // Set when the last password login needed a two-factor code: such a login
   // cannot be repeated without the person, so nothing is saved for it.
-  static const String _twoFactorLoginPref = 'last_login_used_two_factor';
-  static const String _deviceIdKey = 'device_id';
+  static const String twoFactorLoginPref = 'last_login_used_two_factor';
+  static const String deviceIdKey = 'device_id';
 
   // Store D: ordinary app-private SharedPreferences. Production incident: the
   // server address (plain prefs) survived every app update while all
@@ -104,8 +115,8 @@ class TokenStorage {
   // had to sign in again after each update. Android's per-app sandbox protects
   // this file (backups are disabled), the same protection every app's plain
   // data gets; it is the last resort when the Keystore stores come back empty.
-  static const String _prefAccessKey = 'wb_session_access';
-  static const String _prefRefreshKey = 'wb_session_refresh';
+  static const String prefAccessKey = 'wb_session_access';
+  static const String prefRefreshKey = 'wb_session_refresh';
   // Earlier app builds kept a profile-photo *path* locally. Avatars are now
   // private server data fetched as authenticated bytes, so remove that stale
   // pointer whenever it is encountered. We intentionally do not delete the
@@ -188,10 +199,10 @@ class TokenStorage {
 
   /// Whose background credentials were kept when the session merely ran out (see [clear]). Plain preferences, so
   /// the next sign-in (any isolate) can compare accounts.
-  static const String _keptForUserKey = 'wb_bg_kept_for_user';
+  static const String keptForUserKey = 'wb_bg_kept_for_user';
 
   /// The account id (`uid` claim) of whatever token is held right now, or null.
-  static Future<String?> _heldUserId() async {
+  static Future<String?> heldUserId() async {
     try {
       for (final StoredSession h in <StoredSession>[if (_mem != null) _mem!, ...await readAllStores()]) {
         for (final String? t in <String?>[h.access, h.refresh]) {
@@ -210,14 +221,15 @@ class TokenStorage {
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
       await prefs.reload();
-      final String? kept = prefs.getString(_keptForUserKey);
+      final String? kept = prefs.getString(keptForUserKey);
       if (kept == null) return;
-      await prefs.remove(_keptForUserKey);
+      await prefs.remove(keptForUserKey);
       final String? uid = jwtUserIdOf(access);
       if (uid != null && uid == kept) return;
+      await StoreMigration.instance.settle(const <StoreItem>{StoreItem.device}, removing: true);
       await BackgroundCredentialStore.clear();
       await LocationOutbox.clear();
-      await _storage.delete(key: _deviceIdKey);
+      await storeA.delete(key: deviceIdKey);
       _diary.record('bg_creds', 'cleared: a different account signed in');
     } catch (_) {}
   }
@@ -263,8 +275,8 @@ class TokenStorage {
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
       // The result matters: the in-memory cache shows the new value even when the write to disk failed.
-      final bool okAccess = await prefs.setString(_prefAccessKey, access);
-      final bool okRefresh = await prefs.setString(_prefRefreshKey, refresh);
+      final bool okAccess = await prefs.setString(prefAccessKey, access);
+      final bool okRefresh = await prefs.setString(prefRefreshKey, refresh);
       return okAccess && okRefresh;
     } catch (e) {
       _diary.record('write_error', 'store=D ${e.runtimeType}');
@@ -317,8 +329,8 @@ class TokenStorage {
       await prefs.reload();
       return StoredSession(
         source: 'D',
-        access: prefs.getString(_prefAccessKey),
-        refresh: prefs.getString(_prefRefreshKey),
+        access: prefs.getString(prefAccessKey),
+        refresh: prefs.getString(prefRefreshKey),
       );
     } catch (e) {
       _readErrors['D'] = e.runtimeType.toString();
@@ -328,8 +340,8 @@ class TokenStorage {
 
   static Future<void> _clearPrefs() async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_prefAccessKey);
-    await prefs.remove(_prefRefreshKey);
+    await prefs.remove(prefAccessKey);
+    await prefs.remove(prefRefreshKey);
   }
 
   static Future<bool> _writeVerified(
@@ -381,7 +393,7 @@ class TokenStorage {
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
       before.add(StoredSession(
-          source: 'D', access: prefs.getString(_prefAccessKey), refresh: prefs.getString(_prefRefreshKey)));
+          source: 'D', access: prefs.getString(prefAccessKey), refresh: prefs.getString(prefRefreshKey)));
     } catch (_) {}
     _forgetUnsaved();
     _mem = StoredSession(source: 'M', access: access, refresh: refresh);
@@ -390,9 +402,10 @@ class TokenStorage {
       _unsaved = true;
       _scheduleWriteRetry();
     }
+    await StoreMigration.instance.ready();
     final List<bool> keystore = await Future.wait(<Future<bool>>[
-      _boundedWrite(_writeVerified(_storage, _accessKey, _refreshKey, access, refresh), 'A'),
-      _boundedWrite(_writeVerified(_storageB, _accessKeyB, _refreshKeyB, access, refresh), 'B'),
+      _boundedWrite(_writeVerified(storeA, _accessKey, _refreshKey, access, refresh), 'A'),
+      _boundedWrite(_writeVerified(storeB, _accessKeyB, _refreshKeyB, access, refresh), 'B'),
     ]);
     final bool okA = keystore[0], okB = keystore[1];
     _diary.record('save', 'refresh=${SessionDiary.shortHash(refresh)} '
@@ -404,8 +417,8 @@ class TokenStorage {
     await _spendReplaced(refresh, before);
     await _reconcileKeptBackground(access);
     try {
-      await _storage.delete(key: _legacyAccessKey).timeout(storeTimeout);
-      await _storage.delete(key: _legacyRefreshKey).timeout(storeTimeout);
+      await storeA.delete(key: _legacyAccessKey).timeout(storeTimeout);
+      await storeA.delete(key: _legacyRefreshKey).timeout(storeTimeout);
     } catch (_) {}
     // The background isolate gets only the base URL and device id (plus its
     // ingest key, stored separately); it never sees these tokens (MOB-002).
@@ -439,17 +452,18 @@ class TokenStorage {
   }
 
   static Future<List<StoredSession>> _readAllOnce() async {
+    await StoreMigration.instance.ready();
     _readErrors.clear();
     final List<StoredSession> out = <StoredSession>[];
     final StoredSession a = StoredSession(
       source: 'A',
-      access: await _safeRead(_storage, _accessKey, 'A'),
-      refresh: await _safeRead(_storage, _refreshKey, 'A'),
+      access: await _safeRead(storeA, _accessKey, 'A'),
+      refresh: await _safeRead(storeA, _refreshKey, 'A'),
     );
     final StoredSession b = StoredSession(
       source: 'B',
-      access: await _safeRead(_storageB, _accessKeyB, 'B'),
-      refresh: await _safeRead(_storageB, _refreshKeyB, 'B'),
+      access: await _safeRead(storeB, _accessKeyB, 'B'),
+      refresh: await _safeRead(storeB, _refreshKeyB, 'B'),
     );
     final StoredSession d = await _readPrefs();
     // Pre-v2 session: used only when nothing else holds a token.
@@ -463,8 +477,8 @@ class TokenStorage {
         ? null
         : StoredSession(
             source: 'L',
-            access: await _safeRead(_storage, _legacyAccessKey, 'L'),
-            refresh: await _safeRead(_storage, _legacyRefreshKey, 'L'),
+            access: await _safeRead(storeA, _legacyAccessKey, 'L'),
+            refresh: await _safeRead(storeA, _legacyRefreshKey, 'L'),
           );
     for (final StoredSession s in <StoredSession>[
       a,
@@ -607,6 +621,10 @@ class TokenStorage {
   /// would reuse the previous user's device id.
   static Future<bool> clear({String reason = 'unspecified', bool keepOfflineData = false}) async {
     _diary.record('clear', 'reason=$reason');
+    // First of all: from here on no old copy brings the session back, even if the process ends right now.
+    await StoreMigration.instance.settle(
+        <StoreItem>{StoreItem.session, StoreItem.login, if (!keepOfflineData) StoreItem.device},
+        removing: true);
     // The same sign-out from many concurrent callers (a dead session makes every request fail at once) is logged
     // once per minute: the log keeps only the last 50 events and the storm pushed out everything else.
     final DateTime nowT = DateTime.now();
@@ -630,17 +648,18 @@ class TokenStorage {
     // account signing in next inherits none of them ([_reconcileKeptBackground]).
     String? keepFor;
     if (keepOfflineData) {
-      keepFor = await _heldUserId();
+      keepFor = await heldUserId();
       if (keepFor != null) {
         try {
           final SharedPreferences prefs = await SharedPreferences.getInstance();
-          await prefs.setString(_keptForUserKey, keepFor);
+          await prefs.setString(keptForUserKey, keepFor);
         } catch (_) {
           keepFor = null;
         }
       }
     }
     final bool keepBackground = keepFor != null;
+    if (!keepBackground) await StoreMigration.instance.settle(const <StoreItem>{StoreItem.device}, removing: true);
     _forgetUnsaved();
     _mem = null;
     // Keep the lock enabled until every credential has been deleted and its
@@ -654,15 +673,15 @@ class TokenStorage {
       }
     }
 
-    await attempt(() => _storage.delete(key: _accessKey));
-    await attempt(() => _storage.delete(key: _refreshKey));
-    await attempt(() => _storage.delete(key: _legacyAccessKey));
-    await attempt(() => _storage.delete(key: _legacyRefreshKey));
-    await attempt(() => _storageB.delete(key: _accessKeyB));
-    await attempt(() => _storageB.delete(key: _refreshKeyB));
+    await attempt(() => storeA.delete(key: _accessKey));
+    await attempt(() => storeA.delete(key: _refreshKey));
+    await attempt(() => storeA.delete(key: _legacyAccessKey));
+    await attempt(() => storeA.delete(key: _legacyRefreshKey));
+    await attempt(() => storeB.delete(key: _accessKeyB));
+    await attempt(() => storeB.delete(key: _refreshKeyB));
     await attempt(_clearPrefs);
     await attempt(clearSavedCredentials);
-    if (!keepBackground) await attempt(() => _storage.delete(key: _deviceIdKey));
+    if (!keepBackground) await attempt(() => storeA.delete(key: deviceIdKey));
     await attempt(removeLegacyProfilePhotoPath);
     if (!keepBackground) await attempt(BackgroundCredentialStore.clear);
     // The offline backfill queue holds points reported under THIS device
@@ -680,7 +699,7 @@ class TokenStorage {
       final List<String?> remaining = <String?>[
         await readAccessToken(),
         await readRefreshToken(),
-        await _safeRead(_storageC, _credPasswordKey),
+        await _safeRead(storeC, credPasswordKey),
         (await _readPrefs()).refresh,
         if (!keepBackground) await readDeviceId(),
         if (!keepBackground) await BackgroundCredentialStore.readApiBaseUrl(),
@@ -707,7 +726,7 @@ class TokenStorage {
   static Future<bool> keepSignedInEnabled() async {
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
-      return prefs.getBool(_keepSignedInPref) ?? true;
+      return prefs.getBool(keepSignedInPref) ?? true;
     } catch (_) {
       return true;
     }
@@ -716,7 +735,7 @@ class TokenStorage {
   /// Turning it off also deletes any saved password.
   static Future<void> setKeepSignedIn(bool enabled) async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_keepSignedInPref, enabled);
+    await prefs.setBool(keepSignedInPref, enabled);
     if (!enabled) await clearSavedCredentials();
     _diary.record('keep_signed_in', enabled ? 'on' : 'off');
   }
@@ -726,14 +745,16 @@ class TokenStorage {
     required String password,
   }) async {
     if (!await keepSignedInEnabled()) return;
-    await _storageC.write(key: _credEmailKey, value: email);
-    await _storageC.write(key: _credPasswordKey, value: password);
+    await StoreMigration.instance.settle(const <StoreItem>{StoreItem.login});
+    await storeC.write(key: credEmailKey, value: email);
+    await storeC.write(key: credPasswordKey, value: password);
   }
 
   static Future<({String email, String password})?> readCredentials() async {
     if (!await keepSignedInEnabled()) return null;
-    final String? email = await _safeRead(_storageC, _credEmailKey);
-    final String? password = await _safeRead(_storageC, _credPasswordKey);
+    await StoreMigration.instance.ready();
+    final String? email = await _safeRead(storeC, credEmailKey);
+    final String? password = await _safeRead(storeC, credPasswordKey);
     if (email == null || email.isEmpty || password == null || password.isEmpty) {
       return null;
     }
@@ -744,13 +765,13 @@ class TokenStorage {
   /// saved login cannot complete such a login, so Settings says so honestly.
   static Future<void> setLastLoginUsedTwoFactor(bool used) async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_twoFactorLoginPref, used);
+    await prefs.setBool(twoFactorLoginPref, used);
   }
 
   static Future<bool> lastLoginUsedTwoFactor() async {
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
-      return prefs.getBool(_twoFactorLoginPref) ?? false;
+      return prefs.getBool(twoFactorLoginPref) ?? false;
     } catch (_) {
       return false;
     }
@@ -766,8 +787,9 @@ class TokenStorage {
   }
 
   static Future<void> clearSavedCredentials() async {
-    await _storageC.delete(key: _credEmailKey);
-    await _storageC.delete(key: _credPasswordKey);
+    await StoreMigration.instance.settle(const <StoreItem>{StoreItem.login}, removing: true);
+    await storeC.delete(key: credEmailKey);
+    await storeC.delete(key: credPasswordKey);
   }
 
   /// Deletes the path-only profile-photo value written by pre-avatar builds.
@@ -775,11 +797,12 @@ class TokenStorage {
   /// Deletion is idempotent and deliberately leaves any referenced file alone,
   /// because the app did not own that source image.
   static Future<void> removeLegacyProfilePhotoPath() =>
-      _storage.delete(key: _legacyProfilePhotoPathKey);
+      storeA.delete(key: _legacyProfilePhotoPathKey);
 
   /// Persists the backend device id returned by POST /devices.
   static Future<void> saveDeviceId(String id) async {
-    await _storage.write(key: _deviceIdKey, value: id);
+    await StoreMigration.instance.settle(const <StoreItem>{StoreItem.device});
+    await storeA.write(key: deviceIdKey, value: id);
     // Mirror the device id into shared_preferences so the background isolate
     // can attach reports to the correct device.
     await BackgroundCredentialStore.saveDeviceId(id);
@@ -788,10 +811,14 @@ class TokenStorage {
   /// Forgets the device id in both stores, so the next [DeviceService.ensureRegistered]
   /// registers this phone again. Used when the server says the device is gone.
   static Future<void> clearDeviceId() async {
-    await _storage.delete(key: _deviceIdKey);
+    await StoreMigration.instance.settle(const <StoreItem>{StoreItem.device}, removing: true);
+    await storeA.delete(key: deviceIdKey);
     await BackgroundCredentialStore.deleteDeviceId();
   }
 
   /// Returns the stored device id, or null if none.
-  static Future<String?> readDeviceId() => _storage.read(key: _deviceIdKey);
+  static Future<String?> readDeviceId() async {
+    await StoreMigration.instance.ready();
+    return storeA.read(key: deviceIdKey);
+  }
 }

@@ -8,6 +8,8 @@ import 'dart:io';
 /// from presenting the same token. The lease is a file created with `exclusive: true`, which is atomic
 /// across isolates AND processes (unlike fcntl locks, which are per process). A lease older than [staleAfter]
 /// is considered abandoned (a crashed isolate) and is taken over.
+///
+/// Another job that the isolates must take turns with uses the same lease under a name of its own.
 class RefreshLease {
   RefreshLease._(this._file);
 
@@ -22,10 +24,10 @@ class RefreshLease {
 
   /// Waits for the lease. After [maxWait] it proceeds without one (a stuck holder must never block sign-in
   /// forever); the caller then still re-reads the token store before presenting anything.
-  static Future<RefreshLease> acquire() async {
+  static Future<RefreshLease> acquire({String name = fileName}) async {
     File f;
     try {
-      f = File('${directory().path}${Platform.pathSeparator}$fileName');
+      f = File('${directory().path}${Platform.pathSeparator}$name');
     } catch (_) {
       return RefreshLease._(null);
     }

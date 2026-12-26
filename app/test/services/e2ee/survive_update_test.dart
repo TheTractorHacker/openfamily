@@ -241,6 +241,49 @@ void main() {
     });
   });
 
+  // v0.26.51 and older: the token store had no file of its own and could write into the key file (store_migration_test).
+  group('Sign-in data in the key file', () {
+    const String phoneId = '0b6f5c1e-6d3a-4f0e-9c39-1f2f3a4b5c6d';
+    const String token = 'eyJhbGciOiJIUzI1NiJ9.eyJ1aWQiOiJ1MSJ9.c2ln';
+
+    test("a phone id written over the note: the mirror's note counts, and goes back once the id was moved", () async {
+      mirror.data['live/device_id'] = blob2(utf8.encode('dev-1'));
+      vaultFile['device_id'] = phoneId;
+      expect(utf8.decode((await vault().read('device_id'))!), 'dev-1');
+      expect(vaultFile['device_id'], phoneId, reason: "it may be the only copy of this phone's id");
+      vaultFile.remove('device_id');
+      expect(utf8.decode((await vault().read('device_id'))!), 'dev-1');
+      expect(vaultFile['device_id'], mirror.data['live/device_id']);
+    });
+
+    test('without a mirror the note is missing (the key service then asks the server), never garbage', () async {
+      vaultFile['device_id'] = phoneId;
+      expect(await vault().read('device_id'), isNull);
+    });
+
+    test("putting the keys aside takes the mirror's note along, not the phone id", () async {
+      final SecureVault v = vault();
+      await v.write('identity_seed', seed);
+      await v.write('device_id', Uint8List.fromList(utf8.encode('dev-1')));
+      vaultFile['device_id'] = phoneId;
+      await v.archiveNames(<String>['identity_seed', 'device_id']);
+      final VaultArchiveSet set = (await v.archives()).single;
+      expect(await v.readArchived(set.id, 'identity_seed'), seed);
+      expect(utf8.decode((await v.readArchived(set.id, 'device_id'))!), 'dev-1');
+    });
+
+    test('neither stops old blobs from being re-wrapped', () async {
+      ks.legacy = true;
+      vaultFile['access_token_v2'] = token;
+      vaultFile['device_id'] = phoneId;
+      vaultFile['identity_seed'] = blob1(seed);
+      expect(await vault().migrateLegacy(), VaultMigration.done);
+      expect(base64.decode(vaultFile['identity_seed']!)[0], 2);
+      expect(await vault().read('identity_seed'), seed);
+      expect(vaultFile['access_token_v2'], token);
+    });
+  });
+
   group('A decrypt or storage failure is never "no key" and never deletes', () {
     test('a transient Keystore error is retried and then succeeds', () async {
       vaultFile['identity_seed'] = blob2(seed);

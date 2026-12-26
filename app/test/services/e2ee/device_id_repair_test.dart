@@ -1,7 +1,8 @@
 // Production report (v0.26.31, Android): the Encryption keys screen said "The key is stored, but the note of this phone's
 // id that belongs to it is damaged. (Reason: device-id-format.)". The vault entry `device_id` was present but not valid
-// UTF-8 (a device id is a UUID string, which always is), while the seed was stored. Nobody knows how the entry got those
-// bytes; the repair does not need to.
+// UTF-8 (a device id is a UUID string, which always is), while the seed was stored. The repair does not need to know how
+// the entry got those bytes. (Most likely they were the id of the phone on the server, which another store wrote over
+// the note as bare text, see store_migration_test.dart. The vault now knows that one when it sees it.)
 //
 // These tests pin the repair: the id is written again ONLY from the server's active `device` key of the signed-in
 // account whose public keys are exactly the ones the stored seed derives; the seed is never written, never wiped; a

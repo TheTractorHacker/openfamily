@@ -15,6 +15,7 @@ import 'offline/offline_cache.dart';
 import 'offline/offline_errors.dart';
 import 'offline/server_reachability.dart';
 import 'perf/perf_monitor.dart';
+import 'pinned_secure_storage.dart';
 import 'server_config.dart';
 import 'session_diary.dart';
 import 'session_gate.dart';
@@ -1190,8 +1191,23 @@ class ApiClient {
       if (response.statusCode == 200) {
         final Map<String, dynamic> data =
             jsonDecode(response.body) as Map<String, dynamic>;
+        final String access = data['access_token'] as String;
+        // Android: the login of somebody who used this phone before. Versions up to 0.26.51 could keep one after a
+        // sign-out (see StoreMigration), and it must not take over this person's phone.
+        if (PinnedSecureStorage.onAndroid()) {
+          final String? holder = await TokenStorage.heldUserId(), uid = jwtUserIdOf(access);
+          if (holder != null && uid != null && uid != holder) {
+            diary.record('silent_login', 'other account');
+            await TokenStorage.clearSavedCredentials();
+            try {
+              await _rawSend('POST', _uri('/auth/logout'),
+                  auth: false, extraHeaders: <String, String>{'Authorization': 'Bearer $access'});
+            } catch (_) {}
+            return SilentLoginOutcome.failed;
+          }
+        }
         await TokenStorage.saveTokens(
-          access: data['access_token'] as String,
+          access: access,
           refresh: data['refresh_token'] as String,
         );
         markSessionActive();

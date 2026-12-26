@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../pinned_secure_storage.dart';
 import '../storage_event_log.dart';
 import 'e2ee_crypto.dart';
 
@@ -96,11 +97,18 @@ class KeychainKeyStore implements PlatformKeyStore {
   const KeychainKeyStore({FlutterSecureStorage? storage}) : _storage = storage ?? defaultStorage;
   final FlutterSecureStorage _storage;
 
-  static const FlutterSecureStorage defaultStorage = FlutterSecureStorage(
+  static const FlutterSecureStorage defaultStorage = PinnedSecureStorage(
     iOptions: IOSOptions(
       accountName: 'openfamily_key_backup',
       accessibility: KeychainAccessibility.first_unlock,
       synchronizable: false,
+    ),
+    // Android uses Block Store instead (see [KeyBackup.platformStore]). Named all the same: a call without a name
+    // lands in another store's file.
+    aOptions: AndroidOptions(
+      resetOnError: false,
+      sharedPreferencesName: 'openfamily_key_backup',
+      preferencesKeyPrefix: 'kb_',
     ),
   );
 

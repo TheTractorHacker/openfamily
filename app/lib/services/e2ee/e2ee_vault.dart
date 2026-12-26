@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../pinned_secure_storage.dart';
 import '../storage_event_log.dart';
 
 /// Where the wrapping key lives. `strongBox` / `tee` are Android Keystore
@@ -397,7 +398,7 @@ class SecureVault implements E2eeVault, VaultArchive {
 
   /// The vault's secure-storage options. `resetOnError: false` is spelled out:
   /// the plugin must never wipe the file on a read error (see docs/design/E2EE.md).
-  static const FlutterSecureStorage defaultStorage = FlutterSecureStorage(
+  static const FlutterSecureStorage defaultStorage = PinnedSecureStorage(
     aOptions: AndroidOptions(
       encryptedSharedPreferences: true,
       resetOnError: false,
@@ -438,11 +439,17 @@ class SecureVault implements E2eeVault, VaultArchive {
   }
 
   static bool _isWrapped(String raw) {
+    final int? flag = _flagOf(raw);
+    return flag == 1 || flag == 2;
+  }
+
+  /// The first byte of a stored blob; null for text that is none (versions up to 0.26.51 could leave a sign-in token
+  /// in this file, see [PinnedSecureStorage]).
+  static int? _flagOf(String raw) {
     try {
-      final Uint8List b = base64.decode(raw);
-      return b.isNotEmpty && (b[0] == 1 || b[0] == 2);
+      return base64.decode(raw).firstOrNull;
     } on FormatException {
-      return false;
+      return null;
     }
   }
 
@@ -577,6 +584,10 @@ class SecureVault implements E2eeVault, VaultArchive {
         if (i < _delays.length) await Future<void>.delayed(_delays[i]);
       }
     }
+    // Not ours: the token store wrote here (versions up to 0.26.51, see [PinnedSecureStorage]). Our note is in the
+    // mirror. It goes back once StoreMigration has taken the other one away, which may be its only copy.
+    final bool foreign = name == 'device_id' && isServerDeviceId(raw);
+    if (foreign) raw = null;
     if (raw != null && raw.isNotEmpty) {
       try {
         final Uint8List? v = await _openRetrying(name, raw);
@@ -604,6 +615,7 @@ class SecureVault implements E2eeVault, VaultArchive {
     final String? m = await _mGet('live/$name', fresh: true);
     if (m != null) {
       final Uint8List? v = await _openRetrying(name, m);
+      if (foreign) return v;
       _log('mirror_hit', '${_tag(name)} primary=${storeErr == null ? 'empty' : 'error'}');
       if (storeErr == null) {
         try {
@@ -703,7 +715,7 @@ class SecureVault implements E2eeVault, VaultArchive {
       try {
         raw = await _storage.read(key: name);
       } catch (_) {}
-      raw ??= await _mGet('live/$name', fresh: true);
+      if (raw == null || !_isWrapped(raw)) raw = await _mGet('live/$name', fresh: true) ?? raw;
       if (raw != null && _isWrapped(raw) && isVaultKeyMaterial(name) && await _mSet('archive/$id/$name', raw)) kept++;
       try {
         await _storage.delete(key: name);
@@ -781,9 +793,8 @@ class SecureVault implements E2eeVault, VaultArchive {
     try {
       final Map<String, String> all = await _storage.readAll();
       for (final MapEntry<String, String> e in all.entries) {
-        final Uint8List stored = base64.decode(e.value);
-        if (stored.isEmpty || stored[0] != 1) continue;
-        final Uint8List plain = await _channel.decryptLegacy(Uint8List.sublistView(stored, 1));
+        if (_flagOf(e.value) != 1) continue;
+        final Uint8List plain = await _channel.decryptLegacy(Uint8List.sublistView(base64.decode(e.value), 1));
         final Uint8List wrapped = await _channel.encrypt(plain);
         final String next = base64.encode(<int>[2, ...wrapped]);
         // The old blob stays in the mirror until the new one is verified.
@@ -807,11 +818,7 @@ class SecureVault implements E2eeVault, VaultArchive {
         }
       }
       final Map<String, String> after = await _storage.readAll();
-      final bool anyOld = after.values.any((String v) {
-        final Uint8List b = base64.decode(v);
-        return b.isNotEmpty && b[0] == 1;
-      });
-      if (anyOld) {
+      if (after.values.any((String v) => _flagOf(v) == 1)) {
         _log('migration', 'v1->v2 failedKept old blobs remain');
         return VaultMigration.failedKept;
       }
