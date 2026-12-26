@@ -129,6 +129,16 @@ func (m *TokenManager) issueFull(userID, familyID string, tokenVersion int, typ 
 
 // Parse validates a token and returns its claims, enforcing the expected type.
 func (m *TokenManager) Parse(tokenString string, want TokenType) (*Claims, error) {
+	return m.parse(tokenString, want)
+}
+
+// ParseExpired is Parse without the expiry check, for recognising a token this
+// server once issued. It must never grant access.
+func (m *TokenManager) ParseExpired(tokenString string, want TokenType) (*Claims, error) {
+	return m.parse(tokenString, want, jwt.WithoutClaimsValidation())
+}
+
+func (m *TokenManager) parse(tokenString string, want TokenType, opts ...jwt.ParserOption) (*Claims, error) {
 	claims := &Claims{}
 	token, err := jwt.ParseWithClaims(tokenString, claims, func(t *jwt.Token) (any, error) {
 		// Pin to HS256 exactly: reject any other algorithm (including other
@@ -137,7 +147,7 @@ func (m *TokenManager) Parse(tokenString string, want TokenType) (*Claims, error
 			return nil, fmt.Errorf("unexpected signing method %v", t.Header["alg"])
 		}
 		return m.secret, nil
-	})
+	}, opts...)
 	if err != nil {
 		return nil, err
 	}

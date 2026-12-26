@@ -78,7 +78,7 @@ func (s *Server) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to invalidate sessions")
 		return
 	}
-	if err := s.revokeIngestKeys(r.Context(), user.ID); err != nil {
+	if err := s.cutOffPhones(r.Context(), user.ID); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to revoke device keys")
 		return
 	}
@@ -97,7 +97,7 @@ func (s *Server) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to issue refresh token")
 		return
 	}
-	s.tagSession(r, jti)
+	_ = tagSession(r, s.Pool, jti)
 	s.issueTokens(w, user, jti, claims.AMR)
 }
 
@@ -285,6 +285,10 @@ func (s *Server) ResetPassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid or expired reset code")
 		return
 	}
+	if errors.Is(err, errSamePassword) {
+		writeError(w, http.StatusBadRequest, errSamePassword.Error())
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to reset password")
 		return
@@ -292,7 +296,7 @@ func (s *Server) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	if s.AuthLimit != nil {
 		s.AuthLimit.Reset(failKey)
 	}
-	if err := s.revokeIngestKeys(r.Context(), userID); err != nil {
+	if err := s.cutOffPhones(r.Context(), userID); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to revoke device keys")
 		return
 	}
@@ -326,8 +330,19 @@ func (s *Server) redeemResetCode(ctx context.Context, email, code, newPassword s
 	if err != nil {
 		return "", err
 	}
+	// Returning rolls the transaction back, so the code stays usable.
+	same, err := samePassword(ctx, tx, userID, newPassword)
+	if err != nil {
+		return "", err
+	}
+	if same {
+		return "", errSamePassword
+	}
 	hash, err := auth.HashPassword(newPassword)
 	if err != nil {
+		return "", err
+	}
+	if err := lockSignIns(ctx, tx, userID); err != nil {
 		return "", err
 	}
 	if _, err := tx.Exec(ctx, `
@@ -344,4 +359,24 @@ func (s *Server) redeemResetCode(ctx context.Context, email, code, newPassword s
 		return "", err
 	}
 	return userID, tx.Commit(ctx)
+}
+
+var errSamePassword = errors.New("new password must be different from the current password")
+
+// samePassword says whether newPassword is the one the account already has. A
+// reset must change it: cutOffPhones lifts the locks on saved passwords, which
+// is only safe once a saved password no longer works.
+func samePassword(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, userID, newPassword string) (bool, error) {
+	var hash string
+	err := q.QueryRow(ctx, `SELECT password_hash FROM users WHERE id = $1`, userID).Scan(&hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	same, _ := auth.VerifyPassword(newPassword, hash)
+	return same, nil
 }

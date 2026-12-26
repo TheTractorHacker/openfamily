@@ -520,6 +520,8 @@ class WatchBridge {
 
   final List<String> _seenCommandIds = <String>[];
   final Map<WatchCmd, DateTime> _lastRun = <WatchCmd, DateTime>{};
+  /// The SOS still on its way, so a second press reports what really happens to it.
+  Completer<bool>? _sosInFlight;
 
   bool get enabled => _enabled;
   bool get showPrivate => _showPrivate;
@@ -856,6 +858,11 @@ class WatchBridge {
       if (_started && !_clearPending && _signedIn) _onPresence(cmd, now);
       return;
     }
+    if (cmd.cmd == WatchCmd.sos && _sosInFlight != null) {
+      final bool sent = await _sosInFlight!.future;
+      _record(cmd, sent, sent ? 'An SOS was just sent.' : _commandFailed);
+      return;
+    }
     // Rate limits.
     final Duration gap = cmd.cmd == WatchCmd.sos ? sosCooldown : (cmd.cmd == WatchCmd.refresh ? minInterval : commandCooldown);
     final DateTime? prev = _lastRun[cmd.cmd];
@@ -864,6 +871,7 @@ class WatchBridge {
       return;
     }
     _lastRun[cmd.cmd] = now;
+    final Completer<bool>? sos = cmd.cmd == WatchCmd.sos ? _sosInFlight = Completer<bool>() : null;
     bool ok = true;
     String message = '';
     try {
@@ -888,11 +896,19 @@ class WatchBridge {
       }
     } catch (e) {
       ok = false;
-      message = e is ApiException && e.status == 429 ? 'Wait a minute and try again.' : "The phone could not do it. Check its connection.";
+      message = e is ApiException && e.status == 429 ? 'Wait a minute and try again.' : _commandFailed;
+    }
+    if (sos != null) {
+      // Nothing was sent, so the next press must try again, never answer "just sent".
+      if (!ok) _lastRun.remove(cmd.cmd);
+      _sosInFlight = null;
+      sos.complete(ok);
     }
     _source.invalidate();
     _record(cmd, ok, message);
   }
+
+  static const String _commandFailed = "The phone could not do it. Check its connection.";
 
   void _record(WatchCommand cmd, bool ok, String message) {
     _lastCommand = WatchCommandResult(id: cmd.id, cmd: cmd.cmd.name, ok: ok, at: _clock(), message: message);

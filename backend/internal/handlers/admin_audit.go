@@ -312,21 +312,25 @@ func (s *Server) AdminRevokeSession(w http.ResponseWriter, r *http.Request) {
 	}
 	var target string
 	err := s.Pool.QueryRow(r.Context(), `
-		SELECT user_id::text FROM refresh_sessions WHERE family_id = $1 AND revoked_at IS NULL LIMIT 1`, id).Scan(&target)
+		SELECT user_id::text FROM refresh_sessions WHERE family_id = $1 LIMIT 1`, id).Scan(&target)
 	if errors.Is(err, pgx.ErrNoRows) {
-		// No unrevoked row: unknown or already revoked.
 		writeError(w, http.StatusNotFound, "session not found")
 		return
 	}
+	n := 0
 	if err == nil {
 		if id == claims.SessionID && target == claims.UserID {
-			_, err = s.signOutOwnSession(r, target, id)
+			n, err = s.signOutOwnSession(r, target, id)
 		} else {
-			_, err = s.signOutSessions(r.Context(), []string{id}, endedByAdmin)
+			n, err = s.signOutSessions(r.Context(), []string{id}, endedByAdmin)
 		}
 	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to revoke session")
+		return
+	}
+	if n == 0 { // already revoked; its access token has stopped now as well
+		writeError(w, http.StatusNotFound, "session not found")
 		return
 	}
 	s.logAudit(r.Context(), claims.UserID, "", "admin.session_revoked",
@@ -345,7 +349,8 @@ func (s *Server) AdminRevokeSession(w http.ResponseWriter, r *http.Request) {
 //
 // Activity is the newest refresh token of the sign-in (the apps and the admin
 // panel rotate it every few minutes while in use) or the last report of its
-// phone, whichever is newer.
+// phone, whichever is newer. "inactive" only closes sign-ins, like the idle sweep;
+// all_except_current locks the phones out (see signOutSessions).
 func (s *Server) AdminBulkRevokeSessions(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.ClaimsFromContext(r.Context())
 	if claims == nil {
@@ -395,13 +400,14 @@ func (s *Server) AdminBulkRevokeSessions(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	// Families that qualify. The caller's own family is skipped unless asked.
-	const target = `
+	target := `
 		SELECT rs.family_id FROM refresh_sessions rs
 		WHERE ($1::uuid IS NULL OR rs.user_id = $1::uuid)
 		  AND ($3 OR rs.family_id <> $2)
 		GROUP BY rs.family_id, rs.user_id
 		HAVING bool_or(rs.used_at IS NULL AND rs.revoked_at IS NULL AND rs.expires_at > now())
-		   AND ($4 = 0 OR ` + sessionActiveAt + ` < now() - make_interval(days => $4))`
+		   AND ($4 = 0 OR ` + sessionActiveAt + ` < now() - make_interval(days => $4)
+		        AND NOT ` + maybeReportingSQL("$4") + `)`
 	args := []any{uid, claims.SessionID, req.IncludeCurrent, days}
 	if req.DryRun {
 		var n int
@@ -412,14 +418,27 @@ func (s *Server) AdminBulkRevokeSessions(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusOK, map[string]any{"count": n, "dry_run": true})
 		return
 	}
-	rows, err := s.Pool.Query(r.Context(), target, args...)
-	var fams []string
-	if err == nil {
-		fams, err = pgx.CollectRows(rows, pgx.RowTo[string])
-	}
 	n := 0
-	if err == nil {
-		n, err = s.signOutSessions(r.Context(), fams, endedByAdmin)
+	var err error
+	if days > 0 {
+		// Tidying up, not a lock-out: like the idle sweep, so a phone wrongly
+		// taken for inactive keeps reporting and signs in again by itself.
+		err = s.Pool.QueryRow(r.Context(), `
+			WITH t AS (`+target+`),
+			r AS (UPDATE refresh_sessions SET revoked_at = now()
+			      WHERE family_id IN (SELECT family_id FROM t) AND revoked_at IS NULL RETURNING family_id)
+			SELECT count(DISTINCT family_id) FROM r`, args...).Scan(&n)
+	} else {
+		// Twice: a phone that signed in again by itself while the first pass was
+		// starting has a new sign-in, which only the second pass sees.
+		for i := 0; i < 2 && err == nil; i++ {
+			var fams []string
+			if fams, err = collectIDs(s.Pool.Query(r.Context(), target, args...)); err == nil {
+				var open int
+				open, err = s.signOutSessions(r.Context(), fams, endedByAdmin)
+				n += open
+			}
+		}
 	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to revoke sessions")

@@ -516,9 +516,7 @@ func (s *Server) pushChatMessage(ctx context.Context, msg chatMessageOut) {
 		FROM devices d
 		JOIN live_circle_members cm ON cm.user_id = d.user_id AND cm.circle_id = $1
 		WHERE d.user_id <> $2
-		  AND ((d.platform = 'ios' AND d.push_token IS NOT NULL AND d.push_token <> '')
-		       OR (d.platform = 'android' AND d.unifiedpush_endpoint IS NOT NULL AND d.unifiedpush_endpoint <> '')
-		       OR (d.platform = 'android' AND d.push_transport = 'direct'))`,
+		  AND `+pushCapableDeviceSQL,
 		msg.CircleID, msg.SenderID)
 	if err != nil {
 		slog.Warn("chat push: list devices", "err", err)

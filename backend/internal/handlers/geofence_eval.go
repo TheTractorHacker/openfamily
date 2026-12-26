@@ -694,6 +694,7 @@ func (s *Server) redispatchFailedPushes(ctx context.Context) {
 		JOIN users tracked ON tracked.id = e.user_id
 		JOIN users recipient ON recipient.id = dev.user_id
 		WHERE d.push_sent = FALSE
+		  AND dev.ingest_key_suspended_at IS NULL
 		  AND d.push_attempts < $1
 		  AND g.enabled = TRUE
 		  AND ((g.family_id IS NOT NULL
@@ -761,7 +762,7 @@ func (s *Server) dispatchGeofencePush(eventID, trackedUserID, placeName, eventTy
 			SELECT d.device_id, dev.platform, dev.push_token, dev.unifiedpush_endpoint, dev.user_id, dev.push_transport
 			FROM geofence_event_devices d
 			JOIN devices dev ON dev.id = d.device_id
-			WHERE d.event_id = $1 AND d.push_sent = FALSE`,
+			WHERE d.event_id = $1 AND d.push_sent = FALSE AND dev.ingest_key_suspended_at IS NULL`,
 			eventID)
 		if err != nil {
 			slog.Error("geofence: load devices for push", "err", err)
@@ -983,8 +984,13 @@ func (s *Server) dispatchWithRetry(ctx context.Context, n push.Notification) err
 	return lastErr
 }
 
-// pushCapableDeviceSQL selects devices (alias d) that can receive a push.
-const pushCapableDeviceSQL = `((d.platform = 'ios' AND d.push_token IS NOT NULL AND d.push_token <> '')
+// pushCapableDeviceSQL selects devices (alias d) that may receive a push: they
+// have a push address and were not signed out. Every recipient query uses it: a
+// phone shows a push without being signed in, so a signed-out one must get none.
+const pushCapableDeviceSQL = `(d.ingest_key_suspended_at IS NULL AND ` + pushAddressSQL + `)`
+
+// pushAddressSQL is true for a device (alias d) with a push address.
+const pushAddressSQL = `((d.platform = 'ios' AND d.push_token IS NOT NULL AND d.push_token <> '')
 		       OR (d.platform = 'android' AND d.unifiedpush_endpoint IS NOT NULL AND d.unifiedpush_endpoint <> '')
 		       OR (d.platform = 'android' AND d.push_transport = 'direct'))`
 

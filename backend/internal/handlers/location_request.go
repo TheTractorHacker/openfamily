@@ -244,6 +244,7 @@ func (s *Server) androidPushEndpoints(ctx context.Context, userID string) ([]str
 		SELECT unifiedpush_endpoint
 		FROM devices
 		WHERE user_id = $1
+		  AND ingest_key_suspended_at IS NULL
 		  AND platform = 'android'
 		  AND unifiedpush_endpoint IS NOT NULL
 		  AND unifiedpush_endpoint <> ''
@@ -271,6 +272,7 @@ func (s *Server) iosPushTokens(ctx context.Context, userID string) ([]string, er
 		SELECT push_token
 		FROM devices
 		WHERE user_id = $1
+		  AND ingest_key_suspended_at IS NULL
 		  AND platform = 'ios'
 		  AND push_token IS NOT NULL
 		  AND push_token <> ''

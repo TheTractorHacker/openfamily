@@ -84,8 +84,9 @@ func NewDirectBroker(pool *pgxpool.Pool) *DirectBroker {
 
 // DirectConn is one live device stream.
 type DirectConn struct {
-	UserID   string
-	DeviceID string
+	UserID    string
+	DeviceID  string
+	SessionID string // sign-in of the bearer token it was opened with; "" for a device key
 
 	wake   chan struct{}
 	done   chan struct{}
@@ -121,6 +122,12 @@ func (c *DirectConn) Close() {
 // device replaces (closes) the first, so a flapping client never counts twice.
 // A user already at MaxConnsPerUser distinct devices gets ErrTooManyConnections.
 func (b *DirectBroker) Connect(userID, deviceID string) (*DirectConn, error) {
+	return b.ConnectSession(userID, deviceID, "")
+}
+
+// ConnectSession is Connect for a stream opened with an access token of the
+// given sign-in, so that CloseSession can find it.
+func (b *DirectBroker) ConnectSession(userID, deviceID, sessionID string) (*DirectConn, error) {
 	b.mu.Lock()
 	old := b.conns[deviceID]
 	if old == nil {
@@ -135,7 +142,7 @@ func (b *DirectBroker) Connect(userID, deviceID string) (*DirectConn, error) {
 			return nil, ErrTooManyConnections
 		}
 	}
-	c := &DirectConn{UserID: userID, DeviceID: deviceID, wake: make(chan struct{}, 1), done: make(chan struct{}), broker: b}
+	c := &DirectConn{UserID: userID, DeviceID: deviceID, SessionID: sessionID, wake: make(chan struct{}, 1), done: make(chan struct{}), broker: b}
 	b.conns[deviceID] = c
 	b.mu.Unlock()
 	if old != nil {
@@ -170,13 +177,25 @@ func (b *DirectBroker) CloseDevice(deviceID string) {
 
 // CloseUser drops every stream of a user (logout, password change).
 func (b *DirectBroker) CloseUser(userID string) {
+	b.closeWhere(func(c *DirectConn) bool { return c.UserID == userID })
+}
+
+// CloseSession drops the streams opened with an access token of one sign-in.
+func (b *DirectBroker) CloseSession(userID, sessionID string) {
+	if sessionID == "" {
+		return
+	}
+	b.closeWhere(func(c *DirectConn) bool { return c.UserID == userID && c.SessionID == sessionID })
+}
+
+func (b *DirectBroker) closeWhere(match func(*DirectConn) bool) {
 	if b == nil {
 		return
 	}
 	b.mu.Lock()
 	var cs []*DirectConn
 	for _, c := range b.conns {
-		if c.UserID == userID {
+		if match(c) {
 			cs = append(cs, c)
 		}
 	}

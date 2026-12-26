@@ -75,7 +75,8 @@ void main() {
       return http.Response('{"error":"expired"}', 401);
     });
     await http.runWithClient(() async {
-      await expectLater(ApiClient.get('/family'), throwsA(isA<ApiException>().having((ApiException e) => e.status, 'status', 0)));
+      // A POST: a GET retries a timeout after a random pause, and by then the late answer may already be saved.
+      await expectLater(ApiClient.post('/family', body: <String, dynamic>{}), throwsA(isA<ApiException>().having((ApiException e) => e.status, 'status', 0)));
       await Future<void>.delayed(const Duration(milliseconds: 800));
     }, () => c);
     final SharedPreferences prefs = await SharedPreferences.getInstance();

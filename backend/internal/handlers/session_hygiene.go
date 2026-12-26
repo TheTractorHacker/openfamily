@@ -3,11 +3,15 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/TheTractorHacker/openfamily/backend/internal/middleware"
+	"github.com/TheTractorHacker/openfamily/backend/internal/models"
 )
 
 // Sign-in hygiene: an app install that signs in again replaces its previous
@@ -48,29 +52,78 @@ const sessionActiveAt = `GREATEST(max(rs.created_at), (
 	  AND d.ingest_key_hash IS NOT NULL AND d.ingest_key_suspended_at IS NULL
 	  AND (d.ingest_key_expires_at IS NULL OR d.ingest_key_expires_at > now())))`
 
-// tagSessionClient stores the client key on a fresh sign-in, revokes the
-// user's older sign-ins from the same install, and trims the oldest ones when
-// the user is over the per-user cap. Best effort: never blocks login.
-func (s *Server) tagSessionClient(r *http.Request, userID, jti string) {
-	if s.Pool == nil {
-		return
+// maybeReportingSQL is true for a sign-in of the app that has no linked device
+// while the user has a phone, not linked to any install yet, that reported in the
+// last $1 days: they may belong together, so the sign-in is not called idle. Same
+// use as sessionActiveAt, with the days as the given placeholder.
+func maybeReportingSQL(days string) string {
+	return `(` + phoneAppSQL + `
+	  AND NOT EXISTS (SELECT 1 FROM devices x WHERE x.user_id = rs.user_id AND x.install_id <> '' AND x.install_id = max(rs.client_key))
+	  AND EXISTS (SELECT 1 FROM devices d WHERE d.user_id = rs.user_id AND d.install_id = '' AND d.platform <> 'web'
+	    AND d.ingest_key_hash IS NOT NULL AND d.ingest_key_suspended_at IS NULL
+	    AND (d.ingest_key_expires_at IS NULL OR d.ingest_key_expires_at > now())
+	    AND d.last_seen >= now() - make_interval(days => ` + days + `)))`
+}
+
+// openSession opens a sign-in for somebody whose credentials were just checked.
+// mode says where they came from (see savedPasswordRefused). The check for a
+// signed-out phone and the new sign-in are one step with respect to every
+// sign-out (lockSignIns): either the sign-out comes first and is seen here, or it
+// finds the new sign-in. The error covers credentials changed in the meantime.
+func (s *Server) openSession(r *http.Request, user models.User, mode string) (jti string, refused bool, err error) {
+	if jti, err = newTokenID(); err != nil {
+		return "", false, err
 	}
 	ctx := r.Context()
+	max := s.loadSecuritySettings(ctx).MaxSessionsPerUser
+	err = s.withSignInLock(ctx, user.ID, func(tx pgx.Tx) error {
+		var version int
+		if err := tx.QueryRow(ctx, `SELECT token_version FROM users WHERE id = $1`, user.ID).Scan(&version); err != nil {
+			return err
+		}
+		if version != user.TokenVersion {
+			return errors.New("credentials changed during sign-in")
+		}
+		if refused, err = savedPasswordRefused(ctx, tx, user.ID, installIDHeader(r), mode); err != nil || refused {
+			return err
+		}
+		if err := createRefreshSession(ctx, tx, user.ID, jti, time.Now().Add(s.TM.RefreshTTL())); err != nil {
+			return err
+		}
+		if err := tagSession(r, tx, jti); err != nil {
+			return err
+		}
+		return tagSessionClient(r, tx, user.ID, jti, max)
+	})
+	return jti, refused, err
+}
+
+// tagSessionClient stores the client key on a fresh sign-in, revokes the
+// user's older sign-ins from the same install, lifts that install's lock, and trims
+// the oldest sign-ins when the user has more than max. The caller holds lockSignIns
+// and has passed savedPasswordRefused.
+func tagSessionClient(r *http.Request, tx pgx.Tx, userID, jti string, max int) error {
+	ctx := r.Context()
 	if key := installIDHeader(r); key != "" {
-		_, _ = s.Pool.Exec(ctx, `UPDATE refresh_sessions SET client_key = $2 WHERE jti = $1`, jti, key)
+		if _, err := tx.Exec(ctx, `UPDATE refresh_sessions SET client_key = $2 WHERE jti = $1`, jti, key); err != nil {
+			return err
+		}
 		// By FAMILY: refresh tokens rotate (new jti, same family), so every
 		// row of every older family from this install is revoked, not only
 		// the row that happens to carry the key.
-		_, _ = s.Pool.Exec(ctx, `
+		if _, err := tx.Exec(ctx, `
 			UPDATE refresh_sessions SET revoked_at = now()
 			WHERE user_id = $1 AND revoked_at IS NULL
 			  AND family_id IN (SELECT family_id FROM refresh_sessions WHERE user_id = $1 AND client_key = $2)
-			  AND family_id <> (SELECT family_id FROM refresh_sessions WHERE jti = $3)`, userID, key, jti)
+			  AND family_id <> (SELECT family_id FROM refresh_sessions WHERE jti = $3)`, userID, key, jti); err != nil {
+			return err
+		}
 		// Somebody proved who they are on this install: the lock is served.
-		_, _ = s.Pool.Exec(ctx, `DELETE FROM sign_in_locks WHERE user_id = $1 AND install_id = $2`, userID, key)
+		if _, err := tx.Exec(ctx, `DELETE FROM sign_in_locks WHERE user_id = $1 AND install_id = $2`, userID, key); err != nil {
+			return err
+		}
 	}
-	max := s.loadSecuritySettings(ctx).MaxSessionsPerUser
-	_, _ = s.Pool.Exec(ctx, `
+	_, err := tx.Exec(ctx, `
 		UPDATE refresh_sessions SET revoked_at = now()
 		WHERE revoked_at IS NULL AND user_id = $1 AND family_id IN (
 		  SELECT rs.family_id FROM refresh_sessions rs
@@ -78,10 +131,11 @@ func (s *Server) tagSessionClient(r *http.Request, userID, jti string) {
 		  GROUP BY rs.family_id, rs.user_id
 		  HAVING bool_or(rs.used_at IS NULL AND rs.revoked_at IS NULL AND rs.expires_at > now())
 		  ORDER BY `+sessionActiveAt+` DESC OFFSET $2)`, userID, max)
+	return err
 }
 
 // SweepIdleSessions revokes sign-ins with no activity (sessionActiveAt) for
-// idle days.
+// idle days, except those that may belong to a reporting phone.
 func (s *Server) SweepIdleSessions(ctx context.Context) (int64, error) {
 	days := s.loadSecuritySettings(ctx).SessionIdleDays
 	tag, err := s.Pool.Exec(ctx, `
@@ -90,7 +144,8 @@ func (s *Server) SweepIdleSessions(ctx context.Context) (int64, error) {
 		  SELECT rs.family_id FROM refresh_sessions rs
 		  GROUP BY rs.family_id, rs.user_id
 		  HAVING max(rs.created_at) < now() - make_interval(days => $1)
-		     AND `+sessionActiveAt+` < now() - make_interval(days => $1))`, days)
+		     AND `+sessionActiveAt+` < now() - make_interval(days => $1)
+		     AND NOT `+maybeReportingSQL("$1")+`)`, days)
 	if err != nil {
 		return 0, err
 	}

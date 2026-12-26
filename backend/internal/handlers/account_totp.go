@@ -190,7 +190,7 @@ func (s *Server) rekeyAdminSession(w http.ResponseWriter, r *http.Request, userI
 		return tokenPair{}, false
 	}
 	s.dropUserSockets(userID)
-	s.tagSession(r, jti)
+	_ = tagSession(r, s.Pool, jti)
 	return s.mintTokens(w, user, jti, auth.AMRTOTP)
 }
 

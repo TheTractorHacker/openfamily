@@ -226,9 +226,7 @@ func (s *Server) pushRecipientsRender(ctx context.Context, familyID string, extr
 		FROM devices d
 		JOIN users u ON u.id = d.user_id
 		WHERE (u.family_id = $1::uuid OR u.id::text = ANY($3::text[])) AND u.id <> $2
-		  AND ((d.platform = 'ios' AND d.push_token IS NOT NULL AND d.push_token <> '')
-		       OR (d.platform = 'android' AND d.unifiedpush_endpoint IS NOT NULL AND d.unifiedpush_endpoint <> '')
-		       OR (d.platform = 'android' AND d.push_transport = 'direct'))
+		  AND `+pushCapableDeviceSQL+`
 		ORDER BY u.id, d.id`,
 		fam, senderID, extra)
 	if err != nil {

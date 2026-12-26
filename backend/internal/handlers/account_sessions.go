@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/TheTractorHacker/openfamily/backend/internal/auth"
@@ -21,18 +22,17 @@ type sessionOut struct {
 }
 
 // tagSession records the client's User-Agent and app install on a freshly
-// created refresh family. Best effort: a failure never blocks login.
-func (s *Server) tagSession(r *http.Request, jti string) {
-	if s.Pool == nil {
-		return
-	}
+// created refresh family.
+func tagSession(r *http.Request, db execer, jti string) error {
 	ua := r.UserAgent()
 	if len(ua) > maxUserAgentLen {
 		ua = ua[:maxUserAgentLen]
 	}
-	_, _ = s.Pool.Exec(r.Context(), `
+	ua = strings.ToValidUTF8(ua, "") // the database refuses anything else
+	_, err := db.Exec(r.Context(), `
 		UPDATE refresh_sessions SET user_agent = $2, client_key = COALESCE(client_key, NULLIF($3, ''))
 		WHERE jti = $1`, jti, ua, installIDHeader(r))
+	return err
 }
 
 // ListSessions returns the caller's active refresh-token families (one per

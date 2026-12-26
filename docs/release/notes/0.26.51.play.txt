@@ -1,1 +1,1 @@
-Security fixes: signing out a lost phone now works at once, logging out ends only that phone, and phones that are still reporting are no longer signed out for being unopened.
+Security fixes: signing out a lost phone now works at once (for a very old phone, use Log out everywhere), logging out ends only that phone, and phones that are still reporting are no longer signed out for being unopened. After a password change, sign in again on your other phones: until then they get no alerts, not even SOS. A failed SOS from a watch can now be retried at once.

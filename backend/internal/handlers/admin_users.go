@@ -283,6 +283,15 @@ func (s *Server) AdminResetUserPassword(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("password must be %d-%d characters", minPasswordLength, auth.MaxPasswordLength))
 		return
 	}
+	same, err := samePassword(r.Context(), s.Pool, userID, req.Password)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to reset password")
+		return
+	}
+	if same {
+		writeError(w, http.StatusBadRequest, errSamePassword.Error())
+		return
+	}
 	hash, err := auth.HashPassword(req.Password)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to hash password")
@@ -301,6 +310,10 @@ func (s *Server) AdminResetUserPassword(w http.ResponseWriter, r *http.Request) 
 	}
 	if err := s.revokeCredentialArtifacts(r.Context(), userID); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to revoke sessions, device keys and share links")
+		return
+	}
+	if err := s.cutOffPhones(r.Context(), userID); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to revoke device keys")
 		return
 	}
 	s.dropUserSockets(userID)

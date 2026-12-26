@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -39,7 +40,9 @@ type refreshStore interface {
 	// already-issued successor when the same token is presented again within
 	// refreshIdempotentWindow (several parts of one app refreshing at once).
 	Rotate(ctx context.Context, userID, oldJTI, newJTI string, expires time.Time) (rotateOutcome, string, error)
-	// Purge deletes long-expired rows.
+	// Purge deletes long-expired rows, but keeps for a year the last token of a
+	// sign-in that was ended remotely: a phone turning up later is then still
+	// recognised as signed out (see Server.refuseRefresh).
 	Purge(ctx context.Context) error
 }
 
@@ -77,7 +80,16 @@ const refreshIdempotentMax = 8
 type pgRefreshStore struct{ pool *pgxpool.Pool }
 
 func (p pgRefreshStore) Create(ctx context.Context, userID, jti string, expires time.Time) error {
-	_, err := p.pool.Exec(ctx, `
+	return createRefreshSession(ctx, p.pool, userID, jti, expires)
+}
+
+// execer is the pool or a transaction.
+type execer interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+func createRefreshSession(ctx context.Context, db execer, userID, jti string, expires time.Time) error {
+	_, err := db.Exec(ctx, `
 		INSERT INTO refresh_sessions (jti, family_id, user_id, expires_at)
 		VALUES ($1, $1, $2, $3)`, jti, userID, expires)
 	return err
@@ -185,6 +197,7 @@ func (p pgRefreshStore) Rotate(ctx context.Context, userID, oldJTI, newJTI strin
 }
 
 func (p pgRefreshStore) Purge(ctx context.Context) error {
-	_, err := p.pool.Exec(ctx, `DELETE FROM refresh_sessions WHERE expires_at < now() - interval '1 day'`)
+	_, err := p.pool.Exec(ctx, `DELETE FROM refresh_sessions WHERE expires_at < now() - interval '1 day'
+		AND (used_at IS NOT NULL OR ended_by IS NULL OR ended_by IN ('logout', 'password') OR expires_at < now() - interval '1 year')`)
 	return err
 }
