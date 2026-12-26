@@ -237,7 +237,7 @@ void main() {
           _wrap(IssueResetCodeScreen(selfId: 'me', api: api)));
       await tester.pumpAndSettle();
       expect(find.text('Me'), findsNothing);
-      await tester.tap(find.text('Issue code'));
+      await tester.tap(find.text('New code'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(DsPillButton, 'Issue code'));
       await tester.pumpAndSettle();

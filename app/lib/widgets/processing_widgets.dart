@@ -44,19 +44,19 @@ class ProcessingCopy {
       'afterwards. Backups and anything already exported cannot be deleted.';
 
   static const String requiredTitle = 'Require server processing?';
-  static const String requiredBody =
-      'Everyone\'s phone sends its location to your Orbitly server for processing. Members cannot turn it off.\n\n'
-      'Each member\'s own phone signs this by itself the next time it runs; nobody is asked and a phone '
-      'that has not switched over yet cannot send positions until it has (check-ins, events and chat are not affected). Members see a notice that '
-      'you require it. Every change is a signed entry in the key log that all members can see.\n\n$operatorCanRead';
+  static const String requiredLead =
+      'Everyone\'s phone sends its location to your server for processing. Members cannot turn it off.';
+  static const List<String> requiredPoints = <String>[
+    'Each member\'s own phone signs this by itself the next time it runs. Nobody is asked.',
+    'A phone that has not switched over yet cannot send positions until it has. Check-ins, events and chat are not affected.',
+    'Members see a notice that you require it.',
+    'Every change is a signed entry in the key log that all members can see.',
+  ];
 
   /// The one owner switch on the circle settings screen.
   static const String requireSwitchTitle = 'Require server processing';
   static const String requireSwitchBody =
       'Everyone\'s phone sends its location to your Orbitly server for processing. Members cannot turn it off.';
-
-  /// The one line under the owner switch; [requireSwitchBody] is behind its (i).
-  static const String requireSwitchShort = 'Location goes to your server. Members cannot turn it off.';
 
   /// What a member sees when the admin requires it.
   static const String requiredNoticeTitle = 'Your family admin requires server processing.';
@@ -72,29 +72,34 @@ class ProcessingCopy {
 
   // ---- member: opt out / opt in
   static const String optOutTitle = 'Keep your data on your phone only?';
-  static const String optOutBody =
-      'Your location stays encrypted. The server will no longer be able to read it. Your phone will do the work instead:\n'
-      '- It may use more battery and some mobile data.\n'
-      '- Trips, driving reports and weekly summaries are calculated on your phone and shared with the circle once your '
-      'phone has done it. They can arrive late if your phone is off.\n'
-      '- Some things are only as good as your phone can compute them, and some will be limited: place names, the admin '
-      'map, live-share links, "request location" when your phone is asleep, and the server\'s Dawarich export will not '
-      'include you.\n\n'
-      'Others in the circle can still see your data. $metadata\n\n$multiCircle';
+  static const String optOutIntro =
+      'Your location stays encrypted. The server will no longer be able to read it. Your phone will do the work instead:';
+  static const List<String> optOutPoints = <String>[
+    'It may use more battery and some mobile data.',
+    'Trips, driving reports and weekly summaries are calculated on your phone and shared with the circle once your '
+        'phone has done it. They can arrive late if your phone is off.',
+    'Some things are only as good as your phone can compute them, and some will be limited: place names, the admin '
+        'map, live-share links, "request location" when your phone is asleep, and the server\'s Dawarich export will not '
+        'include you.',
+  ];
+  static const String optOutAfter = 'Others in the circle can still see your data. $metadata\n\n$multiCircle';
   static const String deleteCopiesLabel =
       'Also delete my existing copies from the server (recommended). Backups and anything already exported cannot be deleted.';
 
   static const String optInTitle = 'Let the server process your data?';
-  static const String optInBody =
-      'The server will be able to read your location, trips and driving data and stores a readable copy. This turns on the '
-      'admin map, history, trips, driving reports and weekly summaries without using your phone to compute them. '
-      '$operatorCanRead\n\nYou can switch back at any time. Copies the server already made stay until you delete them.';
+  static const String optInLead =
+      'The server will be able to read your location, trips and driving data, and it stores a readable copy.';
+  static const String optInGives =
+      'This turns on the admin map, history, trips, driving reports and weekly summaries without using your phone to compute them.';
+  static const String optInBack =
+      'You can switch back at any time. Copies the server already made stay until you delete them.';
 
   static const String phoneWorkNote =
       'Your phone computes trips, driving reports and weekly summaries and shares them sealed. It may use more battery and '
       'some mobile data, and results can arrive late if your phone is off.';
 
-  static const String adminOnly = 'Only a circle admin can change these settings. You can see them here, and you decide for your own data below.';
+  static const String adminOnly = 'Only a circle admin can change these settings. You can see them here, and you decide for your own data under "My data" '
+      'on the Server processing page.';
 
   // ---- legacy upgrade
   static const String upgradeTitle = 'Upgrade this circle?';
@@ -125,24 +130,18 @@ class ProcessingBadgeChip extends StatelessWidget {
   final ProcessingBadge badge;
 
   @override
-  Widget build(BuildContext context) {
-    switch (badge) {
-      case ProcessingBadge.serverAssisted:
-        return const DsStatusChip(label: 'Processed by server', icon: Icons.dns_outlined, color: AppColors.accentInk);
-      case ProcessingBadge.phoneOnly:
-        return const DsStatusChip(label: 'Phone only', icon: Icons.smartphone, color: AppColors.sky);
-      case ProcessingBadge.unverified:
-        return const DsStatusChip(label: 'Not confirmed', icon: Icons.help_outline, color: AppColors.statusRed);
-    }
-  }
+  Widget build(BuildContext context) => switch (badge) {
+        ProcessingBadge.serverAssisted => const DsBadge('Processed by server', tone: DsBadgeTone.accent),
+        ProcessingBadge.phoneOnly => const DsBadge('Phone only', tone: DsBadgeTone.info),
+        ProcessingBadge.unverified => const DsBadge('Not confirmed', tone: DsBadgeTone.danger),
+      };
 }
 
 /// Neutral chip for a member whose phone is still switching over to what the admin requires (its positions wait until it has).
 class CatchingUpChip extends StatelessWidget {
   const CatchingUpChip({super.key});
   @override
-  Widget build(BuildContext context) =>
-      const DsStatusChip(label: ProcessingCopy.catchingUp, icon: Icons.sync, color: AppColors.statusGrey);
+  Widget build(BuildContext context) => const DsBadge(ProcessingCopy.catchingUp);
 }
 
 /// The words of a lane chip (true = server), for a second line where a chip would not fit.
@@ -259,32 +258,26 @@ class ComputedOnPhoneNote extends StatelessWidget {
   }
 }
 
-/// A bordered explanation block with an icon.
+/// An explanation block with an icon: blue, or amber / red when [color] is the warning or the danger colour.
 class ProcessingNote extends StatelessWidget {
-  const ProcessingNote({super.key, required this.icon, required this.text, this.color, this.noteKey});
+  const ProcessingNote({super.key, required this.icon, required this.text, this.title, this.color, this.noteKey});
   final IconData icon;
+  final String? title;
   final String text;
   final Color? color;
   final Key? noteKey;
 
   @override
-  Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return Container(
-      key: noteKey,
-      padding: const EdgeInsets.all(AppSpace.md),
-      decoration: BoxDecoration(
-        color: (color ?? cs.surfaceContainerHighest).withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        border: Border.all(color: cs.outlineVariant),
-      ),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-        Icon(icon, size: 20, color: cs.onSurfaceVariant),
-        const SizedBox(width: AppSpace.sm),
-        Expanded(child: Text(text, style: AppType.secondary.copyWith(color: cs.onSurface))),
-      ]),
-    );
-  }
+  Widget build(BuildContext context) => DsNotice(
+        key: noteKey,
+        tone: color == AppColors.statusOrange
+            ? DsNoticeTone.warning
+            : (color == AppColors.statusRed || color == AppColors.sosRed ? DsNoticeTone.danger : DsNoticeTone.info),
+        icon: icon,
+        lineHeight: 19 / 13,
+        title: title,
+        message: text,
+      );
 }
 
 /// A load or action failure of the server processing screens, in plain words: what went wrong and what to do.

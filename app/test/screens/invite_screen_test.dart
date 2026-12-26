@@ -66,7 +66,7 @@ void main() {
     expect(find.text('4AL52AWU'), findsOneWidget);
     expect(find.text('Copy code'), findsOneWidget);
     expect(shares, 0, reason: 'creating must not open the share sheet');
-    await t.tap(find.text('Share code'));
+    await t.tap(find.text('Share invite'));
     await t.pumpAndSettle();
     expect(shares, 1);
   });
@@ -80,7 +80,7 @@ void main() {
     )));
     await t.tap(find.text('Create invite code'));
     await t.pumpAndSettle();
-    await t.tap(find.text('Share code'));
+    await t.tap(find.text('Share invite'));
     await t.pumpAndSettle();
     expect(find.text('ABCD2345'), findsOneWidget);
     expect(find.textContaining('Could not open the share sheet'),
@@ -152,7 +152,7 @@ void _qrTests() {
     await t.pumpAndSettle();
     expect(find.byType(QrImageView), findsOneWidget);
     expect(find.byKey(const Key('invite-qr-slot')), findsOneWidget);
-    await t.tap(find.text('Share code'));
+    await t.tap(find.text('Share invite'));
     await t.pumpAndSettle();
     expect(shared, contains('https://family.example.com/join/ABCD2345'));
   });

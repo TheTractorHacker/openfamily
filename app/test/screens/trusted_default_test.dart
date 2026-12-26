@@ -45,7 +45,7 @@ void main() {
           builder: (BuildContext c) => TextButton(
             onPressed: () async {
               result = await showDialog<PrivateModeChoice>(
-                  context: c, builder: (_) => const PrivateModeChoiceDialog(message: 'msg'));
+                  context: c, builder: (_) => const PrivateModeChoiceDialog());
               closed = true;
             },
             child: const Text('open'),
@@ -159,7 +159,11 @@ void main() {
                 service: alice,
                 laneFacts: (String id) async => c.$1)));
         await settle(t);
-        expect(find.descendant(of: find.byKey(const Key('processing-row')), matching: find.text(c.$2)), findsOneWidget, reason: c.$2);
+        expect(
+            find.descendant(
+                of: find.byKey(const Key('processing-row')), matching: find.text('${c.$2}. Where your data is processed.')),
+            findsOneWidget,
+            reason: c.$2);
       }
       expect(find.text('Server or phone only'), findsNothing);
       expect(processingRowSubtitle(legacy: true, facts: (status: LaneStatus.serverAssisted, assist: true)), 'Old mode: the server can read it');

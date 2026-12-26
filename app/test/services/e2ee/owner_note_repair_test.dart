@@ -12,6 +12,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openfamily/widgets/ds/ds.dart';
 import 'package:openfamily/models/circle.dart';
 import 'package:openfamily/screens/encryption_keys_screen.dart';
 import 'package:openfamily/services/diagnostics/diag_model.dart';
@@ -587,7 +588,7 @@ void main() {
 
       // The server is back: "Try again" re-runs the check AND the repair.
       api.online = true;
-      await t.tap(find.text('Try again'));
+      await t.tap(find.widgetWithText(DsPillButton, 'Try again'));
       await t.pumpAndSettle();
       expect(find.byKey(const Key('keys-repair-title')), findsNothing);
       expect(utf8.decode(v.data['identity_user']!), uA);
@@ -608,7 +609,7 @@ void main() {
       expect(find.textContaining("note of this phone's id"), findsWidgets);
       expect(find.textContaining('Open Encryption keys'), findsNothing);
       expect(find.byKey(const Key('keys-repair-owner')), findsNothing);
-      expect(find.text('Try again'), findsOneWidget);
+      expect(find.widgetWithText(DsPillButton, 'Try again'), findsOneWidget);
       expect(find.byKey(const Key('keys-repair-reset')), findsOneWidget);
     });
   });

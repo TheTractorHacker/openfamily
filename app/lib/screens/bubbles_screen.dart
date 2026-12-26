@@ -4,6 +4,7 @@ import '../models/bubble.dart';
 import '../services/bubble_service.dart';
 import '../services/sharing_service.dart' show formatTimeLeft;
 import '../theme/app_theme.dart';
+import '../widgets/circle_ds.dart';
 import '../widgets/ds/ds.dart';
 
 /// The caller's active Bubbles, each with a cancel action, plus the Bubbles
@@ -66,72 +67,63 @@ class _BubblesScreenState extends State<BubblesScreen> {
   @override
   Widget build(BuildContext context) {
     final BubbleList? l = _list;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Bubbles')),
-      body: SafeArea(
-        child: l == null
-            ? Center(
-                child: _error != null
-                    ? Padding(
-                        padding: const EdgeInsets.all(AppSpace.xl),
-                        child: DsMessage(_error!),
-                      )
-                    : const CircularProgressIndicator(),
-              )
-            : ListView(
-                padding: const EdgeInsets.all(AppSpace.xl),
-                children: <Widget>[
-                  if (_error != null) DsMessage(_error!),
-                  if (l.mine.isEmpty && l.aboutMe.isEmpty)
-                    const DsEmptyState(
-                      icon: Icons.bubble_chart_outlined,
-                      title: 'No active Bubbles',
-                      message: 'Open a person in People and tap Create Bubble '
-                          'to be alerted when they leave a place.',
-                    ),
-                  if (l.mine.isNotEmpty)
-                    DsRowGroup(children: <Widget>[
-                      for (final Bubble b in l.mine) _mineRow(b),
-                    ]),
-                  if (l.aboutMe.isNotEmpty) ...<Widget>[
-                    const SizedBox(height: AppSpace.xl),
-                    const Text('Around you', style: AppType.title),
-                    const SizedBox(height: AppSpace.sm),
-                    DsRowGroup(children: <Widget>[
-                      for (final BubbleAboutMe a in l.aboutMe)
-                        DsListRow(
-                          leading: DsListRow.iconTile(context, Icons.visibility_outlined),
-                          title: '${a.creatorName} has a Bubble around you',
-                          subtitle: formatTimeLeft(a.expiresAt.difference(_now)),
-                        ),
-                    ]),
-                  ],
-                ],
-              ),
-      ),
+    return DsScreen(
+      title: 'Bubbles',
+      children: <Widget>[
+        const CircleNote('A Bubble alerts you when someone leaves the spot they are at now.'),
+        if (_error != null) DsMessage(_error!, topGap: 0),
+        if (l == null) ...<Widget>[
+          if (_error == null)
+            const DsSkeletonList(rows: 2)
+          else
+            DsButton.secondary(label: 'Try again', icon: OrbIcons.refresh, height: 48, onPressed: _load),
+        ] else ...<Widget>[
+          if (l.mine.isEmpty && l.aboutMe.isEmpty) ...<Widget>[
+            const DsGap(20),
+            const DsEmptyState(icon: OrbIcons.bubbles, title: 'No active Bubbles'),
+          ],
+          if (l.mine.isNotEmpty) ...<Widget>[
+            ...circleSection('Your Bubbles'),
+            DsRowGroup(metrics: DsRowMetrics.roomy, children: <Widget>[
+              for (final Bubble b in l.mine) _mineRow(b),
+            ]),
+          ],
+          if (l.aboutMe.isNotEmpty) ...<Widget>[
+            ...circleSection('Around you'),
+            DsRowGroup(metrics: DsRowMetrics.roomy, children: <Widget>[
+              for (final BubbleAboutMe a in l.aboutMe)
+                DsListRow(
+                  leading: circleTile(context, OrbIcons.eyeRound),
+                  title: '${a.creatorName} has a Bubble around you',
+                  subtitle: formatTimeLeft(a.expiresAt.difference(_now)),
+                ),
+            ]),
+          ],
+          const CircleNote('You are told who made a Bubble around you and how long it lasts, never where it is.'),
+          const DsNotice(
+            icon: OrbIcons.info,
+            lineHeight: 19 / 13,
+            title: 'Make a new Bubble',
+            message: 'Open a person and tap Create Bubble.',
+          ),
+        ],
+      ],
     );
   }
 
   Widget _mineRow(Bubble b) {
     return DsListRow(
-      leading: DsListRow.iconTile(
-        context,
-        Icons.bubble_chart_outlined,
-        color: BrandTheme.of(context).accentInk,
-      ),
+      leading: CirclePersonAvatar(id: b.subjectId, name: b.subjectName),
       title: b.subjectName,
-      subtitle: '${formatBubbleRadius(b.radiusM)} · '
-          '${formatTimeLeft(b.expiresAt.difference(_now))}',
+      subtitle: '${formatBubbleRadius(b.radiusM)} around them \u00B7 ${formatTimeLeft(b.expiresAt.difference(_now))}',
       semanticLabel: 'Bubble around ${b.subjectName}',
       trailing: _cancelling == b.id
-          ? const SizedBox(
-              width: 24,
-              height: 24,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : TextButton(
-              onPressed: () => _cancel(b),
-              child: const Text('Cancel'),
+          ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
+          : DsButton.small(
+              padding: kCircleSmallPadding,
+              label: 'Cancel',
+              semanticLabel: 'Cancel the Bubble around ${b.subjectName}',
+              onPressed: _cancelling == null ? () => _cancel(b) : null,
             ),
     );
   }

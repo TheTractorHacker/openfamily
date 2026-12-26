@@ -8,6 +8,7 @@ import '../services/e2ee/e2ee_crypto.dart';
 import '../services/e2ee/e2ee_models.dart';
 import '../services/e2ee/e2ee_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/circle_ds.dart';
 import '../widgets/ds/ds.dart';
 import 'encryption_widgets.dart';
 import 'security_widgets.dart';
@@ -17,6 +18,14 @@ String viewerKindLabel(String? kind) => switch (kind) {
       'web' => 'Web viewer (browser)',
       'service' => 'Dawarich bridge (server process)',
       'server' => 'Orbitly server (can read the circle)',
+      _ => 'Phone',
+    };
+
+/// The same in a list, where the long form does not fit.
+String viewerKindShort(String? kind) => switch (kind) {
+      'web' => 'Web viewer',
+      'service' => 'Bridge',
+      'server' => 'Orbitly server',
       _ => 'Phone',
     };
 
@@ -222,203 +231,268 @@ class _ViewerApprovalScreenState extends State<ViewerApprovalScreen> {
     return '${l.year}-${two(l.month)}-${two(l.day)} ${two(l.hour)}:${two(l.minute)}';
   }
 
+  /// After the code is copied: back to the lists, which then show the viewer when it still waits for a key.
+  Future<void> _done() async {
+    _cancel();
+    await _load();
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Approve a viewer or bridge')),
-      body: SafeArea(
-        child: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : _error != null
-                ? LoadStateView(error: _error, offline: false, onRetry: _load)
-                : _body(),
-      ),
+    final LinkRequestInfo? info = _info;
+    final bool failed = !_loading && _error != null;
+    return PopScope(
+      // Back from the comparison returns to the list, without approving anything.
+      canPop: info == null,
+      onPopInvokedWithResult: (bool didPop, Object? _) {
+        if (didPop || _busy || _info == null) return;
+        _approval == null ? _cancel() : _done();
+      },
+      child: info != null && !_loading && !failed
+          ? _inspected(info)
+          : DsScreen(
+              key: const ValueKey<String>('viewer-list'),
+              title: 'Viewers and bridges',
+              onRefresh: _loading || failed ? null : _load,
+              body: failed ? LoadStateView(error: _error, offline: false, onRetry: _load) : null,
+              children: _loading
+                  ? const <Widget>[DsSkeletonList(rows: 4, avatar: false)]
+                  : (failed ? const <Widget>[] : _page(_state!)),
+            ),
     );
   }
 
-  Widget _body() {
-    final CircleE2eeState st = _state!;
+  Widget? get _messageBox => _message == null
+      ? null
+      : Semantics(
+          liveRegion: true,
+          child: DsNotice(
+            tone: DsNoticeTone.danger,
+            lineHeight: 19 / 13,
+            semanticPrefix: 'Error',
+            child: Text(_message!, key: const Key('viewer-message')),
+          ),
+        );
+
+  List<Widget> _page(CircleE2eeState st) {
     final List<DeviceKey> mineViewers = <DeviceKey>[];
     final List<(String, DeviceKey)> others = <(String, DeviceKey)>[];
     for (final CircleE2eeMember m in st.members) {
       for (final DeviceKey d in m.devices) {
         if (!_isViewerKind(d.kind) || !d.isActive) continue;
         if (m.userId == _me) {
-          mineViewers.add(d);
+          // One that still waits for its key is in the list above, where it can be denied (which revokes it).
+          if (!_waiting.any((DeviceKey w) => w.deviceId == d.deviceId)) mineViewers.add(d);
         } else {
           others.add((m.name, d));
         }
       }
     }
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(AppSpace.xl),
-        children: <Widget>[
-          const Text('Approve a viewer or bridge', style: AppType.headline),
-          const SizedBox(height: AppSpace.xs),
-          const Text(
-            'A web viewer or a Dawarich bridge shows its request code. Paste it here, compare the digits with the ones it shows, then approve.',
-            style: AppType.secondary,
-          ),
-          if (!st.isPrivate)
-            const Padding(
-              padding: EdgeInsets.only(top: AppSpace.md),
-              child: Text('This circle is not a Private circle, so there is no key to share.', style: AppType.secondary),
-            ),
-          const SizedBox(height: AppSpace.md),
-          TextField(
-            key: const Key('viewer-code'),
-            controller: _codeIn,
-            autocorrect: false,
-            enableSuggestions: false,
-            decoration: const InputDecoration(labelText: 'Request code from the viewer or bridge'),
-          ),
-          const SizedBox(height: AppSpace.sm),
-          DsPillButton(label: 'Inspect', style: DsPillStyle.tonal, icon: Icons.search, onPressed: _busy ? null : _inspect),
-          if (_message != null) ...<Widget>[
-            const SizedBox(height: AppSpace.md),
-            Semantics(liveRegion: true, child: Text(_message!, key: const Key('viewer-message'), style: AppType.body.copyWith(color: AppColors.sosRed))),
-          ],
-          if (_info != null) ..._inspected(_info!),
-          if (st.isPrivate) ..._lists(mineViewers, others),
-        ],
-      ),
-    );
-  }
-
-  List<Widget> _inspected(LinkRequestInfo i) {
     return <Widget>[
-      const SizedBox(height: AppSpace.lg),
-      Text(i.name == null || i.name!.isEmpty ? 'Unnamed device' : i.name!, key: const Key('viewer-name'), style: AppType.headline),
-      Text(viewerKindLabel(i.kind), key: const Key('viewer-kind'), style: AppType.body.copyWith(fontWeight: FontWeight.w800)),
-      const SizedBox(height: AppSpace.sm),
-      Text('Key: ${i.short}', key: const Key('viewer-short'), style: AppType.body.copyWith(fontWeight: FontWeight.w800)),
-      const SizedBox(height: AppSpace.xs),
-      DigitBlock(digits: i.digits, label: 'Key digits'),
-      const SizedBox(height: AppSpace.sm),
-      const Text(
-        'Compare these digits with the digits the viewer or bridge shows. Only approve if every group matches.',
-        key: Key('viewer-compare'),
+      const CircleNote(
+        'Let a web viewer or a Dawarich bridge read circle data. Paste its request code, then compare digits. Approve only '
+        'one you set up yourself.',
       ),
-      const SizedBox(height: AppSpace.sm),
-      Container(
-        key: const Key('viewer-warning'),
-        padding: const EdgeInsets.all(AppSpace.md),
-        decoration: BoxDecoration(
-          border: Border.all(color: AppColors.sosRed),
-          borderRadius: BorderRadius.circular(12),
+      if (!st.isPrivate)
+        const DsNotice(
+          icon: OrbIcons.info,
+          lineHeight: 19 / 13,
+          message: 'This circle is not a private circle, so there is no key to share.',
         ),
-        child: i.isServer
-            ? const Text(
-                'This is the key of the Orbitly SERVER itself. Approving it only registers the key for your account. '
-                'The server never receives the phone circle key, in any circle. It can read only what members who allowed '
-                'server processing sealed for it (Server processing in each circle), and only after a circle admin turned that '
-                'on. Anyone who controls the server host or its backups can read that data. Approve only a server you run yourself.',
-                key: Key('viewer-server-warning'),
-              )
-            : (i.kind == 'service'
-                ? const Text(
-                    'A bridge (for example Dawarich) runs on a server. In circles with server processing it receives only the server '
-                    'key, so it can read members who allowed server processing and nobody else. In circles without server '
-                    'processing it reads nothing new. Whoever runs the server where the bridge runs can read that data. '
-                    'Approve only a bridge you set up yourself. The kind is not part of the signed approval, so check it here.',
-                    key: Key('viewer-bridge-warning'),
-                  )
-                : const Text(
-                    'If you approve, this web viewer can be given the key of your Private circles, one circle at a time with its own '
-                    'warning. In a circle with server processing it then reads EVERY member, including members who keep their data on '
-                    'their phone, and the other members of that circle can see that you have a web viewer. Whoever controls the '
-                    'browser and the device it runs on can read that data. Approve only a viewer you set up yourself. The kind is '
-                    'not part of the signed approval, so check it here.',
-                    key: Key('viewer-web-warning'),
-                  )),
+      CircleTextField(
+        fieldKey: const Key('viewer-code'),
+        label: 'Request code from the viewer or bridge',
+        hint: 'Paste the whole code',
+        controller: _codeIn,
       ),
-      const SizedBox(height: AppSpace.sm),
-      Row(children: <Widget>[
-        Expanded(
-          child: DsPillButton(
-            label: 'It matches: approve',
-            icon: Icons.verified_user,
-            onPressed: _busy || _approval != null ? null : _approve,
-          ),
-        ),
-        const SizedBox(width: AppSpace.sm),
-        TextButton(onPressed: _busy ? null : _cancel, child: const Text('Cancel')),
-      ]),
-      if (_approval != null) ...<Widget>[
-        const SizedBox(height: AppSpace.md),
-        const Text('Approval code. Copy it into the viewer or bridge. It is shown only now and is not stored:'),
-        SelectableText(_approval!, key: const Key('viewer-approval'), style: AppType.secondary.copyWith(fontFamily: 'monospace')),
-        TextButton.icon(onPressed: () => _copy(_approval!), icon: const Icon(Icons.copy), label: const Text('Copy approval')),
-        const Text(
-          'After you paste it, the viewer registers itself. Come back to this screen and it appears under "Waiting for a key" '
-          'if it still needs the circle key (this screen shares it automatically when it can).',
-          style: AppType.secondary,
-        ),
-      ],
+      DsButton(label: 'Check this code', icon: OrbIcons.shieldCheck, height: 52, onPressed: _busy ? null : _inspect),
+      if (_messageBox != null) _messageBox!,
+      if (st.isPrivate) ..._lists(mineViewers, others),
     ];
   }
 
+  Widget _inspected(LinkRequestInfo i) {
+    final DsColors c = DsColors.of(context);
+    final bool done = _approval != null;
+    final String what = i.isServer ? 'server' : (i.kind == 'service' ? 'bridge' : 'viewer');
+    final String warning = i.isServer
+        ? 'This is the key of the Orbitly SERVER itself. Approving it only registers the key for your account. '
+            'The server never receives the phone circle key, in any circle. It can read only what members who allowed '
+            'server processing sealed for it (Server processing in each circle), and only after a circle admin turned that '
+            'on.\nAnyone who controls the server host or its backups can read that data. Approve only a server you run yourself.'
+        : (i.kind == 'service'
+            ? 'A bridge (for example Dawarich) runs on a server. In circles with server processing it receives only the server '
+                'key, so it can read members who allowed server processing and nobody else. In circles without server '
+                'processing it reads nothing new.\nWhoever runs the server where the bridge runs can read that data. '
+                'Approve only a bridge you set up yourself.\n'
+                'The type (web viewer or bridge) is not part of the signed approval, so check it here.'
+            : 'It can be given the key of your private circles, one circle at a time, each with its own warning. In a circle '
+                'with server processing it then reads every member, including those who keep their data on their phone. The '
+                'other members can see that you have a web viewer.\nWhoever controls the browser and its device can read that '
+                'data. Approve only a viewer you set up yourself.\n'
+                'The type (web viewer or bridge) is not part of the signed approval, so check it here.');
+    return DsScreen(
+      key: ValueKey<String>('viewer-check-$done'),
+      title: done ? 'Copy the approval code' : 'Approve this $what?',
+      actions: done
+          ? <Widget>[
+              DsButton(label: 'Copy approval', icon: OrbIcons.copySquare, height: 52, onPressed: () => _copy(_approval!)),
+              DsButton.secondary(label: 'Done', height: 48, onPressed: _done),
+            ]
+          : <Widget>[
+              DsBusyButton(
+                label: 'It matches: approve',
+                icon: OrbIcons.check,
+                height: 52,
+                busy: _busy,
+                onPressed: _approve,
+              ),
+              DsButton.secondary(label: 'Cancel', height: 48, onPressed: _busy ? null : _cancel),
+            ],
+      children: <Widget>[
+        DsRowGroup(metrics: DsRowMetrics.roomy, children: <Widget>[
+          DsListRow(
+            key: const Key('viewer-name'),
+            leading: circleTile(context, OrbIcons.devices),
+            title: i.name == null || i.name!.isEmpty ? 'Unnamed device' : i.name!,
+            subtitle: viewerKindLabel(i.kind),
+            trailing: i.isServer ? null : const DsBadge('Read only'),
+          ),
+        ]),
+        if (done) ...<Widget>[
+          DsWell(
+            radius: AppRadius.button,
+            child: SelectableText(
+              _approval!,
+              key: const Key('viewer-approval'),
+              style: AppType.mono.copyWith(fontSize: 12, height: 18 / 12, letterSpacing: 0, color: c.textSecondary),
+            ),
+          ),
+          DsNotice(
+            icon: OrbIcons.info,
+            lineHeight: 19 / 13,
+            title: 'Copy it into the $what now',
+            message: 'It is shown only now and is not stored. After you paste it, the $what registers itself. Come back to '
+                'this screen: if it still needs the circle key, it appears under "Waiting for a key" (this screen shares it '
+                'automatically when it can).',
+          ),
+        ] else ...<Widget>[
+          DigitBlock(digits: i.digits, label: 'Key digits \u00B7 ${i.short}'),
+          Text(
+            'Compare these digits with the ones the $what shows. Only approve if every group matches.',
+            key: const Key('viewer-compare'),
+            style: AppType.text.copyWith(fontWeight: FontWeight.w600, color: c.text),
+          ),
+          DsNotice(
+            key: const Key('viewer-warning'),
+            tone: DsNoticeTone.danger,
+            icon: OrbIcons.warningPlain,
+            lineHeight: 19 / 13,
+            title: 'What this $what can read',
+            child: Text(
+              warning,
+              key: Key(i.isServer
+                  ? 'viewer-server-warning'
+                  : (i.kind == 'service' ? 'viewer-bridge-warning' : 'viewer-web-warning')),
+            ),
+          ),
+          DsNotice(
+            icon: OrbIcons.info,
+            lineHeight: 19 / 13,
+            title: 'Next: an approval code',
+            message: 'Copy it into the $what. It is shown only once and is not stored. If the $what still needs the circle '
+                'key, it then appears under "Waiting for a key".',
+          ),
+        ],
+        if (_messageBox != null) _messageBox!,
+      ],
+    );
+  }
+
   List<Widget> _lists(List<DeviceKey> mine, List<(String, DeviceKey)> others) {
+    final DsColors c = DsColors.of(context);
+    Widget card(Key key, DeviceKey k, List<Widget> lines, List<Widget> buttons) => DsCard(
+          key: key,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: dsSpaced(<Widget>[
+              CircleCardTitle(_nameOf(k)),
+              CircleNote('${viewerKindShort(k.kind)} \u00B7 key ${k.short}'),
+              ...lines,
+              const DsGap(AppSpace.sm),
+              CircleButtonRow(children: buttons),
+            ], AppSpace.xs),
+          ),
+        );
     return <Widget>[
-      const DsSectionHeader('Waiting for a key', padding: EdgeInsets.fromLTRB(0, AppSpace.xl, 0, AppSpace.xs)),
+      ...circleSection('Waiting for a key'),
       if (_waiting.isEmpty)
-        const Text('No viewer or bridge is waiting for the circle key.', key: Key('waiting-empty'), style: AppType.secondary)
+        const CircleNote('No viewer or bridge is waiting for the circle key.', key: Key('waiting-empty'))
       else
         for (final DeviceKey k in _waiting)
-          Card(
-            key: Key('waiting-${k.deviceId}'),
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpace.md),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-                Text(_nameOf(k), style: AppType.body.copyWith(fontWeight: FontWeight.w800)),
-                Text('${viewerKindLabel(k.kind)}, key ${k.short}', style: AppType.secondary),
-                Text(k.fingerprint, style: AppType.secondary.copyWith(fontFamily: 'monospace')),
-                if (k.approved == false) const Text('Waiting for approval by a circle admin first.', style: AppType.secondary),
-                if (_lanes && k.kind == 'service')
-                  const Text(kBridgeLanesNote, key: Key('bridge-lanes-note'), style: AppType.secondary),
-                if (_lanes && k.kind == 'web')
-                  const Text('This circle has server processing. Sharing the key needs an extra confirmation.', key: Key('web-lanes-note'), style: AppType.secondary),
-                const SizedBox(height: AppSpace.xs),
-                Wrap(spacing: AppSpace.sm, children: <Widget>[
-                  FilledButton(
-                    key: Key('share-${k.deviceId}'),
-                    onPressed: _busy || k.approved == false || k.kind == 'server' || (_lanes && k.kind == 'service') ? null : () => _share(k),
-                    child: Text(k.kind == 'server' ? 'Use "Server processing"' : 'Share key'),
-                  ),
-                  OutlinedButton(key: Key('deny-${k.deviceId}'), onPressed: _busy ? null : () => _deny(k), child: const Text('Deny')),
-                ]),
-              ]),
-            ),
+          card(
+            Key('waiting-${k.deviceId}'),
+            k,
+            <Widget>[
+              if (k.approved == false) const CircleNote('Waiting for approval by a circle admin first.'),
+              if (_lanes && k.kind == 'service') const CircleNote(kBridgeLanesNote, key: Key('bridge-lanes-note')),
+              if (_lanes && k.kind == 'web')
+                CircleNote(
+                  'This circle has server processing. With the circle key this viewer reads everyone you can read, '
+                  'including members who keep their data on their phone. They did not agree to that, and all members will '
+                  'see that you have a web viewer. You confirm this before sharing.',
+                  key: const Key('web-lanes-note'),
+                  color: c.warningText,
+                ),
+              if (k.kind == 'server') const CircleNote('Use "Server processing" for this one.'),
+            ],
+            <Widget>[
+              if (k.kind != 'server')
+                DsButton.small(
+                  padding: kCircleSmallPadding,
+                  key: Key('share-${k.deviceId}'),
+                  label: 'Share key',
+                  onPressed: _busy || k.approved == false || (_lanes && k.kind == 'service') ? null : () => _share(k),
+                ),
+              DsButton.small(
+                padding: kCircleSmallPadding,
+                key: Key('deny-${k.deviceId}'),
+                label: 'Deny',
+                style: DsPillStyle.softDanger,
+                onPressed: _busy ? null : () => _deny(k),
+              ),
+            ],
           ),
-      const DsSectionHeader('Connected viewers', padding: EdgeInsets.fromLTRB(0, AppSpace.xl, 0, AppSpace.xs)),
+      ...circleSection('Connected to your account'),
       if (mine.isEmpty)
-        const Text('No viewer or bridge is connected to your account.', key: Key('connected-empty'), style: AppType.secondary)
+        const CircleNote('No viewer or bridge is connected to your account.', key: Key('connected-empty'))
       else
         for (final DeviceKey k in mine)
-          Card(
-            key: Key('connected-${k.deviceId}'),
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpace.md),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-                Text(_nameOf(k), style: AppType.body.copyWith(fontWeight: FontWeight.w800)),
-                Text('${viewerKindLabel(k.kind)}, key ${k.short}', style: AppType.secondary),
-                Text('Added ${_when(k.createdAt)}', style: AppType.secondary),
-                const SizedBox(height: AppSpace.xs),
-                OutlinedButton(key: Key('revoke-${k.deviceId}'), onPressed: _busy ? null : () => _revoke(k), child: const Text('Revoke')),
-              ]),
-            ),
+          card(
+            Key('connected-${k.deviceId}'),
+            k,
+            <Widget>[
+              CircleNote('Added ${_when(k.createdAt)}'),
+              const CircleNote('After you revoke it, it gets no new data. What it already received stays readable.'),
+            ],
+            <Widget>[
+              DsButton.small(
+                padding: kCircleSmallPadding,
+                key: Key('revoke-${k.deviceId}'),
+                label: 'Revoke',
+                style: DsPillStyle.softDanger,
+                onPressed: _busy ? null : () => _revoke(k),
+              ),
+            ],
           ),
       if (others.isNotEmpty) ...<Widget>[
-        const DsSectionHeader("Other members' viewers", padding: EdgeInsets.fromLTRB(0, AppSpace.xl, 0, AppSpace.xs)),
-        DsRowGroup(children: <Widget>[
+        ...circleSection("Other members' viewers"),
+        DsRowGroup(metrics: DsRowMetrics.roomy, children: <Widget>[
           for (final (String owner, DeviceKey k) in others)
             DsListRow(
-              leading: DsListRow.iconTile(context, Icons.devices_other),
-              title: '${_nameOf(k)} ($owner)',
-              subtitle: '${viewerKindLabel(k.kind)}, key ${k.short}, added ${_when(k.createdAt)}',
+              leading: circleTile(context, OrbIcons.devices),
+              title: '$owner: ${_nameOf(k)}',
+              subtitle: '${viewerKindShort(k.kind)} \u00B7 key ${k.short} \u00B7 added ${_when(k.createdAt)}',
             ),
         ]),
       ],

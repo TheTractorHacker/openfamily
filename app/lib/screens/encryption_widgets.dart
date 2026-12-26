@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../services/e2ee/e2ee_service.dart';
 import '../services/e2ee/e2ee_trust.dart';
 import '../theme/app_theme.dart';
+import '../widgets/circle_ds.dart';
 import '../widgets/ds/ds.dart';
 
 const TextStyle kMono = TextStyle(
@@ -14,64 +15,84 @@ const TextStyle kMono = TextStyle(
   height: 1.5,
 );
 
-/// Large, copyable digit groups (4 groups per line). Shown for fingerprints and
-/// safety numbers. Selectable so it can also be read out or pasted elsewhere.
+/// Digit groups for fingerprints and safety numbers: a dark well, four groups per line (two at
+/// large text). [copyLabel] is the button under them; null leaves the button out, a long press
+/// still copies the number.
 class DigitBlock extends StatelessWidget {
   const DigitBlock({super.key, required this.digits, this.label, this.copyLabel = 'Copy'});
   final String digits;
   final String? label;
-  final String copyLabel;
+  final String? copyLabel;
+
+  Future<void> _copy(BuildContext context) async {
+    await Clipboard.setData(ClipboardData(text: digits));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied')));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
     final List<String> g = digits.split(' ');
-    final List<String> rows = <String>[
-      for (int i = 0; i < g.length; i += 4) g.sublist(i, i + 4 > g.length ? g.length : i + 4).join('  ')
-    ];
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return Semantics(
-      container: true,
-      label: '${label ?? 'Number'}: ${g.join(', ')}',
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(AppSpace.lg),
-        decoration: BoxDecoration(
-          color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          border: Border.all(color: cs.outlineVariant),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            ExcludeSemantics(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: SelectableText(rows.join('\n'), style: kMono.copyWith(color: cs.onSurface)),
+    // Groups that touch cannot be compared, so there are two per line when four would.
+    final double scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    final int perLine = scale > 1.3 || MediaQuery.sizeOf(context).width / scale < 330 ? 2 : 4;
+    final TextStyle style =
+        AppType.mono.copyWith(fontSize: 17, height: 26 / 17, fontWeight: FontWeight.w700, letterSpacing: 0, color: c.text);
+    return DsWell(
+      radius: AppRadius.button,
+      padding: const EdgeInsets.all(AppSpace.s14 + 1),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          if (label != null) ...<Widget>[
+            ExcludeSemantics(child: CircleNote(label!, line: 18)),
+            const SizedBox(height: AppSpace.sm),
+          ],
+          Semantics(
+            container: true,
+            label: '${label ?? 'Number'}: ${g.join(', ')}',
+            excludeSemantics: true,
+            onLongPressHint: 'copy',
+            onLongPress: () => _copy(context),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onLongPress: () => _copy(context),
+              child: Column(
+                children: <Widget>[
+                  for (int i = 0; i < g.length; i += perLine) ...<Widget>[
+                    if (i > 0) const SizedBox(height: 6),
+                    Row(
+                      children: <Widget>[
+                        for (int j = i; j < i + perLine; j++)
+                          Expanded(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(j < g.length ? g[j] : '', style: style),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ],
               ),
             ),
+          ),
+          if (copyLabel != null) ...<Widget>[
+            const SizedBox(height: AppSpace.s10),
             Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: digits));
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied')));
-                  }
-                },
-                icon: const Icon(Icons.copy, size: 18),
-                label: Text(copyLabel),
-              ),
+              alignment: AlignmentDirectional.centerEnd,
+              child: DsButton.small(padding: kCircleSmallPadding, label: copyLabel!, onPressed: () => _copy(context)),
             ),
           ],
-        ),
+        ],
       ),
     );
   }
 }
 
-/// MATCH / MISMATCH result of "Check server record".
+/// MATCH / MISMATCH result of "Check my keys with the server".
 ///
 /// It states plainly what the check does NOT prove: the server is the party
 /// being checked, so agreement shows consistency, not authenticity.
@@ -82,8 +103,7 @@ class ServerRecordCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bool ok = check.match;
-    final Color color = ok ? const Color(0xFF16A34A) : AppColors.sosRed;
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     final String headline = ok
         ? 'MATCH'
         : (!check.registered ? 'NOT REGISTERED' : (check.revoked ? 'REVOKED' : 'MISMATCH'));
@@ -91,100 +111,73 @@ class ServerRecordCard extends StatelessWidget {
       container: true,
       liveRegion: true,
       label: 'Server record check: $headline',
-      child: Container(
+      child: DsNotice(
         key: const Key('server-record-card'),
-        padding: const EdgeInsets.all(AppSpace.lg),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          border: Border.all(color: color, width: 2),
-        ),
+        tone: ok ? DsNoticeTone.success : DsNoticeTone.danger,
+        strong: !ok,
+        icon: ok ? OrbIcons.check : OrbIcons.warningPlain,
+        lineHeight: 19 / 13,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Row(children: <Widget>[
-              Icon(ok ? Icons.check_circle : Icons.error, color: color, size: 32),
-              const SizedBox(width: AppSpace.md),
-              Expanded(child: Text(headline, key: const Key('server-record-verdict'), style: AppType.title.copyWith(color: color))),
-            ]),
-            const SizedBox(height: AppSpace.sm),
+          children: dsSpaced(<Widget>[
+            Text(headline,
+                key: const Key('server-record-verdict'), style: AppType.body.copyWith(fontSize: 14, height: 20 / 14)),
             if (ok)
-              Text('The server holds exactly the keys this phone generated.', style: AppType.body.copyWith(color: cs.onSurface))
+              const Text('The server holds exactly the keys this phone generated.')
             else ...<Widget>[
-              Text(check.problem ?? 'The server record does not match this phone.', style: AppType.body.copyWith(color: cs.onSurface)),
-              const SizedBox(height: AppSpace.sm),
-              Text(
+              Text(check.problem ?? 'The server record does not match this phone.'),
+              const Text(
                 'What to do: do not trust this server for encrypted circles. '
                 'Do not approve new members. Tell your family admin, compare the '
                 'fingerprint below with "server e2ee-fingerprints" on the server, '
                 'and re-register this phone\'s keys if the server record is wrong.',
-                style: AppType.secondary.copyWith(color: cs.onSurface),
               ),
             ],
-            const SizedBox(height: AppSpace.md),
-            Text(
+            const Text(
               'This proves the server tells the same story as this phone '
               '(consistency). It does NOT prove authenticity: a dishonest server '
               'would pass this check. Authenticity comes from comparing safety '
               'numbers with each person, in person.',
-              style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
             ),
             if (check.otherActive.isNotEmpty) ...<Widget>[
-              const SizedBox(height: AppSpace.md),
-              Text('Other active keys on your account (${check.otherActive.length})', style: AppType.label),
-              for (final k in check.otherActive)
-                Text('${k.isRecovery ? 'Recovery phrase' : 'Device'}  ${k.short}', style: AppType.secondary),
-              Text('If you do not recognise one of these, revoke it.', style: AppType.secondary.copyWith(color: cs.onSurfaceVariant)),
+              Text('Other active keys on your account (${check.otherActive.length})',
+                  style: AppType.label.copyWith(height: 19 / 13, color: c.text)),
+              for (final k in check.otherActive) Text('${k.isRecovery ? 'Recovery phrase' : 'Device'}  ${k.short}'),
+              const Text('If you do not recognise one of these, revoke it.'),
             ],
-          ],
+          ], 6),
         ),
       ),
     );
   }
 }
 
-/// A red or amber banner for a key-change / log alarm.
+/// A red or amber notice for a key-change / log alarm. [margin] is the space it brings itself
+/// (0 in a list that already has gaps).
 class AlarmBanner extends StatelessWidget {
-  const AlarmBanner({super.key, required this.alarm, this.onDismiss});
+  const AlarmBanner({super.key, required this.alarm, this.onDismiss, this.margin = AppSpace.md, this.icon, this.actions = const <Widget>[]});
   final E2eeAlarm alarm;
   final VoidCallback? onDismiss;
+  final double margin;
+  final IconData? icon;
+  final List<Widget> actions;
 
   @override
-  Widget build(BuildContext context) {
-    final Color color = alarm.severe ? AppColors.sosRed : const Color(0xFFD97706);
-    return Semantics(
-      container: true,
-      liveRegion: true,
-      label: '${alarm.severe ? 'Warning' : 'Notice'}: ${alarm.title}',
-      child: Container(
-        margin: const EdgeInsets.only(bottom: AppSpace.md),
-        padding: const EdgeInsets.all(AppSpace.md),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          border: Border.all(color: color, width: alarm.severe ? 2 : 1),
+  Widget build(BuildContext context) => Padding(
+        padding: EdgeInsets.only(bottom: margin),
+        child: DsNotice(
+          tone: alarm.severe ? DsNoticeTone.danger : DsNoticeTone.warning,
+          strong: alarm.severe,
+          icon: icon ?? OrbIcons.warningPlain,
+          lineHeight: 19 / 13,
+          title: alarm.title,
+          message: alarm.body,
+          live: true,
+          semanticPrefix: alarm.severe ? 'Warning' : 'Notice',
+          onDismiss: onDismiss,
+          actions: actions,
         ),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-          Icon(alarm.severe ? Icons.gpp_bad : Icons.warning_amber_rounded, color: color),
-          const SizedBox(width: AppSpace.md),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-              Text(alarm.title, style: AppType.body.copyWith(fontWeight: FontWeight.w800)),
-              const SizedBox(height: AppSpace.xs),
-              Text(alarm.body, style: AppType.secondary),
-            ]),
-          ),
-          if (onDismiss != null)
-            IconButton(
-              tooltip: 'Dismiss',
-              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-              icon: const Icon(Icons.close),
-              onPressed: onDismiss,
-            ),
-        ]),
-      ),
-    );
-  }
+      );
 }
 
 /// "Verified" badge (local only; never sent anywhere).
@@ -193,20 +186,13 @@ class VerifiedBadge extends StatelessWidget {
   final TrustLevel level;
 
   @override
-  Widget build(BuildContext context) {
-    switch (level) {
-      case TrustLevel.verified:
-        return const DsStatusChip(label: 'Verified', icon: Icons.verified_user, color: Color(0xFF16A34A));
-      case TrustLevel.verifiedChanged:
-        return const DsStatusChip(label: 'KEY CHANGED', icon: Icons.gpp_bad, color: AppColors.sosRed);
-      case TrustLevel.changed:
-        return const DsStatusChip(label: 'Key changed', icon: Icons.warning_amber_rounded, color: Color(0xFFD97706));
-      case TrustLevel.seen:
-        return const DsStatusChip(label: 'Not verified', icon: Icons.help_outline);
-      case TrustLevel.unseen:
-        return const DsStatusChip(label: 'No key yet', icon: Icons.help_outline);
-    }
-  }
+  Widget build(BuildContext context) => switch (level) {
+        TrustLevel.verified => const DsBadge('Verified', tone: DsBadgeTone.accent),
+        TrustLevel.verifiedChanged => const DsBadge('KEY CHANGED', tone: DsBadgeTone.danger),
+        TrustLevel.changed => const DsBadge('Key changed', tone: DsBadgeTone.warning),
+        TrustLevel.seen => const DsBadge('Not verified'),
+        TrustLevel.unseen => const DsBadge('No key yet'),
+      };
 }
 
 String formatDate(DateTime d) {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openfamily/models/circle.dart';
 import 'package:openfamily/screens/legacy_upgrade_screen.dart';
@@ -50,23 +51,32 @@ void main() {
       final FakeProcessingController c = FakeProcessingController(FakeProcessingController.snapshot(
           lanes: const <String, int>{pA: E2ee.lineServer, pB: E2ee.linePhone}, unverified: const <String>{pB}));
       await pumpScreen(t, ProcessingScreen(circle: adminCircle, controller: c), size: const Size(390, 6000));
-      expect(txt('Members not yet on the server'), findsOneWidget);
+      // They are marked in the member list itself.
+      expect(find.text('Members'), findsOneWidget);
       expect(find.byKey(Key('not-on-server-$pB')), findsOneWidget);
       expect(find.byKey(Key('not-on-server-$pA')), findsNothing);
-      expect(txt('Uses the phone (has not chosen)'), findsWidgets);
+      expect(find.descendant(of: find.byKey(Key('member-$pB')), matching: find.text('Phone only')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(Key('member-$pB')), matching: find.text('Has not chosen yet')), findsOneWidget);
       expect(txt('not choosing yet'), findsNothing);
       expect(txt('Not chosen yet'), findsNothing);
-      // The message is behind the (i) of its row (UI polish 2 review); the row copies it.
-      expect(find.byKey(const Key('remind-copy')), findsOneWidget);
-      await openInfo(t, const Key('remind-copy'));
-      expect(txt('Please open the Orbitly app once'), findsOneWidget);
+      // The row copies the message.
+      String? copied;
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (MethodCall m) async {
+        if (m.method == 'Clipboard.setData') copied = (m.arguments as Map<Object?, Object?>)['text'] as String?;
+        return null;
+      });
+      addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await tapKey(t, 'remind-copy');
+      expect(copied, contains('Please open the Orbitly app once'));
       expect(c.calls.where((String x) => x.startsWith('lane') || x.startsWith('policy')), isEmpty);
     });
 
     testWidgets('ordinary members do not get the list', (t) async {
       final FakeProcessingController c = FakeProcessingController(FakeProcessingController.snapshot(me: pB, admin: false), me: pB);
       await pumpScreen(t, ProcessingScreen(circle: memberCircle, controller: c));
-      expect(txt('Members not yet on the server'), findsNothing);
+      expect(find.byKey(const Key('remind-copy')), findsNothing);
+      expect(find.byKey(Key('not-on-server-$pB')), findsNothing);
+      expect(find.byKey(Key('remind-$pA')), findsNothing);
     });
   });
 
@@ -99,7 +109,7 @@ void main() {
       expect(txt('does not hide that you are a member'), findsWidgets);
       expect(txt('also in a normal circle'), findsWidgets);
       expect(find.textContaining(RegExp(r'\d+\s?%|\d+\s?(mAh|hours?|h of battery)')), findsNothing, reason: 'no unmeasured numbers');
-      final CheckboxListTile del = t.widget<CheckboxListTile>(find.byKey(const Key('optout-delete-copies')));
+      final DsCheckRow del = t.widget<DsCheckRow>(find.byKey(const Key('optout-delete-copies')));
       expect(del.value, isTrue);
       // Cancel does nothing.
       await t.tap(find.text('Cancel'));
@@ -196,7 +206,7 @@ void main() {
       await pumpScreen(t, ProcessingScreen(circle: memberCircle, controller: c));
       expect(find.text('Processed by server'), findsOneWidget);
       expect(find.text('Phone only'), findsOneWidget);
-      expect(find.text('Server-assisted (1 of 2 members)'), findsOneWidget);
+      expect(find.text('Family: 1 of 2 members use the server'), findsOneWidget);
     });
 
     testWidgets('a normal (not Private) circle explains that the server reads it', (t) async {
@@ -236,11 +246,9 @@ void main() {
       final FakeProcessingController c = FakeProcessingController(FakeProcessingController.snapshot(me: pB, admin: false), me: pB);
       await pumpScreen(t, ProcessingScreen(circle: memberCircle, controller: c));
       await t.ensureVisible(find.byKey(const Key('proc-footnote')));
-      await t.tap(find.descendant(of: find.byKey(const Key('proc-footnote')), matching: find.byKey(const Key('info-hint'))));
-      await t.pumpAndSettle();
       expect(txt('Anyone who runs or backs up this server can read the data of members who allow'), findsWidgets);
       expect(txt('when your phone connects'), findsOneWidget);
-      expect(txt('also in a normal circle'), findsOneWidget);
+      expect(txt('a normal circle still sends your position to the server'), findsOneWidget);
     });
 
     testWidgets('dark theme at 390px does not overflow', (t) async {
@@ -328,17 +336,14 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Require server processing?'), findsOneWidget);
       expect(txt('Members cannot turn it off'), findsWidgets);
-      expect(txt('nobody is asked'), findsOneWidget);
+      expect(txt('Nobody is asked'), findsOneWidget);
       await t.tap(find.text('Require it'));
       await t.pumpAndSettle();
       await t.tap(find.byKey(const Key('default-server')));
       await t.pumpAndSettle();
       expect(c.calls.where((String x) => x.startsWith('policy')), <String>['policy:true:phone:required_server', 'policy:true:server:allowed']);
-      // The long explanations are behind the (i) of the option and the "How this works" row (UI polish 2).
-      await openInfo(t, const Key('opt-required'));
+      // The option says it itself; the long explanation is behind the "How this works" row.
       expect(txt('Applies to child accounts too'), findsOneWidget);
-      await t.tapAt(const Offset(5, 5));
-      await t.pumpAndSettle();
       await t.tap(find.byKey(const Key('policy-how')));
       await t.pumpAndSettle();
       expect(txt('every member\'s phone signs it by itself'), findsOneWidget);
@@ -513,7 +518,8 @@ void main() {
       final FakeProcessingController c = FakeProcessingController(FakeProcessingController.snapshot(
           optOut: E2ee.optOutRequiredServer, lanes: const <String, int>{pA: E2ee.lineServer, pB: E2ee.linePhone, pC: E2ee.linePhone}, unverified: const <String>{pC}));
       await pumpScreen(t, ProcessingScreen(circle: adminCircle, controller: c), size: const Size(390, 6000));
-      expect(find.text('Required by the admin (1 of 3 on the server)'), findsOneWidget);
+      expect(find.byKey(const Key('proc-status-card')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const Key('proc-status-card')), matching: find.text('Required by the admin (1 of 3 on the server)')), findsOneWidget);
       // The chip says it (the row has no second line that repeats it).
       expect(find.descendant(of: find.byKey(Key('member-$pA')), matching: find.text('Processed by server')), findsOneWidget);
       expect(find.descendant(of: find.byKey(Key('member-$pB')), matching: find.text('Catching up')), findsWidgets);
@@ -522,7 +528,7 @@ void main() {
       expect(find.byKey(Key('catching-up-$pC')), findsOneWidget);
       expect(find.byKey(const Key('remind-copy')), findsNothing);
       expect(find.byKey(Key('remind-$pC')), findsNothing);
-      await openInfo(t, Key('catching-up-$pB'));
+      await openInfo(t, Key('member-$pB'));
       expect(txt('positions may not arrive'), findsWidgets);
       expect(txt('not choosing yet'), findsNothing);
       expect(txt('Not chosen yet'), findsNothing);
@@ -591,17 +597,14 @@ void main() {
   });
 
   group('MyProcessingScreen (Settings shortcut)', () {
-    testWidgets('lists only my Private circles with my lane and explains "Don\'t send my data to the server"', (t) async {
+    testWidgets('lists only my Private circles with my lane and explains the phone-only choice', (t) async {
       final FakeProcessingController c = FakeProcessingController(
           FakeProcessingController.snapshot(me: pB, admin: false, lanes: const <String, int>{pA: E2ee.linePhone, pB: E2ee.lineServer}), me: pB);
       await pumpScreen(t, MyProcessingScreen(controller: c, circles: _Circles()));
       expect(find.byKey(const Key('my-proc-dddddddd-dddd-4ddd-8ddd-dddddddddddd')), findsOneWidget);
       expect(find.text('Family'), findsNothing, reason: 'the normal circle is not listed');
-      await t.tap(find.byKey(const Key('info-hint')).first);
-      await t.pumpAndSettle();
-      expect(txt('Don\'t send my data to the server'), findsOneWidget);
-      Navigator.of(t.element(find.byType(Scaffold).first)).pop();
-      await t.pumpAndSettle();
+      expect(txt('you decide whether the server may process your data'), findsOneWidget);
+      expect(txt('With Phone only, your phone does the work and your data stays encrypted between phones'), findsOneWidget);
       expect(find.text('Processed by server'), findsOneWidget);
     });
 

@@ -113,10 +113,7 @@ enum PrivateModeChoice { trusted, strict }
 /// Choosing trusted still sends NO consent: the person is taken to the Trusted
 /// server screen afterwards, where each member must allow it explicitly.
 class PrivateModeChoiceDialog extends StatefulWidget {
-  const PrivateModeChoiceDialog({super.key, this.message});
-
-  /// No longer shown: the dialog has the whole explanation itself, in titled parts. Callers may stop passing it.
-  final String? message;
+  const PrivateModeChoiceDialog({super.key});
 
   @override
   State<PrivateModeChoiceDialog> createState() => _PrivateModeChoiceDialogState();

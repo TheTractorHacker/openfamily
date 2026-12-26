@@ -142,7 +142,7 @@ void main() {
       await t.tap(find.byKey(const Key('link-approve')));
       await settle(t);
       expect(find.byKey(const Key('link-approval')), findsOneWidget);
-      expect(find.byType(DsPage), findsOneWidget);
+      expect(find.byType(DsScreen), findsOneWidget);
     });
   });
 }

@@ -6,6 +6,7 @@ import '../services/e2ee/e2ee_crypto.dart';
 import '../services/e2ee/lanes_service.dart' show LanesNotReady;
 import '../services/e2ee/processing_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/circle_ds.dart';
 import '../widgets/ds/ds.dart';
 import '../widgets/add_server_sheet.dart';
 import '../widgets/processing_widgets.dart';
@@ -105,13 +106,46 @@ class _ProcessingPolicyScreenState extends State<ProcessingPolicyScreen> {
     if (mounted) await _load();
   }
 
+  Future<bool> _confirmRequired() async =>
+      await showDsDialog<bool>(
+        context,
+        builder: (BuildContext ctx) => DsDialog(
+          title: ProcessingCopy.requiredTitle,
+          actionsGap: AppSpace.s10,
+          actions: <Widget>[
+            DsButton(
+              label: 'Require it',
+              style: DsPillStyle.danger,
+              height: 52,
+              onPressed: () => Navigator.of(ctx).pop(true),
+            ),
+            DsButton.secondary(label: 'Cancel', height: 48, onPressed: () => Navigator.of(ctx).pop(false)),
+          ],
+          children: <Widget>[
+            Text(
+              ProcessingCopy.requiredLead,
+              style: AppType.text.copyWith(fontWeight: FontWeight.w600, color: DsColors.of(ctx).text),
+            ),
+            const DsBullets(ProcessingCopy.requiredPoints),
+            const Padding(
+              padding: EdgeInsets.only(bottom: AppSpace.xs),
+              child: DsNotice(
+                tone: DsNoticeTone.warning,
+                icon: OrbIcons.warningPlain,
+                lineHeight: 19 / 13,
+                message: ProcessingCopy.operatorCanRead,
+              ),
+            ),
+          ],
+        ),
+      ) ==
+      true;
+
   Future<void> _setOptOut(int mode) async {
     final ProcessingSnapshot s = _s!;
     if (s.policy.memberOptOut == mode) return;
     if (mode == E2ee.optOutRequiredServer) {
-      final bool ok = await showDsConfirm(context,
-          title: ProcessingCopy.requiredTitle, message: ProcessingCopy.requiredBody, confirmLabel: 'Require it', destructive: true);
-      if (!ok) return;
+      if (!await _confirmRequired()) return;
     }
     await _apply(assist: true, defaultForNew: s.policy.defaultForNew, memberOptOut: mode, done: 'Setting saved');
   }
@@ -124,15 +158,11 @@ class _ProcessingPolicyScreenState extends State<ProcessingPolicyScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Processing rules')),
-      body: SafeArea(
-        child: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : _error != null && _s == null
-                ? DsErrorState(icon: _error!.icon, title: _error!.title, message: _error!.message, onRetry: _load)
-                : _body(_s!),
-      ),
+    final bool failed = !_loading && _error != null && _s == null;
+    return DsScreen(
+      title: 'Processing rules',
+      body: failed ? DsErrorState(icon: _error!.icon, title: _error!.title, message: _error!.message, onRetry: _load) : null,
+      children: _loading ? const <Widget>[DsSkeletonList(rows: 5)] : (failed ? const <Widget>[] : _page(_s!)),
     );
   }
 
@@ -142,17 +172,14 @@ class _ProcessingPolicyScreenState extends State<ProcessingPolicyScreen> {
       'automatic switching off; then members are asked). When server processing is required, every member\'s phone '
       'signs it by itself and members cannot switch it off.';
 
-  static const String _assistInfoOn = 'On. The server can read data of members who allow it.';
-  static const String _assistInfoOff = 'Off. Every member\'s phone does the processing and nothing is readable by the server.';
-
-  Widget _body(ProcessingSnapshot s) {
+  List<Widget> _page(ProcessingSnapshot s) {
     final bool admin = s.iAmAdmin;
     final bool canEdit = admin && !_busy && s.isPrivate && !s.legacy && !s.unconfirmed;
     String? blocked;
     if (s.unconfirmed) {
       blocked = 'The current settings could not be confirmed right now, so they cannot be changed. Pull down on the previous screen to try again.';
     } else if (!s.isPrivate) {
-      blocked = 'This is not a Private circle.';
+      blocked = 'This is not a private circle.';
     } else if (s.legacy) {
       blocked = 'This circle is in the old trusted-server mode. Upgrade it first (Server processing > Upgrade this circle).';
     } else if (!s.assistOn && s.notReady.isNotEmpty) {
@@ -161,93 +188,78 @@ class _ProcessingPolicyScreenState extends State<ProcessingPolicyScreen> {
       blocked = 'This Orbitly server has no approved server key for this circle yet. Tap "Set up the server key" below: if you run this server you can finish it from here.';
     }
     final bool canTurnOn = canEdit && (s.assistOn || blocked == null);
-    final double inset = DsRowScope.insetFor(context);
-    return DsSettingsList(
-      children: <Widget>[
-        if (!admin) const ProcessingNote(noteKey: Key('policy-readonly'), icon: Icons.lock_outline, text: ProcessingCopy.adminOnly),
-        if (!admin) const SizedBox(height: AppSpace.md),
-        DsRowGroup(children: <Widget>[
-          DsToggleRow(
-            key: const Key('policy-assist-switch'),
-            icon: Icons.dns_outlined,
-            title: 'Server help',
-            subtitle: s.assistOn ? 'On' : 'Off: phones do the work',
-            info: '${s.assistOn ? _assistInfoOn : _assistInfoOff} ${ProcessingCopy.operatorCanRead}',
-            value: s.assistOn,
-            onChanged: canTurnOn ? _toggleAssist : null,
+    return <Widget>[
+      if (!admin) const ProcessingNote(noteKey: Key('policy-readonly'), icon: OrbIcons.info, text: ProcessingCopy.adminOnly),
+      DsRowGroup(metrics: DsRowMetrics.roomy, children: <Widget>[
+        DsToggleRow(
+          key: const Key('policy-assist-switch'),
+          leading: circleTile(context, OrbIcons.server, tone: s.assistOn ? DsTileTone.accent : DsTileTone.neutral),
+          title: 'Server processing for ${widget.circle.name}',
+          subtitle: s.assistOn
+              ? 'On. The server can read the data of members who allow it.'
+              : 'Off. Every member\'s phone does the processing and nothing is readable by the server.',
+          value: s.assistOn,
+          onChanged: canTurnOn ? _toggleAssist : null,
+        ),
+      ]),
+      const CircleNote(ProcessingCopy.operatorCanRead),
+      if (admin && blocked != null)
+        ProcessingNote(noteKey: const Key('policy-blocked'), icon: OrbIcons.warningPlain, color: AppColors.statusOrange, text: blocked),
+      if (admin && !s.assistOn && s.isPrivate && !s.legacy && s.notReady.isEmpty && !s.hasServerKey)
+        DsButton(
+          key: const Key('policy-setup-server'),
+          label: 'Set up the server key',
+          icon: OrbIcons.key,
+          height: 52,
+          onPressed: _busy ? null : _setUpServerKey,
+        ),
+      if (s.assistOn) ...<Widget>[
+        ...circleSection('Can members keep their data on their phone?'),
+        DsRowGroup(metrics: DsRowMetrics.roomy, children: <Widget>[
+          DsRadioRow(
+            key: const Key('opt-allowed'),
+            title: 'Yes, members can opt out',
+            subtitle: 'Default. Each member decides in their own settings.',
+            selected: s.policy.memberOptOut == E2ee.optOutAllowed,
+            onTap: canEdit ? () => _setOptOut(E2ee.optOutAllowed) : null,
+          ),
+          DsRadioRow(
+            key: const Key('opt-required'),
+            title: 'No, server processing is required',
+            subtitle: 'Everyone\'s phone sends its location to your server and members cannot turn it off. Applies to child '
+                'accounts too. A phone that has not switched over yet cannot send positions until it has.',
+            selected: s.policy.memberOptOut == E2ee.optOutRequiredServer,
+            onTap: canEdit ? () => _setOptOut(E2ee.optOutRequiredServer) : null,
           ),
         ]),
-        if (s.assistOn && !(admin && blocked != null)) const DsFootnote('The server can read data of members who allow it.'),
-        if (admin && blocked != null)
-          Padding(
-            padding: EdgeInsets.fromLTRB(inset, AppSpace.sm, inset, AppSpace.xs),
-            child: Text(blocked, key: const Key('policy-blocked'), style: AppType.secondary.copyWith(color: AppColors.statusRed)),
+        ...circleSection('What does a member start with?'),
+        DsRowGroup(metrics: DsRowMetrics.roomy, children: <Widget>[
+          DsRadioRow(
+            key: const Key('default-server'),
+            title: 'Server processing',
+            subtitle: 'Recommended. Their phone switches it on and shows a notice.',
+            selected: s.policy.defaultForNew == E2ee.lineServer,
+            onTap: canEdit ? () => _setDefault(E2ee.lineServer) : null,
           ),
-        if (admin && !s.assistOn && s.isPrivate && !s.legacy && s.notReady.isEmpty && !s.hasServerKey)
-          Padding(
-            padding: const EdgeInsets.only(top: AppSpace.md),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: FilledButton.tonalIcon(
-                key: const Key('policy-setup-server'),
-                onPressed: _busy ? null : _setUpServerKey,
-                icon: const Icon(Icons.vpn_key_outlined),
-                label: const Text('Set up the server key'),
-              ),
-            ),
+          DsRadioRow(
+            key: const Key('default-phone'),
+            title: 'Phone only',
+            subtitle: 'Members are asked first. Nothing reaches the server until they confirm it themselves.',
+            selected: s.policy.defaultForNew == E2ee.linePhone,
+            onTap: canEdit ? () => _setDefault(E2ee.linePhone) : null,
           ),
-        if (s.assistOn) ...<Widget>[
-          const DsSectionHeader('Members\' choice', caption: 'Can members keep data on their phone?'),
-          DsRowGroup(children: <Widget>[
-            DsRadioRow(
-              key: const Key('opt-allowed'),
-              title: 'Members can opt out',
-              subtitle: 'Default. Their choice in Settings.',
-              selected: s.policy.memberOptOut == E2ee.optOutAllowed,
-              onTap: canEdit ? () => _setOptOut(E2ee.optOutAllowed) : null,
-            ),
-            DsRadioRow(
-              key: const Key('opt-required'),
-              title: 'Server processing required',
-              subtitle: 'Members cannot turn it off.',
-              info: 'Everyone\'s phone sends its location to your Orbitly server for processing. Members cannot turn it off. Each '
-                  'member\'s phone switches over by itself, without a question; a phone that has not switched over yet cannot send positions until it has. Applies to child accounts too.',
-              selected: s.policy.memberOptOut == E2ee.optOutRequiredServer,
-              onTap: canEdit ? () => _setOptOut(E2ee.optOutRequiredServer) : null,
-            ),
-          ]),
-          const DsSectionHeader('Default for members', caption: 'What a member starts with.'),
-          DsRowGroup(children: <Widget>[
-            DsRadioRow(
-              key: const Key('default-server'),
-              title: 'Server processing',
-              subtitle: 'Recommended. Phones show a notice.',
-              selected: s.policy.defaultForNew == E2ee.lineServer,
-              onTap: canEdit ? () => _setDefault(E2ee.lineServer) : null,
-            ),
-            DsRadioRow(
-              key: const Key('default-phone'),
-              title: 'Phone only',
-              subtitle: 'Members are asked first.',
-              info: 'Members are asked. Nothing reaches the server until they confirm it themselves.',
-              selected: s.policy.defaultForNew == E2ee.linePhone,
-              onTap: canEdit ? () => _setDefault(E2ee.linePhone) : null,
-            ),
-          ]),
-          const SizedBox(height: AppSpace.lg),
-          DsRowGroup(children: <Widget>[
-            DsListRow(
-              key: const Key('policy-how'),
-              leading: DsListRow.iconTile(context, Icons.help_outline, decorative: true),
-              title: 'How this works',
-              chevron: true,
-              onTap: () => showInfoSheet(context, title: 'How this works', body: _howItWorks),
-            ),
-          ]),
-        ],
-        const SizedBox(height: AppSpace.md),
-        const DsFootnote('Every change is signed and visible to all members.', icon: Icons.info_outline),
+        ]),
+        DsRowGroup(metrics: DsRowMetrics.roomy, children: <Widget>[
+          DsListRow(
+            key: const Key('policy-how'),
+            leading: circleTile(context, OrbIcons.help),
+            title: 'How this works',
+            chevron: true,
+            onTap: () => showInfoSheet(context, title: 'How this works', body: _howItWorks),
+          ),
+        ]),
       ],
-    );
+      const CircleNote('Only a circle admin can change these settings. Every change is signed and visible to all members.'),
+    ];
   }
 }

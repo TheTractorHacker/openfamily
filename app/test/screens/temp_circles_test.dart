@@ -148,14 +148,14 @@ void main() {
     await tester.pumpWidget(
         _app(CircleDetailScreen(circle: _trip(), service: svc)));
     await tester.pumpAndSettle();
-    expect(find.text('Extend / End now'), findsOneWidget);
-    await tester.tap(find.text('Extend / End now'));
+    expect(find.text('Change'), findsOneWidget);
+    await tester.tap(find.text('Change'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Extend by 3 days'));
     await tester.pumpAndSettle();
     expect(svc.calls, contains('extend:trip:72'));
 
-    await tester.tap(find.text('Extend / End now'));
+    await tester.tap(find.text('Change'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('End now').last);
     await tester.pumpAndSettle();
@@ -171,7 +171,8 @@ void main() {
     await tester.pumpWidget(_app(CircleDetailScreen(
         key: UniqueKey(), circle: _trip(role: 'member'), service: svc)));
     await tester.pumpAndSettle();
-    expect(find.byType(CircleCountdownChip), findsOneWidget);
-    expect(find.text('Extend / End now'), findsNothing);
+    expect(find.text('Temporary circle'), findsOneWidget);
+    expect(find.text('Ends in 2 days'), findsOneWidget);
+    expect(find.text('Change'), findsNothing);
   });
 }

@@ -139,8 +139,8 @@ void main() {
 
     expect(find.text('Home'), findsOneWidget);
     expect(find.text('Friends'), findsOneWidget);
-    expect(find.text('Admin'), findsOneWidget);
-    expect(find.text('Member'), findsOneWidget);
+    expect(find.textContaining('You are an admin'), findsOneWidget);
+    expect(find.textContaining('Member'), findsOneWidget);
     expect(find.text('Sharing'), findsOneWidget);
     expect(find.text('Paused'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -173,7 +173,7 @@ void main() {
         _app(CircleDetailScreen(circle: _circle(svc, 0), service: svc)));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Sharing: members'), findsOneWidget);
+    expect(find.textContaining('Everyone in this circle can see'), findsOneWidget);
     await tester.tap(find.byType(DsToggle));
     await tester.pump();
     expect(find.textContaining('Paused: nobody'), findsOneWidget);
@@ -228,7 +228,9 @@ void main() {
         key: UniqueKey(), circle: _circle(svc, 1), service: svc)));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Manage Sam'), findsNothing);
+    expect(find.text('Invite code'), findsNothing);
     expect(find.text('Invite codes'), findsNothing);
+    expect(find.text('ABC123'), findsNothing);
     await tester.scrollUntilVisible(find.text('Leave circle'), 200,
         scrollable: find.byType(Scrollable).first);
     expect(find.text('Delete circle'), findsNothing);
@@ -298,6 +300,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Leave circle'), 200,
         scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.text('Leave circle'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Leave circle'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Leave'));
@@ -343,13 +347,12 @@ void main() {
       final FakeProcessingController c = await pump(tester, svc, FakeProcessingController.snapshot());
       expect(find.byKey(const Key('circle-require-server')), findsOneWidget);
       expect(find.text('Require server processing'), findsOneWidget);
-      // The row says it in one line; the full sentence is behind its (i) (UI polish 2).
-      expect(find.text('Location goes to your server. Members cannot turn it off.'), findsOneWidget);
-      await tester.tap(find.descendant(of: find.byKey(const Key('circle-require-server')), matching: find.byKey(const Key('info-hint'))));
-      await tester.pumpAndSettle();
-      expect(find.text("Everyone's phone sends its location to your Orbitly server for processing. Members cannot turn it off."), findsOneWidget);
-      await tester.tapAt(const Offset(5, 5));
-      await tester.pumpAndSettle();
+      // The full sentence is in the row itself.
+      expect(
+          find.descendant(
+              of: find.byKey(const Key('circle-require-server')),
+              matching: find.text("Everyone's location goes to your server and members cannot turn it off.")),
+          findsOneWidget);
       await tester.tap(find.descendant(of: find.byKey(const Key('circle-require-server')), matching: find.byType(DsToggle)));
       await tester.pumpAndSettle();
       expect(c.calls, contains('require:true'));

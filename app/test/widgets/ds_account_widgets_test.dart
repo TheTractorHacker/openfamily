@@ -193,7 +193,7 @@ void main() {
     });
   });
 
-  group('circles FAB (dark theme ring)', () {
+  group('circles New circle button (dark theme ring)', () {
     test('theme draws no elevation shadow under the FAB', () {
       for (final ThemeData t in <ThemeData>[buildLightTheme(), buildDarkTheme()]) {
         final FloatingActionButtonThemeData f = t.floatingActionButtonTheme;
@@ -211,11 +211,14 @@ void main() {
         theme: buildDarkTheme(),
       ));
       await tester.pumpAndSettle();
-      final Material m = tester.widget(find.descendant(
-        of: find.byType(FloatingActionButton),
-        matching: find.byType(Material),
-      ).first);
-      expect(m.elevation, 0);
+      final Finder button = find.widgetWithText(DsPillButton, 'New circle');
+      expect(button, findsOneWidget);
+      final Iterable<Material> materials =
+          tester.widgetList<Material>(find.descendant(of: button, matching: find.byType(Material)));
+      expect(materials, isNotEmpty);
+      for (final Material m in materials) {
+        expect(m.elevation, 0);
+      }
     });
   });
 }

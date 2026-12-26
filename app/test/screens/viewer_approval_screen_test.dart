@@ -78,7 +78,7 @@ void main() {
 
   Future<void> paste(WidgetTester t, String code) async {
     await t.enterText(find.byKey(const Key('viewer-code')), code);
-    await t.tap(find.text('Inspect'));
+    await t.tap(find.text('Check this code'));
     await settle(t);
   }
 
@@ -98,7 +98,7 @@ void main() {
     expect(find.text('My Dawarich'), findsOneWidget);
     expect(find.text('Dawarich bridge (server process)'), findsOneWidget);
     final Uint8List fp = (await t.runAsync(() => v.fingerprint()))!;
-    expect(find.text('Key: ${E2ee.shortFingerprint(fp)}'), findsOneWidget);
+    expect(find.text('Key digits \u00B7 ${E2ee.shortFingerprint(fp)}'), findsOneWidget);
     final String digits = (await t.runAsync(() => E2ee.digitGroups(fp)))!;
     for (final String g in digits.split(' ').take(3)) {
       expect(find.textContaining(g), findsWidgets);
@@ -142,6 +142,14 @@ void main() {
     final DeviceKey k = (await t.runAsync(() => v.register(server, code)))!;
     expect(await t.runAsync(() => verifyRegistration(k)), isTrue);
     expect(find.text('Copy approval'), findsOneWidget);
+    await t.tap(find.text('Done'));
+    await t.pump();
+    expect(find.byKey(const Key('viewer-approval')), findsNothing);
+    expect(find.byKey(const Key('viewer-name')), findsNothing);
+    // Cancel on the compare step approves nothing.
+    final ViewerFixture v2 = (await t.runAsync(() => ViewerFixture.create(uA)))!;
+    await paste(t, (await t.runAsync(() => v2.request()))!);
+    expect(find.byKey(const Key('viewer-name')), findsOneWidget);
     await t.tap(find.text('Cancel'));
     await t.pump();
     expect(find.byKey(const Key('viewer-approval')), findsNothing);
@@ -160,7 +168,7 @@ void main() {
     await settle(t);
     expect(find.byKey(Key('waiting-${v1.deviceId}')), findsOneWidget);
     expect(find.byKey(Key('waiting-${v2.deviceId}')), findsOneWidget);
-    expect(find.text('Dawarich bridge (server process), key ${E2ee.shortFingerprint((await t.runAsync(() => v2.fingerprint()))!)}'), findsWidgets);
+    expect(find.text('Bridge \u00B7 key ${E2ee.shortFingerprint((await t.runAsync(() => v2.fingerprint()))!)}'), findsWidgets);
 
     // Share key: the viewer can unwrap with its own x25519 secret.
     await t.tap(find.byKey(Key('share-${v1.deviceId}')));
@@ -230,7 +238,7 @@ void main() {
             circle: const Circle(id: cid, name: 'Family', role: 'admin', sharingEnabled: true, memberCount: 2), service: alice)));
     await settle(t);
     expect(find.text("Other members' viewers"), findsOneWidget);
-    expect(find.textContaining('Bob laptop (Bob)'), findsOneWidget);
+    expect(find.text('Bob: Bob laptop'), findsOneWidget);
     expect(find.byKey(Key('revoke-${v.deviceId}')), findsNothing);
     expect(find.byKey(Key('connected-${v.deviceId}')), findsNothing);
   });

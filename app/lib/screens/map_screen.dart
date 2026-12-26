@@ -272,6 +272,7 @@ class _MapScreenState extends State<MapScreen>
     // Last known positions are read once, before the first roster, so a cold start is never blank.
     unawaited(PrivateRuntime.instance.warmUp().catchError((Object _) {}));
     _selection.addListener(_onSelectionChanged);
+    CircleSelection.requested.addListener(_onCircleRequested);
     _connectivitySub =
         Connectivity().onConnectivityChanged.listen(_onConnectivityChanged);
     ServerReachability.instance.onRecovered.add(_onServerBack);
@@ -715,6 +716,7 @@ class _MapScreenState extends State<MapScreen>
   void dispose() {
     CircleSelection.activeScope = null;
     InboxFocus.memberId.removeListener(_onInboxFocus);
+    CircleSelection.requested.removeListener(_onCircleRequested);
     ServerReachability.instance.onRecovered.remove(_onServerBack);
     WidgetsBinding.instance.removeObserver(this);
     _connectivitySub?.cancel();
@@ -1059,6 +1061,14 @@ class _MapScreenState extends State<MapScreen>
   void _selectCircle(String id) {
     if (!_selection.select(id)) return;
     _applySelection(userPicked: true);
+  }
+
+  /// The Circle tab's "Switch" asked for another circle.
+  void _onCircleRequested() {
+    final String? id = CircleSelection.requested.value;
+    if (id == null) return;
+    CircleSelection.requested.value = null;
+    _selectCircle(id);
   }
 
   /// Pushes the current selection to the family service and the header.

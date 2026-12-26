@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../services/e2ee/private_runtime.dart';
 import '../services/processing/on_device_setting.dart';
+import '../theme/app_theme.dart';
+import 'circle_ds.dart';
 import 'ds/ds.dart';
 
 /// "Compute driving reports on this phone": off by default, with the battery and CPU warning.
@@ -34,17 +36,17 @@ class _OnDeviceReportsTileState extends State<OnDeviceReportsTile> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const DsSectionHeader('This phone'),
-        DsRowGroup(children: <Widget>[
+        // 20 dp under the block before it, in a list with 12 dp gaps.
+        const SizedBox(height: 8),
+        const CircleSectionLabel('This phone'),
+        const SizedBox(height: 8),
+        DsRowGroup(metrics: DsRowMetrics.roomy, children: <Widget>[
           DsToggleRow(
             key: const ValueKey<String>('on-device-reports-switch'),
-            icon: Icons.speed_outlined,
+            leading: circleTile(context, OrbIcons.gaugeWide),
             title: 'Reports on this phone',
-            subtitle: 'Uses battery',
-            info: 'When on, this phone works out your trips, driving figures and weekly summary and shares them '
-                'with your circle. This uses battery and processing power, so it runs in small batches and only now and then. '
-                'When off, reports need the server.',
-            infoTitle: 'Reports on this phone',
+            subtitle: 'Uses battery. Works out your trips, driving figures and weekly summary here and shares them with '
+                'your circle. When off, reports need the server.',
             value: _on ?? false,
             onChanged: _on == null ? null : _toggle,
           ),
