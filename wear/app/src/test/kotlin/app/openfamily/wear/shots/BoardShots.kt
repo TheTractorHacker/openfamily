@@ -64,6 +64,11 @@ open class BoardShots : WatchShots() {
 
     @Test fun person() { val s = ScrollState(0); draw("WearPerson") { Person("sam", s) } }
     @Test fun person2() { val s = ScrollState(0); draw("WearPerson2", act = toEnd(s)) { Person("sam", s) } }
+    /** Stopped on the way: no line may lie under the short title. */
+    @Test fun personPartly() = listOf(28, 32, 36, 40).forEach { dp ->
+        val s = ScrollState(0)
+        draw("extra/PersonScrolled$dp", act = { compose.runOnUiThread { s.dispatchRawDelta(dp * 2f) } }) { Person("sam", s) }
+    }
     @Test fun personGone() = draw("WearPersonGone") { Person("nobody") }
     @Test fun personYou() { val s = ScrollState(0); draw("extra/PersonYou") { Person("alex", s) } }
 

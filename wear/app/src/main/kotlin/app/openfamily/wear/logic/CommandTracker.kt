@@ -203,22 +203,27 @@ class CommandTracker(
         e.status.value = CommandStatus.Idle
     }
 
-    /** Drops a result that is too old to show without saying how old it is. True when there is something to show. */
+    /**
+     * Drops a "sent" that is too old to show without saying how old it is. A failure stays until it is dismissed: the
+     * user may believe that it went out. True when there is something to show.
+     */
     fun resume(slot: Slot): Boolean {
         val e = entries.getValue(slot)
         val at = e.run.lastOrNull()?.atMs
-        if (e.shown && at != null && (e.status.value is CommandStatus.Sending || clock() - at < RESUME_MS)) return true
+        if (e.shown && at != null && (e.status.value !is CommandStatus.Sent || clock() - at < RESUME_MS)) return true
         dismiss(slot)
         return false
     }
 
     /**
      * Waits, after the result was dismissed for another try, for the phone's late yes to the tries so far, and shows it.
-     * False when none came while a new try would still belong to them.
+     * False when none came while a new try would still belong to them, or when they were already confirmed: that yes is
+     * about an earlier command, not a late one.
      */
     suspend fun awaitLateYes(slot: Slot): Boolean {
         val e = entries.getValue(slot)
         val last = e.run.lastOrNull() ?: return false
+        if (outcome(e) is CommandStatus.Sent) return false
         withTimeoutOrNull((last.atMs + RUN_GAP_MS - clock()).coerceAtLeast(0)) { answers.first { outcome(e) is CommandStatus.Sent } } ?: return false
         if (e.run.lastOrNull()?.id != last.id) return false
         e.shown = true

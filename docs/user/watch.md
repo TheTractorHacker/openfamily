@@ -37,6 +37,8 @@ is paired with.
   Lowering your wrist or pressing the crown during the 5 seconds does **not** stop
   the SOS: press **Cancel**, or swipe back. If the watch was asleep during the
   countdown, nothing is sent later on: it says "SOS not sent" when you open it.
+  If an SOS was not sent or not confirmed, the watch vibrates three times, also when
+  the app is not on screen, and the SOS page keeps saying so until you tap **Try again**.
 - "I'm OK", pausing and replies say **Not confirmed** with your phone's own words when
   the phone answered but could not finish. If it says **Sharing is off**, location
   sharing is switched off in Orbitly on the phone and can only be turned on there.

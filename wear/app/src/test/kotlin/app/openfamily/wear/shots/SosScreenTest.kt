@@ -12,6 +12,7 @@ import app.openfamily.wear.logic.CommandStatus
 import app.openfamily.wear.logic.CommandTracker.Slot
 import app.openfamily.wear.logic.SosState
 import app.openfamily.wear.ui.SosScreen
+import app.openfamily.wear.ui.WearApp
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -50,6 +51,26 @@ class SosScreenTest : WatchShots() {
         // Without Google Play services the hand-over fails or never ends.
         compose.onNodeWithText(if (vm.commands.status(Slot.Sos).value is CommandStatus.Sending) "Sending..." else "SOS not sent").assertIsDisplayed()
     }) { SosScreen(vm) {} }
+
+    /** The activity was destroyed and the app starts at home: the countdown must go on, and be on screen. */
+    @Test fun openedAnewDuringTheCountdown() {
+        compose.runOnUiThread { vm.sos.hold(SosState.HOLD_MS) }
+        shot("gesture/reopened", settleMs = 500, act = {
+            draw()
+            compose.onNodeWithText("Sending SOS in").assertIsDisplayed()
+            assertEquals(SosState.Phase.Countdown, vm.sos.state.value.phase)
+        }) { WearApp(vm) {} }
+    }
+
+    @Test fun openedAnewAfterAFailure() {
+        compose.runOnUiThread { vm.sos.hold(SosState.HOLD_MS) }
+        SystemClock.setCurrentTimeMillis(SystemClock.uptimeMillis() + 3_600_000)
+        pass(10)
+        shot("gesture/reopenedFailed", act = {
+            draw()
+            compose.onNodeWithText("SOS not sent").assertIsDisplayed()
+        }) { WearApp(vm) {} }
+    }
 
     @Test fun aCountdownSleptThroughIsNotSent() = shot("gesture/slept", act = {
         arm()

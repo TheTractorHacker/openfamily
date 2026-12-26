@@ -28,11 +28,13 @@ class SosFlowTest {
         /** Time the watch slept: the clock goes on, timers do not. */
         var slept = 0L
         var awake = false
+        var alarms = 0
+        var phones = 1
         val log = AnswerLog()
         val sent = mutableListOf<Commands.Built>()
         private val now = { 1_000_000L + test.testScheduler.currentTime + slept }
-        val tracker = CommandTracker(test.backgroundScope, log.answers, now) { sent += it; 1 }
-        val flow = SosFlow(test.backgroundScope, tracker, now) { awake = it }
+        val tracker = CommandTracker(test.backgroundScope, log.answers, now) { sent += it; phones }
+        val flow = SosFlow(test.backgroundScope, tracker, now, { awake = it }, { alarms++ })
 
         val phase get() = flow.state.value.phase
         val status get() = tracker.status(Slot.Sos).value
@@ -139,5 +141,63 @@ class SosFlowTest {
         w.pass(5_100)
         assertEquals(2, w.sent.size)
         assertEquals(CommandStatus.Sending(Cmd.Sos), w.status)
+    }
+
+    @Test fun theYesToAnEarlierSosIsNotTheResultOfOneThatWasCutOff() = watch { w ->
+        w.arm()
+        w.pass(5_100)
+        w.answer(0)
+        w.flow.done()
+        w.arm()
+        w.slept = 60_000
+        w.pass(1_100)
+        assertEquals(Phase.Interrupted, w.phase)
+        w.flow.retry()
+        w.pass(60_000)
+        assertEquals(Phase.Idle, w.phase)
+        assertEquals(CommandStatus.Idle, w.status)
+        assertEquals(1, w.sent.size)
+    }
+
+    @Test fun aFailedSosAlarmsAndIsShownUntilItIsAnswered() = watch { w ->
+        for (phones in listOf(0, 1)) {
+            w.phones = phones
+            w.alarms = 0
+            w.arm()
+            w.pass(5_100 + CommandTracker.ANSWER_TIMEOUT_MS)
+            assertEquals(1, w.alarms)
+            val failed = w.status
+            assertTrue("$failed", if (phones == 0) failed is CommandStatus.NotSent else failed is CommandStatus.NoAnswer)
+            w.slept += 3_600_000
+            w.flow.leave()
+            w.flow.opened()
+            assertTrue(w.flow.unsettled)
+            assertEquals(Phase.Sending, w.phase)
+            assertEquals(failed, w.status)
+            w.flow.retry()
+            assertFalse(w.flow.unsettled)
+            assertEquals(Phase.Idle, w.phase)
+        }
+    }
+
+    @Test fun aCutOffCountdownAlarmsAndOutlivesTheScreen() = watch { w ->
+        w.arm()
+        w.slept = 60_000
+        w.pass(1_100)
+        assertEquals(1, w.alarms)
+        w.flow.leave()
+        assertEquals(Phase.Interrupted, w.phase)
+        assertTrue(w.flow.unsettled)
+    }
+
+    @Test fun aSentOrCancelledSosDoesNotAlarm() = watch { w ->
+        w.arm()
+        w.flow.cancel()
+        w.arm()
+        w.pass(5_100)
+        w.answer(0)
+        w.pass(60_000)
+        assertEquals(0, w.alarms)
+        assertFalse(w.flow.unsettled)
     }
 }
