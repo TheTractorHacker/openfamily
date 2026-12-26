@@ -7,22 +7,24 @@ import '../services/alert_service.dart';
 import '../services/api_client.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/safety_kit.dart';
 
-/// Icon + colour for a delivery state. The icon shape differs per state so
-/// the meaning never depends on colour alone.
+/// Icon + colour for a delivery state. The words next to it always name the state, so the
+/// meaning never depends on the colour.
 ({IconData icon, Color color}) deliveryStateStyle(
     BuildContext context, DeliveryState s) {
+  final DsColors c = DsColors.of(context);
   switch (s) {
     case DeliveryState.queued:
-      return (icon: Icons.schedule, color: AppColors.statusGrey);
+      return (icon: OrbIcons.clock, color: c.muted);
     case DeliveryState.sent:
-      return (icon: Icons.check, color: AppColors.statusOrange);
+      return (icon: OrbIcons.checkW20, color: c.warningAccent);
     case DeliveryState.delivered:
-      return (icon: Icons.done_all, color: AppColors.statusGreen);
+      return (icon: OrbIcons.checkCircleW20, color: c.accentInk);
     case DeliveryState.failed:
-      return (icon: Icons.error_outline, color: AppColors.sosRed);
+      return (icon: OrbIcons.warningW20, color: c.dangerLink);
     case DeliveryState.acknowledged:
-      return (icon: Icons.verified_outlined, color: AppColors.sky);
+      return (icon: OrbIcons.checkCircleW20, color: c.infoAccent);
   }
 }
 
@@ -47,29 +49,25 @@ class AlertStatusScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text('${alertKindLabel(kind)} status')),
-      body: SafeArea(
-        child: AlertStatusBody(
-          alertId: alertId,
-          kind: kind,
-          service: service,
-          dialer: dialer,
-          pollInterval: pollInterval,
-          footer: <Widget>[
-            DsPillButton(
-              label: 'Done',
-              style: DsPillStyle.tonal,
-              onPressed: () => Navigator.of(context).maybePop(),
-            ),
-          ],
+    return AlertStatusBody(
+      pageTitle: '${alertKindLabel(kind)} status',
+      alertId: alertId,
+      kind: kind,
+      service: service,
+      dialer: dialer,
+      pollInterval: pollInterval,
+      footer: <Widget>[
+        DsPillButton(
+          label: 'Done',
+          style: DsPillStyle.tonal,
+          onPressed: () => Navigator.of(context).maybePop(),
         ),
-      ),
+      ],
     );
   }
 }
 
-/// The status content, embeddable in the send flows. Polls while any delivery
+/// The whole status page, also shown by the send flows once an alert is out. Polls while any delivery
 /// is still expected to change, and refreshes on `alert_ack` WebSocket frames.
 class AlertStatusBody extends StatefulWidget {
   const AlertStatusBody({
@@ -81,6 +79,7 @@ class AlertStatusBody extends StatefulWidget {
     this.pollInterval = const Duration(seconds: 4),
     this.footer = const <Widget>[],
     this.title,
+    this.pageTitle,
   });
 
   final String alertId;
@@ -88,8 +87,15 @@ class AlertStatusBody extends StatefulWidget {
   final AlertService service;
   final EmergencyDialer dialer;
   final Duration pollInterval;
+
+  /// The buttons at the bottom of the page.
   final List<Widget> footer;
+
+  /// Heading of the content ("SOS sent").
   final String? title;
+
+  /// Title next to the back button.
+  final String? pageTitle;
 
   @override
   State<AlertStatusBody> createState() => _AlertStatusBodyState();
@@ -160,25 +166,16 @@ class _AlertStatusBodyState extends State<AlertStatusBody> {
   }
 
   Future<void> _revoke() async {
-    final bool? ok = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext c) => AlertDialog(
-        title: const Text('Turn off location link?'),
-        content: const Text(
-            'The link in text messages to your emergency contacts stops '
-            'working right away. They will no longer see your last known '
-            'position through it.'),
-        actions: <Widget>[
-          TextButton(
-              onPressed: () => Navigator.of(c).pop(false),
-              child: const Text('Keep link')),
-          FilledButton(
-              onPressed: () => Navigator.of(c).pop(true),
-              child: const Text('Turn off')),
-        ],
-      ),
+    final bool ok = await confirmDialog(
+      context,
+      title: 'Turn off location link?',
+      message: 'The link in text messages to your emergency contacts stops '
+          'working right away. They will no longer see your last known '
+          'position through it.',
+      confirmLabel: 'Turn off',
+      cancelLabel: 'Keep link',
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     setState(() => _revoking = true);
     try {
       await widget.service.revokeShare(widget.alertId);
@@ -210,149 +207,144 @@ class _AlertStatusBodyState extends State<AlertStatusBody> {
 
   @override
   Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
     final AlertDetail? d = _detail;
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final Color muted = cs.onSurfaceVariant;
     final List<RecipientDeliveries> people =
         d?.recipients ?? const <RecipientDeliveries>[];
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpace.xl,
-        AppSpace.lg,
-        AppSpace.xl,
-        AppSpace.xxl,
-      ),
+    return DsScreen(
+      title: widget.pageTitle ?? alertKindLabel(widget.kind),
+      actions: widget.footer,
       children: <Widget>[
-        Semantics(
-          header: true,
-          child: Row(
-            children: <Widget>[
-              const Icon(
-                Icons.notifications_active_outlined,
-                size: 32,
-                color: AppColors.statusGreen,
-              ),
-              const SizedBox(width: AppSpace.md),
-              Expanded(
-                child: Text(
-                  widget.title ?? '${alertKindLabel(widget.kind)} sent',
-                  style: AppType.title.copyWith(fontSize: 26),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpace.md),
-        Container(
-          key: const ValueKey<String>('alert-honesty-banner'),
-          padding: const EdgeInsets.all(AppSpace.lg),
-          decoration: BoxDecoration(
-            color: BrandTheme.of(context).sheet,
-            borderRadius: BorderRadius.circular(AppRadius.md),
-            border: Border.all(color: cs.outlineVariant, width: 1.5),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Icon(Icons.info_outline, color: cs.onSurface),
-              const SizedBox(width: AppSpace.md),
-              Expanded(
-                child: Text(
-                  kFamilyNotifiedLine,
-                  style: AppType.headline.copyWith(
-                    fontWeight: FontWeight.w600,
-                    height: 1.35,
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
+          child: Semantics(
+            header: true,
+            child: Row(
+              children: <Widget>[
+                Icon(OrbIcons.checkCircle, size: 32, color: c.accentInk),
+                const SizedBox(width: AppSpace.md),
+                Expanded(
+                  child: Text(
+                    widget.title ?? '${alertKindLabel(widget.kind)} sent',
+                    style: AppType.pageTitle.copyWith(height: AppType.normalLine, color: c.text),
                   ),
                 ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpace.md),
-        EmergencyCallButton(dialer: widget.dialer, onPressed: _call),
-        const SizedBox(height: AppSpace.xl),
-        const DsSectionHeader('Delivery'),
-        if (_loading)
-          const Padding(
-            padding: EdgeInsets.only(top: AppSpace.sm),
-            child: DsSkeletonList(rows: 2, avatar: false),
-          )
-        else ...<Widget>[
-          if (_error != null) _ErrorBox(message: _error!, onRetry: _retry),
-          if (d != null) ...<Widget>[
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                d.summaryLine,
-                key: const ValueKey<String>('delivery-summary'),
-                style: AppType.secondary.copyWith(fontSize: 14, color: muted),
-              ),
+              ],
             ),
-            const SizedBox(height: AppSpace.sm),
-            if (people.isEmpty)
-              Text(
-                'No delivery details yet. Nobody else in your family may '
-                'have the app set up for notifications.',
-                style: AppType.secondary.copyWith(fontSize: 14, color: muted),
-              ),
-            for (final RecipientDeliveries p in people)
-              RecipientCard(person: p),
-            if (people.any((RecipientDeliveries p) => p.anyFailed))
-              Padding(
-                padding: const EdgeInsets.only(top: AppSpace.sm),
-                child: Text(
-                  'Some messages did not go through. Call or message those '
-                  'people directly, or use the call button above if you '
-                  'need help now.',
-                  style: AppType.secondary.copyWith(
-                    fontSize: 14,
-                    color: muted,
-                  ),
-                ),
-              ),
-            if (!d.isSettled && _polls >= _maxPolls)
-              Padding(
-                padding: const EdgeInsets.only(top: AppSpace.sm),
-                child: DsPillButton(
-                  label: 'Refresh status',
-                  icon: Icons.refresh,
-                  style: DsPillStyle.outlined,
+          ),
+        ),
+        const SafetyNotice(
+          key: ValueKey<String>('alert-honesty-banner'),
+          text: '**$kFamilyNotifiedLine**',
+          boldSize: 15,
+        ),
+        EmergencyCallButton(dialer: widget.dialer, onPressed: _call),
+        SectionLine(
+          'Who has it',
+          trailing: d?.summaryLine,
+          trailingKey: const ValueKey<String>('delivery-summary'),
+          live: true,
+        ),
+        if (_loading)
+          const DsSkeletonList(rows: 2, avatar: false)
+        else ...<Widget>[
+          if (_error != null)
+            DsNotice(
+              tone: DsNoticeTone.danger,
+              icon: OrbIcons.warning,
+              live: true,
+              message: _error!,
+              messageSize: 14,
+              actions: <Widget>[
+                DsPillButton.secondary(
+                  label: 'Retry',
+                  height: 48,
+                  icon: OrbIcons.refresh,
                   onPressed: _retry,
                 ),
+              ],
+            ),
+          if (d != null) ...<Widget>[
+            if (people.isEmpty)
+              const BodyText.note(
+                'No delivery details yet. Nobody else in your circle may '
+                'have the app set up for notifications.',
+              )
+            else
+              BlockCard(
+                children: <Widget>[
+                  for (final RecipientDeliveries p in people)
+                    RecipientCard(person: p),
+                ],
               ),
-            if (d.hasSms && d.summary.isActive) ...<Widget>[
-              const SizedBox(height: AppSpace.lg),
-              if (_revoked)
-                Row(
-                  children: <Widget>[
-                    const Icon(Icons.link_off, size: 20),
-                    const SizedBox(width: AppSpace.sm),
-                    Expanded(
-                      child: Text(
-                        'Location link turned off.',
-                        style: AppType.secondary.copyWith(
-                          fontSize: 14,
-                          color: muted,
-                        ),
-                      ),
-                    ),
-                  ],
-                )
-              else
-                DsPillButton(
-                  label: 'Turn off location link',
-                  icon: Icons.link_off,
-                  style: DsPillStyle.outlined,
-                  onPressed: _revoking ? null : _revoke,
-                ),
-            ],
+            if (people.any((RecipientDeliveries p) => p.anyFailed))
+              const SafetyNotice(
+                tone: DsNoticeTone.danger,
+                text: '**Some messages did not go through.** Call or message '
+                    'those people directly, or call emergency services if you '
+                    'need help now.',
+              ),
+            if (!d.isSettled && _polls >= _maxPolls)
+              DsPillButton.secondary(
+                label: 'Refresh status',
+                icon: OrbIcons.refresh,
+                onPressed: _retry,
+              ),
+            if (d.hasSms && d.summary.isActive) _linkCard(c),
           ],
         ],
-        const SizedBox(height: AppSpace.md),
-        ...widget.footer,
       ],
     );
   }
+
+  /// The link in the texts to the emergency contacts, and the switch-off.
+  Widget _linkCard(DsColors c) => DsCard(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.lg,
+          vertical: AppSpace.s14,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              'Location link in the texts',
+              style: AppType.body.copyWith(height: AppType.normalLine, color: c.text),
+            ),
+            const SizedBox(height: AppSpace.xxs),
+            Text(
+              _revoked
+                  ? 'Your emergency contacts can no longer see your position through it.'
+                  : 'Your emergency contacts can see your last known position through it.',
+              style: AppType.helper.copyWith(height: 1.5, color: c.muted),
+            ),
+            const SizedBox(height: AppSpace.md),
+            if (_revoked)
+              Semantics(
+                liveRegion: true,
+                child: Row(
+                  children: <Widget>[
+                    Icon(OrbIcons.linkOff, size: 20, color: c.muted),
+                    const SizedBox(width: AppSpace.s10),
+                    const Expanded(child: BodyText('Location link turned off.')),
+                  ],
+                ),
+              )
+            else
+              DsPillButton.secondary(
+                label: 'Turn off location link',
+                // 10 dp from the words, 4 more than a button of this height has.
+                iconWidget: const Padding(
+                  padding: EdgeInsets.only(right: AppSpace.xs),
+                  child: Icon(OrbIcons.linkOff, size: 20),
+                ),
+                height: 44,
+                radius: AppRadius.button,
+                fontSize: 14,
+                onPressed: _revoking ? null : _revoke,
+              ),
+          ],
+        ),
+      );
 }
 
 /// The regional emergency dial button. Opens the phone app's dialler with
@@ -362,134 +354,112 @@ class EmergencyCallButton extends StatelessWidget {
     super.key,
     required this.dialer,
     required this.onPressed,
+    this.soft = false,
   });
   final EmergencyDialer dialer;
   final VoidCallback onPressed;
 
+  /// The dark red version, where a solid red SOS button is on the same page.
+  final bool soft;
+
   @override
   Widget build(BuildContext context) {
     if (!dialer.available) {
-      return Text(
+      return const BodyText(
         'If you are in danger, call your local emergency number now.',
-        style: AppType.body.copyWith(height: 1.4),
       );
     }
     return KeyedSubtree(
       key: const ValueKey<String>('call-emergency-button'),
-      child: DsPillButton(
-        label: 'Call emergency services',
-        icon: Icons.call,
-        style: DsPillStyle.danger,
-        onPressed: onPressed,
-      ),
+      child: soft
+          ? SoftDangerButton(label: 'Call emergency services', onPressed: onPressed)
+          : DsPillButton(
+              label: 'Call emergency services',
+              icon: OrbIcons.callW20,
+              style: DsPillStyle.danger,
+              height: 56,
+              onPressed: onPressed,
+            ),
     );
   }
 }
 
-class _ErrorBox extends StatelessWidget {
-  const _ErrorBox({required this.message, required this.onRetry});
-  final String message;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      liveRegion: true,
-      container: true,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                const Icon(Icons.error_outline, color: AppColors.sosRed),
-                const SizedBox(width: AppSpace.sm),
-                Expanded(child: Text(message, style: AppType.body)),
-              ],
-            ),
-            const SizedBox(height: AppSpace.sm),
-            DsPillButton(
-              label: 'Retry',
-              style: DsPillStyle.tonal,
-              icon: Icons.refresh,
-              onPressed: onRetry,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// One recipient with a row per channel; each row has an icon, a text label
-/// and (for failures) the reason.
+/// One recipient with a line per channel; each line has an icon, a text label
+/// and (for failures) the reason. A block of a [BlockCard].
 class RecipientCard extends StatelessWidget {
   const RecipientCard({super.key, required this.person});
   final RecipientDeliveries person;
 
   @override
   Widget build(BuildContext context) {
-    final Color muted = Theme.of(context).colorScheme.onSurfaceVariant;
-    return Container(
-      margin: const EdgeInsets.only(top: AppSpace.sm),
-      padding: const EdgeInsets.all(AppSpace.md),
-      decoration: BoxDecoration(
-        color: BrandTheme.of(context).sheet,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(
-            person.isContact
-                ? '${person.name} (emergency contact)'
-                : person.name,
-            style: AppType.headline,
+    final DsColors c = DsColors.of(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        if (person.isContact)
+          DsIconTile(OrbIcons.person, size: 40, color: c.muted)
+        else
+          DsAvatar(name: person.name, id: person.rows.first.recipientUserId, size: 40),
+        const SizedBox(width: AppSpace.md),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text.rich(
+                TextSpan(
+                  text: person.name,
+                  children: <InlineSpan>[
+                    if (person.isContact)
+                      TextSpan(
+                        text: ' \u00B7 emergency contact',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w400, color: c.muted),
+                      ),
+                  ],
+                ),
+                style: AppType.body.copyWith(height: AppType.normalLine, color: c.text),
+              ),
+              for (final AlertDelivery row in person.rows) _DeliveryRow(row: row),
+              const SizedBox(height: 1),
+            ],
           ),
-          for (final AlertDelivery row in person.rows)
-            _DeliveryRow(row: row, muted: muted),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
 
 class _DeliveryRow extends StatelessWidget {
-  const _DeliveryRow({required this.row, required this.muted});
+  const _DeliveryRow({required this.row});
   final AlertDelivery row;
-  final Color muted;
 
   @override
   Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
     final style = deliveryStateStyle(context, row.state);
     final String channel = deliveryChannelLabel(row.channel);
     final String state = deliveryStateLabel(row.state);
+    final bool failed = row.state == DeliveryState.failed;
     return Semantics(
       container: true,
       label: '$channel: $state'
-          '${row.state == DeliveryState.failed ? '. ${deliveryErrorLabel(row.error)}' : ''}',
+          '${failed ? '. ${deliveryErrorLabel(row.error)}' : ''}',
       excludeSemantics: true,
       child: Padding(
-        padding: const EdgeInsets.only(top: AppSpace.sm),
+        padding: const EdgeInsets.only(top: 7),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Icon(style.icon, size: 22, color: style.color),
-            const SizedBox(width: AppSpace.sm),
+            Icon(style.icon, size: 18, color: style.color),
+            const SizedBox(width: AppSpace.s10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Text('$channel: $state', style: AppType.body),
-                  if (row.state == DeliveryState.failed)
+                  Text('$channel: $state', style: AppType.secondary.copyWith(color: c.textSecondary)),
+                  if (failed)
                     Text(
                       deliveryErrorLabel(row.error),
-                      style: AppType.secondary.copyWith(
-                        fontSize: 14,
-                        color: muted,
-                      ),
+                      style: AppType.helper.copyWith(height: 1.4, color: c.dangerLink),
                     ),
                 ],
               ),

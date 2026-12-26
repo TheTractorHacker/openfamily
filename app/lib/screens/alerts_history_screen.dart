@@ -1,11 +1,13 @@
-import '../utils/self_label.dart';
 import 'package:flutter/material.dart';
 
 import '../models/alert.dart';
 import '../services/alert_service.dart';
 import '../services/api_client.dart';
 import '../theme/app_theme.dart';
+import '../utils/member_status.dart' show formatClock;
+import '../utils/self_label.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/safety_kit.dart';
 import 'alert_received_screen.dart';
 import 'alert_status_screen.dart';
 
@@ -111,87 +113,80 @@ class _AlertsHistoryScreenState extends State<AlertsHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Alert history')),
-      body: SafeArea(child: _body()),
+    final bool list = !_loading && _error == null && _items.isNotEmpty;
+    if (!list) return DsScreen(title: 'Alert history', body: _emptyBody());
+    // One card per day, newest day first.
+    final List<List<AlertSummary>> days = <List<AlertSummary>>[];
+    for (final AlertSummary a in _items) {
+      if (days.isEmpty || dayLabel(days.last.first.createdAt) != dayLabel(a.createdAt)) {
+        days.add(<AlertSummary>[]);
+      }
+      days.last.add(a);
+    }
+    return DsScreen(
+      title: 'Alert history',
+      onRefresh: _load,
+      actions: <Widget>[
+        if (_next != null)
+          _loadingMore
+              ? const Center(child: CircularProgressIndicator())
+              : DsPillButton.secondary(label: 'Load older alerts', onPressed: _more),
+      ],
+      children: <Widget>[
+        for (final List<AlertSummary> day in days) ...<Widget>[
+          SectionLine(dayLabel(day.first.createdAt)),
+          DsRowGroup(
+            metrics: DsRowMetrics.event,
+            children: <Widget>[
+              for (final AlertSummary a in day)
+                AlertTile(
+                  alert: a,
+                  isMine: _self != null && a.userId == _self,
+                  onTap: () => _open(a),
+                ),
+            ],
+          ),
+        ],
+        const BodyText.note('Open one of your own alerts to see who received it.'),
+        if (_moreError != null) ErrorNotice(_moreError!),
+      ],
     );
   }
 
-  Widget _body() {
+  Widget _emptyBody() {
     if (_loading) {
       return const Padding(
-        padding: EdgeInsets.all(AppSpace.xl),
+        padding: EdgeInsets.all(AppSpace.lg),
         child: DsSkeletonList(rows: 5),
       );
     }
     if (_error != null) {
       return DsErrorState(
-        icon: Icons.cloud_off,
+        icon: OrbIcons.cloudOff,
         title: 'Could not load alerts',
         message: _error!,
         onRetry: _load,
       );
     }
-    if (_items.isEmpty) {
-      return RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: const <Widget>[
-            SizedBox(height: AppSpace.xxxl),
-            DsEmptyState(
-              icon: Icons.notifications_none,
-              title: 'No alerts yet',
-              message: 'Check-ins, help requests and SOS from your circle '
-                  'will be listed here.',
-            ),
-          ],
-        ),
-      );
-    }
     return RefreshIndicator(
       onRefresh: _load,
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: ListView.builder(
-            physics: const AlwaysScrollableScrollPhysics(),
-            itemCount: _items.length + (_next != null ? 1 : 0),
-            itemBuilder: (BuildContext context, int i) {
-              if (i == _items.length) return _footer();
-              return AlertTile(
-                alert: _items[i],
-                isMine: _self != null && _items[i].userId == _self,
-                onTap: () => _open(_items[i]),
-              );
-            },
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: const <Widget>[
+          SizedBox(height: AppSpace.xxxl),
+          DsEmptyState(
+            icon: OrbIcons.bell,
+            title: 'No alerts yet',
+            message: 'Check-ins, help requests and SOS from your circle '
+                'will be listed here.',
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _footer() {
-    return Padding(
-      padding: const EdgeInsets.all(AppSpace.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          if (_moreError != null) DsMessage(_moreError!),
-          const SizedBox(height: AppSpace.sm),
-          _loadingMore
-              ? const Center(child: CircularProgressIndicator())
-              : DsPillButton(
-                  label: 'Load older alerts',
-                  style: DsPillStyle.outlined,
-                  onPressed: _more,
-                ),
         ],
       ),
     );
   }
 }
 
+/// One alert of the history: the kind as icon and words, when, and whether it is still active.
 class AlertTile extends StatelessWidget {
   const AlertTile({
     super.key,
@@ -206,49 +201,40 @@ class AlertTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final IconData icon = switch (alert.kind) {
-      AlertKind.sos => Icons.sos,
-      AlertKind.help => Icons.campaign_outlined,
-      AlertKind.checkIn => Icons.location_on_outlined,
+    final DsColors c = DsColors.of(context);
+    final Widget tile = switch (alert.kind) {
+      AlertKind.sos => const DsIconTile(OrbIcons.warning, size: 40, tone: DsTileTone.danger),
+      AlertKind.help => DsIconTile(OrbIcons.megaphone, size: 40, color: c.warningAccent),
+      AlertKind.checkIn => DsIconTile(OrbIcons.pin, size: 40, color: c.accentInk),
       AlertKind.bubbleCreated ||
       AlertKind.bubbleEntered ||
       AlertKind.bubbleLeft =>
-        Icons.bubble_chart_outlined,
-      AlertKind.unknown => Icons.notifications_none,
+        DsIconTile(OrbIcons.bubblesSmall, size: 40, color: c.muted),
+      AlertKind.unknown => DsIconTile(OrbIcons.bell, size: 40, color: c.muted),
     };
     final String who = isMine ? selfLabel(alert.senderName) : alert.senderName;
     final String status = alert.isActive ? 'Active' : 'Resolved';
     final bool bubble = alert.kind.isBubble;
-    final String line = bubble
-        ? '${alertKindLabel(alert.kind)}${alert.note.isEmpty ? '' : ' · ${alert.note}'} · ${formatAlertTime(alert.createdAt)}'
-        : '${alertKindLabel(alert.kind)} · ${formatAlertTime(alert.createdAt)} · $status';
+    // The day is in the section label above, so the row only adds the time.
+    final bool recent = DateTime.now().difference(alert.createdAt).inMinutes < 60;
+    final String when = recent ? formatAlertTime(alert.createdAt) : formatClock(alert.createdAt);
+    final String line = dsMeta(<String>[alertKindLabel(alert.kind), if (bubble) alert.note, when]);
     return Semantics(
-      button: true,
-      label: '$who, $line',
+      button: !bubble,
+      label: '$who, ${dayLabel(alert.createdAt)}, $line${bubble ? '' : ', $status'}',
       excludeSemantics: true,
+      onTap: bubble ? null : onTap,
       child: DsListRow(
         title: who,
         subtitle: line,
-        leading: DsListRow.iconTile(
-          context,
-          icon,
-          color: alert.kind == AlertKind.sos ? AppColors.sosRed : null,
-        ),
+        leading: tile,
         trailing: bubble
             ? null
-            : Align(
-          alignment: Alignment.centerRight,
-          child: DsStatusChip(
-            label: status,
-            icon: alert.isActive
-                ? Icons.radio_button_checked
-                : Icons.check_circle_outline,
-            color: alert.isActive
-                ? AppColors.statusOrange
-                : AppColors.statusGrey,
-          ),
-        ),
-        onTap: onTap,
+            : alert.isActive
+                ? ToneChip(status, tone: DsNoticeTone.warning)
+                : Text(status, style: AppType.helper.copyWith(color: c.muted)),
+        chevron: !bubble,
+        onTap: bubble ? null : onTap,
       ),
     );
   }

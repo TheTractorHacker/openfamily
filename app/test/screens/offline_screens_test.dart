@@ -62,7 +62,7 @@ Future<void> pressSos(WidgetTester t) async {
   await offline(() async {
     await pressSos(t);
     expect(find.text('SOS sent'), findsNothing);
-    expect(find.text('SOS not sent yet'), findsOneWidget);
+    expect(find.text('Your SOS was not sent'), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('sos-sms-fallback')), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('sos-retry-now')), findsOneWidget);
     final List<QueuedItem> q = await t.runAsync(() => OfflineQueue.instance.items(kind: QueueKind.sos)) ?? <QueuedItem>[];
@@ -84,7 +84,7 @@ Future<void> pressSos(WidgetTester t) async {
       await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       await t.pump(const Duration(milliseconds: 50));
     }
-    expect(find.text('SOS not sent yet'), findsOneWidget);
+    expect(find.text('Your SOS was not sent'), findsOneWidget);
     await finish(t);
   });
   });
@@ -105,7 +105,7 @@ Future<void> pressSos(WidgetTester t) async {
   await offline(() async {
     await t.pumpWidget(const MaterialApp(home: HelpAlertScreen()));
     for (int i = 0; i < 2; i++) {
-      await t.tap(find.widgetWithText(DsPillButton, 'Send Help Alert'));
+      await t.tap(find.widgetWithText(DsPillButton, 'Send help alert'));
       for (int k = 0; k < 15; k++) {
         await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
         await t.pump(const Duration(milliseconds: 50));

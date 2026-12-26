@@ -5,19 +5,9 @@ import '../services/alert_service.dart';
 import '../services/api_client.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/safety_kit.dart';
 
-String formatAlertTime(DateTime t, {DateTime? now}) {
-  final DateTime n = now ?? DateTime.now();
-  final Duration ago = n.difference(t);
-  if (ago.inSeconds < 60) return 'just now';
-  if (ago.inMinutes < 60) return '${ago.inMinutes} min ago';
-  final String hm =
-      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-  if (t.year == n.year && t.month == n.month && t.day == n.day) {
-    return 'today $hm';
-  }
-  return '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')} $hm';
-}
+export '../widgets/safety_kit.dart' show formatAlertTime;
 
 /// Recipient-side alert screen: who sent what, and an idempotent
 /// Acknowledge button. Opened from live alert frames, the history list, or
@@ -69,11 +59,14 @@ class _AlertReceivedScreenState extends State<AlertReceivedScreen> {
     }
   }
 
+  /// "you acknowledged this today 9:04 am": the day word in the middle of a sentence.
+  static String _inSentence(String time) =>
+      time.startsWith('Today') || time.startsWith('Yesterday') ? time.replaceRange(0, 1, time[0].toLowerCase()) : time;
+
   @override
   Widget build(BuildContext context) {
     final AlertSummary a = widget.alert;
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final Color muted = cs.onSurfaceVariant;
+    final DsColors c = DsColors.of(context);
     final bool urgent = a.kind == AlertKind.sos && a.isActive;
     final String headline = switch (a.kind) {
       AlertKind.sos => '${a.senderName} sent an SOS',
@@ -85,16 +78,16 @@ class _AlertReceivedScreenState extends State<AlertReceivedScreen> {
         alertKindLabel(a.kind),
       AlertKind.unknown => 'Alert from ${a.senderName}',
     };
-    return DsPage(
+    return DsScreen(
       title: alertKindLabel(a.kind),
-      maxWidth: 560,
       actions: <Widget>[
         if (_ackedAt == null)
           KeyedSubtree(
             key: const ValueKey<String>('ack-button'),
             child: DsBusyButton(
               label: 'Acknowledge',
-              icon: Icons.check,
+              icon: OrbIcons.checkW20,
+              height: 56,
               busy: _busy,
               onPressed: _busy ? null : _ack,
             ),
@@ -102,99 +95,138 @@ class _AlertReceivedScreenState extends State<AlertReceivedScreen> {
         if (widget.dialer.available)
           DsPillButton(
             label: 'Call emergency services',
-            icon: Icons.call,
+            icon: OrbIcons.callW20,
             style: urgent ? DsPillStyle.danger : DsPillStyle.outlined,
+            height: urgent ? 56 : null,
             onPressed: widget.dialer.dial,
           ),
         if (widget.onOpenMap != null)
           DsPillButton(
             label: 'Open the map',
-            icon: Icons.map_outlined,
+            icon: OrbIcons.map,
             style: DsPillStyle.tonal,
             onPressed: widget.onOpenMap,
           ),
       ],
       children: <Widget>[
         Semantics(
+          container: true,
           header: true,
           liveRegion: true,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Icon(
-                urgent ? Icons.warning_amber_rounded : Icons.notifications_none,
-                size: 36,
-                color: urgent
-                    ? AppColors.sosRed
-                    : BrandTheme.of(context).accentInk,
-              ),
-              const SizedBox(width: AppSpace.md),
-              Expanded(
-                child: Text(
-                  headline,
-                  style: AppType.title.copyWith(fontSize: 26),
-                ),
-              ),
-            ],
-          ),
+          child: _hero(c, a, headline, urgent),
         ),
-        const SizedBox(height: AppSpace.sm),
-        Text(
-          '${formatAlertTime(a.createdAt)} · ${a.isActive ? 'Active' : 'Resolved'}',
-          style: AppType.body.copyWith(fontWeight: FontWeight.w500, color: muted),
-        ),
-        if (a.note.isNotEmpty) ...<Widget>[
-          const SizedBox(height: AppSpace.md),
-          Text('"${a.note}"', style: AppType.headline),
-        ],
-        if (urgent) ...<Widget>[
-          const SizedBox(height: AppSpace.lg),
-          Container(
-            padding: const EdgeInsets.all(AppSpace.lg),
-            decoration: BoxDecoration(
-              color: BrandTheme.of(context).sheet,
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              border: Border.all(color: cs.outlineVariant, width: 1.5),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                const Icon(Icons.info_outline),
-                const SizedBox(width: AppSpace.md),
-                Expanded(
-                  child: Text(
-                    'Orbitly does not contact emergency services. If you '
-                    'think they are in danger, call emergency services '
-                    'yourself.',
-                    style: AppType.body.copyWith(height: 1.4),
-                  ),
-                ),
-              ],
-            ),
+        if (urgent)
+          SafetyNotice(
+            title: 'Orbitly does not contact emergency services.',
+            text: 'If you think ${a.senderName} is in danger, call emergency services yourself.',
           ),
-        ],
-        const SizedBox(height: AppSpace.lg),
-        if (_ackedAt != null)
+        if (_ackedAt == null)
+          BodyText('Acknowledge so ${a.senderName} can see that you got this.')
+        else
           Semantics(
             liveRegion: true,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                const Icon(Icons.verified_outlined, color: AppColors.sky),
-                const SizedBox(width: AppSpace.sm),
+                Icon(OrbIcons.checkCircle, size: 20, color: c.infoAccent),
+                const SizedBox(width: AppSpace.s10),
                 Expanded(
-                  child: Text(
-                    'You acknowledged this ${formatAlertTime(_ackedAt!)}. '
+                  child: BodyText(
+                    'You acknowledged this ${_inSentence(formatAlertTime(_ackedAt!))}. '
                     '${a.senderName} can see that you did.',
                     key: const ValueKey<String>('ack-confirmation'),
-                    style: AppType.body,
                   ),
                 ),
               ],
             ),
           ),
-        if (_error != null) DsMessage(_error!),
+        if (_error != null) ErrorNotice(_error!),
       ],
+    );
+  }
+
+  /// Who, what and when. Red only for an SOS that is still active.
+  Widget _hero(DsColors c, AlertSummary a, String headline, bool urgent) {
+    final (IconData glyph, Color fill, Color ink) = switch (a.kind) {
+      AlertKind.sos => (OrbIcons.warningW22, c.danger, Colors.white),
+      AlertKind.help => (OrbIcons.megaphoneW20, DsColors.warningButton, DsColors.onWarningButton),
+      AlertKind.checkIn => (OrbIcons.pin, c.accent, c.onAccent),
+      _ => (OrbIcons.bell, c.raised, c.text),
+    };
+    final Color ground = urgent ? c.dangerSoft : c.card;
+    final TextStyle line = AppType.text.copyWith(height: AppType.normalLine, color: urgent ? c.dangerText : c.muted);
+    return DsCard(
+      radius: AppRadius.card,
+      tone: urgent ? DsCardTone.danger : DsCardTone.normal,
+      color: ground,
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl, vertical: AppSpace.xxl),
+      child: Column(
+        children: <Widget>[
+          Stack(
+            clipBehavior: Clip.none,
+            children: <Widget>[
+              DsAvatar(name: a.senderName, id: a.userId, size: 72, fontSize: 28),
+              Positioned(
+                right: -8,
+                bottom: -6,
+                child: Container(
+                  width: 32,
+                  height: 32,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: fill,
+                    border: Border.all(color: ground, width: 3),
+                  ),
+                  child: Icon(glyph, size: 15, color: ink),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpace.s14),
+          Text(
+            headline,
+            textAlign: TextAlign.center,
+            style: AppType.rootTitle.copyWith(height: 1.2, color: c.text),
+          ),
+          const SizedBox(height: AppSpace.s14),
+          Wrap(
+            spacing: AppSpace.s10,
+            runSpacing: AppSpace.xs,
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              Text(formatAlertTime(a.createdAt), style: line),
+              if (urgent)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpace.s10, vertical: AppSpace.xs),
+                  decoration: BoxDecoration(color: c.danger, borderRadius: BorderRadius.circular(AppRadius.pill)),
+                  child: Text(
+                    'Active',
+                    style: AppType.helper.copyWith(
+                      height: AppType.normalLine,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                )
+              else
+                ToneChip(
+                  a.isActive ? 'Active' : 'Resolved',
+                  tone: a.isActive ? DsNoticeTone.warning : DsNoticeTone.neutral,
+                ),
+            ],
+          ),
+          if (a.note.isNotEmpty) ...<Widget>[
+            const SizedBox(height: AppSpace.s14),
+            Text(
+              '"${a.note}"',
+              textAlign: TextAlign.center,
+              style: AppType.headline.copyWith(color: c.text),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

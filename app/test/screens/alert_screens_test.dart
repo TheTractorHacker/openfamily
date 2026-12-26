@@ -6,6 +6,7 @@ import 'package:openfamily/screens/alert_status_screen.dart';
 import 'package:openfamily/screens/alerts_history_screen.dart';
 import 'package:openfamily/services/alert_service.dart';
 import 'package:openfamily/services/api_client.dart';
+import 'package:openfamily/theme/app_theme.dart';
 
 class FakeAlertService extends AlertService {
   FakeAlertService({this.details = const [], this.pages = const [], this.failList = false, this.failDetail = false, this.failAck = false});
@@ -95,7 +96,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pump();
     expect(find.text('Notification: Seen and acknowledged'), findsOneWidget);
-    expect(find.byIcon(Icons.verified_outlined), findsOneWidget);
+    expect(find.byIcon(OrbIcons.checkCircleW20), findsOneWidget);
     await tester.tap(find.text('Call emergency services'));
     expect(dialer.dials, 1);
     // settled: no more polling
@@ -114,7 +115,7 @@ void main() {
     await tester.pump();
     expect(find.text('Notification: Failed'), findsOneWidget);
     expect(find.text('The delivery service had a problem.'), findsOneWidget);
-    expect(find.byIcon(Icons.error_outline), findsWidgets);
+    expect(find.byIcon(OrbIcons.warningW20), findsWidgets);
     expect(find.text('Call emergency services'), findsNothing);
     expect(find.textContaining('call your local emergency number'), findsOneWidget);
   });
@@ -129,6 +130,8 @@ void main() {
     expect(find.textContaining('did not answer'), findsOneWidget);
     expect(find.text(kFamilyNotifiedLine), findsOneWidget);
     svc.failDetail = false;
+    await tester.ensureVisible(find.text('Retry'));
+    await tester.pump();
     await tester.tap(find.text('Retry'));
     await tester.pump();
     await tester.pump();
@@ -148,6 +151,8 @@ void main() {
         alertId: 'a1', service: svc, dialer: FakeDialer())));
     await tester.pump();
     await tester.scrollUntilVisible(find.text('Turn off location link'), 200);
+    await tester.ensureVisible(find.text('Turn off location link')); // clear of the pinned button
+    await tester.pump();
     await tester.tap(find.text('Turn off location link'));
     await tester.pumpAndSettle();
     expect(svc.revokes, 0);
@@ -235,7 +240,7 @@ void main() {
     final now = DateTime(2026, 10, 25, 12, 0);
     expect(formatAlertTime(DateTime(2026, 10, 25, 11, 59, 40), now: now), 'just now');
     expect(formatAlertTime(DateTime(2026, 10, 25, 11, 30), now: now), '30 min ago');
-    expect(formatAlertTime(DateTime(2026, 10, 25, 8, 5), now: now), 'today 08:05');
+    expect(formatAlertTime(DateTime(2026, 10, 25, 8, 5), now: now), 'Today 8:05 am');
   });
 
   test('AlertEvents routes frames', () async {

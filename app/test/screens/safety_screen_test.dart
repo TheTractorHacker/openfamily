@@ -4,6 +4,7 @@ import 'package:openfamily/models/emergency_contact.dart';
 import 'package:openfamily/screens/safety_screen.dart';
 import 'package:openfamily/services/contact_picker.dart';
 import 'package:openfamily/services/emergency_contact_service.dart';
+import 'package:openfamily/widgets/ds/ds.dart';
 
 class _FakeContactService extends EmergencyContactService {
   _FakeContactService(this.store);
@@ -140,7 +141,7 @@ void main() {
 
     await tester.enterText(find.byType(TextField).at(0), 'Dad');
     await tester.enterText(find.byType(TextField).at(1), '415-555-0177');
-    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+    await tester.tap(find.widgetWithText(DsPillButton, 'Add'));
     await tester.pumpAndSettle();
 
     expect(find.text('Dad'), findsOneWidget);
@@ -161,9 +162,9 @@ void main() {
     await tester.pumpWidget(_app(service: service));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('Remove'));
+    await tester.tap(find.byTooltip('Remove Mom'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+    await tester.tap(find.widgetWithText(DsPillButton, 'Remove'));
     await tester.pumpAndSettle();
 
     expect(find.text('Mom'), findsNothing);

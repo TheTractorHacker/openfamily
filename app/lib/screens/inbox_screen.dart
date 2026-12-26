@@ -3,8 +3,9 @@ import 'package:flutter/material.dart';
 import '../models/inbox.dart';
 import '../services/inbox_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/member_status.dart' show formatClock;
 import '../widgets/ds/ds.dart';
-import 'alert_received_screen.dart' show formatAlertTime;
+import '../widgets/safety_kit.dart';
 import 'app_shell.dart';
 import '../services/error_copy.dart';
 
@@ -74,56 +75,59 @@ class _InboxScreenState extends State<InboxScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Activity')),
-      body: SafeArea(child: _body()),
+    if (_items.isEmpty) return DsScreen(title: 'Activity', body: _emptyBody());
+    final List<InboxItem> live = _items.where((InboxItem i) => i.kind == InboxKind.liveShare).toList();
+    final List<InboxItem> checkIns = _items.where((InboxItem i) => i.kind != InboxKind.liveShare).toList();
+    return DsScreen(
+      title: 'Activity',
+      onRefresh: _load,
+      children: <Widget>[
+        const BodyText('Check-ins and live locations sent to you. Tap one to see that person on the map.'),
+        if (_error != null) ErrorNotice(_error!),
+        if (live.isNotEmpty) ..._section('Sharing live now', live),
+        if (checkIns.isNotEmpty) ..._section('Check-ins', checkIns),
+      ],
     );
   }
 
-  Widget _body() {
+  List<Widget> _section(String title, List<InboxItem> items) => <Widget>[
+        SectionLine(title),
+        DsRowGroup(
+          metrics: DsRowMetrics.event,
+          children: <Widget>[
+            for (final InboxItem i in items) InboxTile(item: i, onTap: () => _open(i)),
+          ],
+        ),
+      ];
+
+  Widget _emptyBody() {
     if (_loading) {
       return const Padding(
-        padding: EdgeInsets.all(AppSpace.xl),
+        padding: EdgeInsets.all(AppSpace.lg),
         child: DsSkeletonList(rows: 4),
       );
     }
-    if (_error != null && _items.isEmpty) {
+    if (_error != null) {
       return DsErrorState(
-        icon: Icons.cloud_off,
+        icon: OrbIcons.cloudOff,
         title: 'Could not load activity',
         message: _error!,
         onRetry: _load,
       );
     }
-    if (_items.isEmpty) {
-      return RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: const <Widget>[
-            SizedBox(height: AppSpace.xxxl),
-            DsEmptyState(
-              icon: Icons.notifications_none,
-              title: 'Nothing yet',
-              message: 'Check-ins and live location shares from your circle '
-                  'will show up here.',
-            ),
-          ],
-        ),
-      );
-    }
     return RefreshIndicator(
       onRefresh: _load,
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: ListView.builder(
-            physics: const AlwaysScrollableScrollPhysics(),
-            itemCount: _items.length,
-            itemBuilder: (BuildContext context, int i) =>
-                InboxTile(item: _items[i], onTap: () => _open(_items[i])),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: const <Widget>[
+          SizedBox(height: AppSpace.xxxl),
+          DsEmptyState(
+            icon: OrbIcons.bell,
+            title: 'Nothing yet',
+            message: 'Check-ins and live location shares from your circle '
+                'will show up here.',
           ),
-        ),
+        ],
       ),
     );
   }
@@ -138,35 +142,27 @@ class InboxTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final DateTime n = now ?? DateTime.now();
     final bool share = item.kind == InboxKind.liveShare;
-    final String when = formatAlertTime(item.at, now: n);
     final String sub = share
-        ? 'Live location · ${item.paused ? 'paused' : 'until ${_hm(item.expiresAt)}'}'
-        : '$when${item.hasPin ? ' · pin on map' : ''}';
+        ? (item.paused ? 'Paused' : 'Until ${item.expiresAt == null ? 'they stop' : formatClock(item.expiresAt!)}')
+        : dsMeta(<String>[formatAlertTime(item.at, now: now), if (item.hasPin) 'pin on map']);
     return Semantics(
       button: true,
       label: '${item.title}. $sub',
       excludeSemantics: true,
+      onTap: onTap,
       child: DsListRow(
         title: item.title,
         subtitle: sub,
-        leading: DsListRow.iconTile(
-          context,
-          share ? Icons.my_location : Icons.location_on_outlined,
-        ),
+        leading: DsAvatar(name: item.name, id: item.userId, size: 40, fontSize: 13.3),
         trailing: item.hasPin && !share
-            ? const Icon(Icons.place_outlined)
+            ? Icon(OrbIcons.pin, size: 18, color: DsColors.of(context).accentInk)
             : null,
         chevron: true,
         onTap: onTap,
       ),
     );
   }
-
-  static String _hm(DateTime? t) => t == null
-      ? '—'
-      : '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 }
 
 /// A slim banner offering the newest unseen check-in / share; shown above the

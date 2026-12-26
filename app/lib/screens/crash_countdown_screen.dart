@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import '../services/api_client.dart';
 import '../services/driving/crash_pending.dart';
 import '../theme/app_theme.dart';
+import '../widgets/ds/ds.dart';
+import '../widgets/safety_kit.dart';
 
 /// Full-screen "Are you OK?" prompt shown after a probable crash. Counts down
 /// (30 s); "I'm OK" cancels, "I need help" sends right away, and when the
@@ -152,106 +154,138 @@ class _CrashCountdownScreenState extends State<CrashCountdownScreen> {
     final bool sent = phase == CrashPhase.sent;
     final bool sending = phase == CrashPhase.sending;
     final int left = c?.secondsLeft(_now) ?? CrashPending.countdown.inSeconds;
-    const Color fg = Colors.white;
     return PopScope(
       canPop: false,
-      child: Scaffold(
-        backgroundColor: sent ? const Color(0xFF1F3A2E) : AppColors.sosRed,
-        body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpace.xl),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Icon(sent ? Icons.check_circle_outline : Icons.car_crash_outlined,
-                    size: 72, color: fg),
-                const SizedBox(height: AppSpace.lg),
-                Text(
-                  sent
-                      ? 'Alert sent'
-                      : sending
-                          ? 'Alerting your circle'
-                          : 'Are you OK?',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                      color: fg, fontSize: 36, fontWeight: FontWeight.w800),
+      child: CenteredScreen(
+        title: 'Crash check',
+        header: const SizedBox.shrink(),
+        // The empty header still takes its gap.
+        lift: AppSpace.md,
+        // The countdown does not wait for anyone to scroll.
+        keepActions: true,
+        center: sent ? _sentWords() : _questionWords(sending, left),
+        actions: sent
+            ? <Widget>[
+                DsPillButton(
+                  key: const Key('crash-false-alarm'),
+                  label: 'False alarm, I am fine',
+                  height: 64,
+                  fontSize: 18,
+                  onPressed: () => _mark('false_alarm'),
                 ),
-                const SizedBox(height: AppSpace.md),
-                Text(
-                  sent
-                      ? 'Your circle was told about a possible crash. '
-                          'Emergency services were NOT contacted; call your '
-                          'local emergency number if you need them.'
-                      : sending
-                          ? 'Sending the alert now.'
-                          : 'Your phone felt a hard impact and a sudden stop. '
-                              'Your circle is alerted when the timer ends.',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: fg, fontSize: 16),
+                DsPillButton.secondary(
+                  key: const Key('crash-close'),
+                  label: 'Close and mark me okay',
+                  height: 56,
+                  onPressed: () => _mark('ok'),
                 ),
-                if (!sent && !sending) ...<Widget>[
-                  const SizedBox(height: AppSpace.xl),
-                  Semantics(
-                    liveRegion: true,
-                    label: '$left seconds left',
-                    child: Text(
-                      '$left',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                          color: fg, fontSize: 96, fontWeight: FontWeight.w900),
-                    ),
-                  ),
-                ],
-                if (_error != null) ...<Widget>[
-                  const SizedBox(height: AppSpace.md),
-                  Text(_error!,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: fg)),
-                ],
-                const SizedBox(height: AppSpace.xl),
-                if (sent) ...<Widget>[
-                  FilledButton(
-                    key: const Key('crash-false-alarm'),
-                    style: FilledButton.styleFrom(
-                        backgroundColor: fg, foregroundColor: Colors.black),
-                    onPressed: () => _mark('false_alarm'),
-                    child: const Text('False alarm, I am fine'),
-                  ),
-                  const SizedBox(height: AppSpace.sm),
-                  TextButton(
-                    key: const Key('crash-close'),
-                    style: TextButton.styleFrom(foregroundColor: fg),
-                    onPressed: () => _mark('ok'),
-                    child: const Text('Close'),
-                  ),
-                ] else ...<Widget>[
-                  FilledButton(
-                    key: const Key('crash-ok'),
-                    style: FilledButton.styleFrom(
-                        backgroundColor: fg,
-                        foregroundColor: Colors.black,
-                        minimumSize: const Size.fromHeight(64)),
-                    onPressed: _ok,
-                    child: const Text("I'm OK",
-                        style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-                  ),
-                  const SizedBox(height: AppSpace.md),
-                  OutlinedButton(
-                    key: const Key('crash-help'),
-                    style: OutlinedButton.styleFrom(
-                        foregroundColor: fg,
-                        side: const BorderSide(color: fg, width: 2),
-                        minimumSize: const Size.fromHeight(56)),
-                    onPressed: sending ? null : _help,
-                    child: const Text('I need help',
-                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-                  ),
-                ],
+              ]
+            : <Widget>[
+                DsPillButton(
+                  key: const Key('crash-ok'),
+                  label: "I'm OK",
+                  height: 72,
+                  fontSize: 22,
+                  onPressed: _ok,
+                ),
+                DsPillButton(
+                  key: const Key('crash-help'),
+                  label: 'I need help',
+                  style: DsPillStyle.danger,
+                  height: 60,
+                  fontSize: 18,
+                  onPressed: sending ? null : _help,
+                ),
               ],
-            ),
-          ),
+      ),
+    );
+  }
+
+  Widget _title(String text) => Semantics(
+        header: true,
+        child: Text(
+          text,
+          textAlign: TextAlign.center,
+          style: AppType.rootTitle.copyWith(fontSize: 36, height: 1.1, color: DsColors.of(context).text),
         ),
+      );
+
+  Widget _questionWords(bool sending, int left) {
+    // A short window or larger text: a smaller disc, so what the timer does stays in view.
+    final bool tight = MediaQuery.sizeOf(context).height < 780 || MediaQuery.textScalerOf(context).scale(10) > 11.5;
+    final double space = tight ? 26 : 44;
+    final double disc = tight ? 132 : 200;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Icon(OrbIcons.car, size: 44, color: DsColors.of(context).dangerLink),
+        const SizedBox(height: 18),
+        _title(sending ? 'Alerting your circle' : 'Are you OK?'),
+        // The notice under the disc says so when it is not getting through.
+        if (_error == null || !sending) ...<Widget>[
+          const SizedBox(height: 18),
+          BodyText(
+            sending ? 'Sending the alert now.' : 'Your phone felt a hard impact and a sudden stop.',
+            size: 16,
+            center: true,
+            maxWidth: 310,
+          ),
+        ],
+        SizedBox(height: space),
+        if (sending)
+          CountdownDisc(seconds: null, size: disc)
+        else
+          Semantics(
+            liveRegion: true,
+            label: '$left seconds left',
+            excludeSemantics: true,
+            child: CountdownDisc(seconds: left, size: disc),
+          ),
+        SizedBox(height: space),
+        if (_error != null) ...<Widget>[ErrorNotice(_error!), const SizedBox(height: AppSpace.md)],
+        Column(
+          children: <Widget>[
+            if (!sending)
+              BodyText(
+                '**Your circle is alerted when the timer ends.**',
+                size: 15,
+                center: true,
+                maxWidth: 320,
+                boldColor: DsColors.of(context).text,
+              ),
+            const BodyText('Emergency services are **not** contacted.', size: 15, center: true, maxWidth: 320),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _sentWords() {
+    final DsColors c = DsColors.of(context);
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Container(
+            width: 104,
+            height: 104,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: c.accentSoft),
+            child: Icon(OrbIcons.checkCircle, size: 56, color: c.accentInk),
+          ),
+          const SizedBox(height: 18),
+          _title('Alert sent'),
+          const SizedBox(height: 18),
+          const BodyText('Your circle was told about a possible crash.', size: 16, center: true, maxWidth: 310),
+          const SizedBox(height: 18),
+          const SafetyNotice(
+            icon: OrbIcons.warning,
+            text: '**Emergency services were NOT contacted.** Call your local emergency number if you need them.',
+          ),
+          if (_error != null) ...<Widget>[const SizedBox(height: 18), ErrorNotice(_error!)],
+        ],
       ),
     );
   }

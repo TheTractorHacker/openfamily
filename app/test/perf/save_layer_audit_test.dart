@@ -8,7 +8,6 @@ const Map<String, int> kAllowed = <String, int>{
   // Disabled-state dimming only (opacity 1.0 paints without a layer).
   'lib/widgets/ds/pill_button.dart|Opacity(': 1,
   'lib/widgets/ds/toggle_row.dart|Opacity(': 1,
-  'lib/screens/safety_screen.dart|Opacity(': 2,
   // Floating action row: layer only during the 150 ms cross-fade.
   'lib/widgets/location_tab_view.dart|AnimatedOpacity(': 1,
 };

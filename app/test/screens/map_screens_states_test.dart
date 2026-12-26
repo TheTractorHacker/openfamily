@@ -14,6 +14,7 @@ import 'package:openfamily/screens/trips_screen.dart';
 import 'package:openfamily/services/api_client.dart';
 import 'package:openfamily/theme/app_theme.dart';
 import 'package:openfamily/widgets/ds/ds.dart';
+import 'package:openfamily/widgets/safety_kit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'alert_screens_test.dart' show FakeAlertService, FakeDialer, detail, row;
@@ -168,7 +169,7 @@ void main() {
       await t.pump();
       expect(find.byType(DsSkeleton), findsNothing);
       expect(find.textContaining('Notification: Delivered'), findsOneWidget);
-      expect(find.byIcon(Icons.done_all), findsOneWidget);
+      expect(find.byIcon(OrbIcons.checkCircleW20), findsOneWidget);
     });
 
     testWidgets('honest line and call button survive 200% dark text',
@@ -203,7 +204,7 @@ void main() {
         100,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.byIcon(Icons.error_outline), findsWidgets);
+      expect(find.byIcon(OrbIcons.warningW20), findsWidgets);
     });
 
     testWidgets('failed load offers Retry as a 48dp button', (t) async {
@@ -288,7 +289,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Active'), findsOneWidget);
       expect(find.text('Resolved'), findsOneWidget);
-      expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
+      expect(find.widgetWithText(ToneChip, 'Active'), findsOneWidget);
       expect(t.takeException(), isNull);
     });
 

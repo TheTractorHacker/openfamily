@@ -1,5 +1,5 @@
-import '../utils/self_label.dart';
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -8,7 +8,10 @@ import 'package:image_picker/image_picker.dart';
 import '../models/chat_message.dart';
 import '../services/chat_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/member_status.dart' show formatClock;
+import '../utils/self_label.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/safety_kit.dart';
 
 /// Family chat for one circle: the message list (newest at the bottom), a
 /// composer, and live delivery from the shared WebSocket.
@@ -314,40 +317,74 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     if (!mine && !widget.isAdmin) return;
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (BuildContext ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+    final String time = formatClock(m.createdAt);
+    showDsSheet<void>(
+      context,
+      builder: (BuildContext ctx) {
+        final DsColors c = DsColors.of(ctx);
+        return DsSheet(
           children: <Widget>[
-            if (mine && !m.legacy)
-              ListTile(
-                key: const Key('chat-action-edit'),
-                leading: const Icon(Icons.edit_outlined),
-                title: const Text('Edit'),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  setState(() {
-                    _editing = m;
-                    _sendError = null;
-                    _text.text = m.body;
-                    _text.selection =
-                        TextSelection.collapsed(offset: m.body.length);
-                  });
-                },
+            // Which message the actions are for.
+            DecoratedBox(
+              decoration: BoxDecoration(color: c.raised, borderRadius: BorderRadius.circular(AppRadius.button)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpace.s14, vertical: AppSpace.md),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Text(
+                      dsMeta(<String>[mine ? 'Your message' : 'Message from ${m.senderName}', time]),
+                      style: AppType.helper.copyWith(height: AppType.normalLine, color: c.muted),
+                    ),
+                    const SizedBox(height: AppSpace.xxs),
+                    Text(
+                      m.body.isEmpty ? 'Photo' : m.body,
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppType.body.copyWith(
+                        height: AppType.normalLine,
+                        fontWeight: FontWeight.w400,
+                        color: c.text,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ListTile(
-              key: const Key('chat-action-delete'),
-              leading: const Icon(Icons.delete_outline),
-              title: Text(mine ? 'Delete' : 'Delete (admin)'),
-              onTap: () {
-                Navigator.pop(ctx);
-                unawaited(_confirmDelete(m));
-              },
+            ),
+            SheetRows(
+              children: <Widget>[
+                if (mine && !m.legacy)
+                  DsListRow(
+                    key: const Key('chat-action-edit'),
+                    leading: DsIconTile(OrbIcons.pencilPlain, size: 40, color: c.accentInk),
+                    title: 'Edit',
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      setState(() {
+                        _editing = m;
+                        _sendError = null;
+                        _text.text = m.body;
+                        _text.selection =
+                            TextSelection.collapsed(offset: m.body.length);
+                      });
+                    },
+                  ),
+                DsListRow(
+                  key: const Key('chat-action-delete'),
+                  leading: const DsIconTile(OrbIcons.trash, size: 40, tone: DsTileTone.danger),
+                  title: mine ? 'Delete' : 'Delete (admin)',
+                  subtitle: 'Removed for everyone in this circle. We ask you to confirm first.',
+                  destructive: true,
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    unawaited(_confirmDelete(m));
+                  },
+                ),
+              ],
             ),
           ],
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -365,23 +402,16 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _deleteLegacy() async {
-    final bool? yes = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('Delete old unencrypted messages?'),
-        content: const Text(
-            'Messages written before this circle was encrypted are still stored readable on the server. '
-            'This removes all of them for everyone. New encrypted messages are not affected.'),
-        actions: <Widget>[
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          TextButton(
-              key: const Key('chat-legacy-confirm'),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Delete')),
-        ],
-      ),
+    final bool yes = await confirmDialog(
+      context,
+      title: 'Delete old unencrypted messages?',
+      message: 'Messages written before this circle was encrypted are still stored readable on the server. '
+          'This removes all of them for everyone. New encrypted messages are not affected.',
+      confirmLabel: 'Delete',
+      confirmKey: const Key('chat-legacy-confirm'),
+      destructive: true,
     );
-    if (yes != true || !mounted) return;
+    if (!yes || !mounted) return;
     try {
       await protectionOf(_svc)?.deleteLegacyHistory(widget.circleId);
       if (!mounted) return;
@@ -397,71 +427,73 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Widget _banner(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final List<Widget> rows = <Widget>[
-      Row(children: <Widget>[
-        Icon(Icons.lock_outline, size: 16, color: cs.primary),
-        const SizedBox(width: 6),
-        const Expanded(
-          child: Text('Encrypted. Only people in this circle can read this.',
-              key: Key('chat-encrypted-banner')),
-        ),
-      ]),
-      if (_info.waitingForKey)
-        const Padding(
-          padding: EdgeInsets.only(top: 4),
-          child: Text('Waiting for the circle key. Messages will appear once this phone has it.',
-              key: Key('chat-waiting-key')),
-        ),
-      for (final String n in _info.outdatedMembers)
-        Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Text('$n needs to update Orbitly to read encrypted chat.', key: Key('chat-outdated-$n')),
-        ),
-      if (_info.hasLegacyHistory)
-        Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: Row(children: <Widget>[
-            const Expanded(child: Text('Older messages were sent before encryption and are marked.', key: Key('chat-legacy-note'))),
-            if (widget.isAdmin)
-              TextButton(
-                key: const Key('chat-legacy-delete'),
-                onPressed: _deleteLegacy,
-                child: const Text('Delete them'),
-              ),
+    final DsColors c = DsColors.of(context);
+    const EdgeInsets above = EdgeInsets.only(top: AppSpace.xs);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.s14, vertical: AppSpace.s10),
+      decoration: BoxDecoration(
+        color: c.card,
+        borderRadius: BorderRadius.circular(AppRadius.button),
+        border: Border.all(color: c.border),
+      ),
+      child: DefaultTextStyle.merge(
+        style: AppType.helper.copyWith(height: 1.5, color: c.textSecondary),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
+          Row(children: <Widget>[
+            Icon(OrbIcons.lockSmall, size: 16, color: c.accentInk),
+            const SizedBox(width: AppSpace.sm),
+            const Expanded(
+              child: Text('Encrypted. Only people in this circle can read this.',
+                  key: Key('chat-encrypted-banner')),
+            ),
           ]),
-        ),
-    ];
-    return Material(
-      color: cs.surfaceContainerHighest,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpace.md, vertical: AppSpace.xs),
-        child: DefaultTextStyle.merge(
-          style: AppType.secondary,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows),
-        ),
+          if (_info.waitingForKey)
+            const Padding(
+              padding: above,
+              child: Text('Waiting for the circle key. Messages will appear once this phone has it.',
+                  key: Key('chat-waiting-key')),
+            ),
+          for (final String n in _info.outdatedMembers)
+            Padding(
+              padding: above,
+              child: Text('$n needs to update Orbitly to read encrypted chat.', key: Key('chat-outdated-$n')),
+            ),
+          if (_info.hasLegacyHistory)
+            Padding(
+              padding: above,
+              child: Builder(builder: (BuildContext context) {
+                final Widget note = Text('Older messages were sent before encryption and are marked.',
+                    key: const Key('chat-legacy-note'), style: TextStyle(color: c.muted));
+                if (!widget.isAdmin) return note;
+                final Widget delete = DsPillButton.text(
+                  key: const Key('chat-legacy-delete'),
+                  label: 'Delete them',
+                  fontSize: 13,
+                  padding: AppSpace.xs,
+                  color: c.dangerLink,
+                  onPressed: _deleteLegacy,
+                );
+                // Next to the words, or under them when the text is large.
+                return MediaQuery.textScalerOf(context).scale(10) > 14
+                    ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[note, delete])
+                    : Row(children: <Widget>[Expanded(child: note), const SizedBox(width: AppSpace.sm), delete]);
+              }),
+            ),
+        ]),
       ),
     );
   }
 
   Future<void> _confirmDelete(ChatMessage m) async {
-    final bool? yes = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('Delete message?'),
-        content: const Text('It is removed for everyone in this circle.'),
-        actions: <Widget>[
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel')),
-          TextButton(
-              key: const Key('chat-delete-confirm'),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Delete')),
-        ],
-      ),
+    final bool yes = await confirmDialog(
+      context,
+      title: 'Delete message?',
+      message: 'It is removed for everyone in this circle.',
+      confirmLabel: 'Delete',
+      confirmKey: const Key('chat-delete-confirm'),
+      destructive: true,
     );
-    if (yes != true || !mounted) return;
+    if (!yes || !mounted) return;
     try {
       await _svc.delete(widget.circleId, m.id);
       if (mounted) _remove(m.id);
@@ -515,33 +547,34 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _attachMenu() {
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (BuildContext ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+    showDsSheet<void>(
+      context,
+      builder: (BuildContext ctx) {
+        final DsColors c = DsColors.of(ctx);
+        Widget source(Key key, IconData icon, String title, ImageSource from) => DsListRow(
+              key: key,
+              leading: DsIconTile(icon, size: 40, color: c.accentInk),
+              title: title,
+              subtitleWidget: kTitleOnly,
+              chevron: true,
+              onTap: () {
+                Navigator.pop(ctx);
+                unawaited(_sendPhoto(from));
+              },
+            );
+        return DsSheet(
           children: <Widget>[
-            ListTile(
-              key: const Key('chat-attach-gallery'),
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('Choose from gallery'),
-              onTap: () {
-                Navigator.pop(ctx);
-                unawaited(_sendPhoto(ImageSource.gallery));
-              },
+            const SheetTitle('Send a photo'),
+            SheetRows(
+              children: <Widget>[
+                source(const Key('chat-attach-gallery'), OrbIcons.image, 'Choose from gallery', ImageSource.gallery),
+                source(const Key('chat-attach-camera'), OrbIcons.camera, 'Take a photo', ImageSource.camera),
+              ],
             ),
-            ListTile(
-              key: const Key('chat-attach-camera'),
-              leading: const Icon(Icons.photo_camera_outlined),
-              title: const Text('Take a photo'),
-              onTap: () {
-                Navigator.pop(ctx);
-                unawaited(_sendPhoto(ImageSource.camera));
-              },
-            ),
+            const BodyText.note('Up to 5 MB. The photo is sent as soon as you pick it.'),
           ],
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -554,28 +587,32 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(widget.circleName)),
-      body: SafeArea(
-        child: Column(
-          children: <Widget>[
-            if (_info.encrypted) _banner(context),
-            Expanded(child: _body()),
-            if (_sendError != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpace.lg,
-                  vertical: AppSpace.xs,
+    // Over the keyboard the composer sits close to it.
+    final double bottom = MediaQuery.viewInsetsOf(context).bottom > 0 ? AppSpace.sm : AppSpace.xl;
+    return DsScreen(
+      title: widget.circleName,
+      body: Builder(
+        builder: (BuildContext context) => Padding(
+          padding: EdgeInsets.fromLTRB(AppSpace.gutter, AppSpace.s10, AppSpace.gutter, dsPageBottom(context, bottom)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              if (_info.encrypted) _banner(context),
+              Expanded(child: _body()),
+              const SizedBox(height: 11),
+              if (_sendError != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpace.s10),
+                  child: DsNotice(
+                    key: const Key('chat-send-error'),
+                    tone: DsNoticeTone.danger,
+                    live: true,
+                    message: _sendError!,
+                  ),
                 ),
-                child: Text(
-                  _sendError!,
-                  key: const Key('chat-send-error'),
-                  style: AppType.secondary
-                      .copyWith(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
-            _composer(context),
-          ],
+              _composer(context),
+            ],
+          ),
         ),
       ),
     );
@@ -588,16 +625,17 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     if (_messages.isEmpty) {
       return const DsEmptyState(
-        icon: Icons.chat_bubble_outline,
+        icon: OrbIcons.chat,
         title: 'No messages yet',
         message: 'Say hello to your circle.',
       );
     }
+    final TextStyle small = AppType.helper.copyWith(height: AppType.normalLine, color: DsColors.of(context).muted);
     return ListView.builder(
       key: const Key('chat-list'),
       controller: _scroll,
       reverse: true,
-      padding: const EdgeInsets.all(AppSpace.md),
+      padding: EdgeInsets.zero,
       itemCount: _messages.length,
       itemBuilder: (BuildContext context, int i) {
         final ChatMessage m = _messages[i];
@@ -617,17 +655,17 @@ class _ChatScreenState extends State<ChatScreen> {
           children: <Widget>[
             if (newDay)
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
+                padding: const EdgeInsets.only(top: AppSpace.md, bottom: 6),
                 child: Center(
                   child: Text(
                     chatDayLabel(m.createdAt),
                     key: Key('chat-day-${m.seq}'),
-                    style: AppType.secondary,
+                    style: small,
                   ),
                 ),
               ),
             Padding(
-              padding: EdgeInsets.only(top: sameAsOlder || newDay ? 0 : AppSpace.sm),
+              padding: EdgeInsets.only(top: newDay ? 0 : (sameAsOlder ? AppSpace.xs : AppSpace.md)),
               child: _Bubble(
                 message: m,
                 mine: mine,
@@ -639,12 +677,12 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
             if (seen != null)
               Padding(
-                padding: const EdgeInsets.only(right: 4, top: 2),
+                padding: const EdgeInsets.only(right: AppSpace.xs, top: AppSpace.xs),
                 child: Text(
                   seen,
                   key: const Key('chat-seen'),
                   textAlign: TextAlign.right,
-                  style: AppType.secondary.copyWith(fontSize: 11),
+                  style: small.copyWith(fontSize: 11),
                 ),
               ),
           ],
@@ -662,76 +700,96 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Widget _composer(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     final int len = _text.text.characters.length;
     final bool tooLong = len > kMaxChatLength;
     return Column(mainAxisSize: MainAxisSize.min, children: <Widget>[
       if (_editing != null)
-        ListTile(
+        Row(
           key: const Key('chat-editing'),
-          dense: true,
-          leading: const Icon(Icons.edit_outlined),
-          title: const Text('Editing message'),
-          trailing: IconButton(
-            key: const Key('chat-editing-cancel'),
-            tooltip: 'Cancel editing',
-            icon: const Icon(Icons.close),
-            onPressed: () => setState(() {
-              _editing = null;
-              _text.clear();
-            }),
-          ),
+          children: <Widget>[
+            const SizedBox(width: AppSpace.md),
+            Icon(OrbIcons.pencilPlain, size: 18, color: c.accentInk),
+            const SizedBox(width: AppSpace.s10),
+            Expanded(child: Text('Editing message', style: AppType.label.copyWith(color: c.textSecondary))),
+            DsIconButton(
+              key: const Key('chat-editing-cancel'),
+              tooltip: 'Cancel editing',
+              icon: OrbIcons.close,
+              plain: true,
+              onPressed: () => setState(() {
+                _editing = null;
+                _text.clear();
+              }),
+            ),
+          ],
         ),
-      _composerRow(context, cs, len, tooLong),
+      const SizedBox(height: AppSpace.xs),
+      _composerRow(context, c, len, tooLong),
     ]);
   }
 
-  Widget _composerRow(
-      BuildContext context, ColorScheme cs, int len, bool tooLong) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-          AppSpace.md, AppSpace.xs, AppSpace.xs, AppSpace.xs),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: <Widget>[
-          IconButton(
+  Widget _composerRow(BuildContext context, DsColors c, int len, bool tooLong) {
+    OutlineInputBorder line(Color color) => OutlineInputBorder(
+          borderRadius: BorderRadius.circular(24),
+          borderSide: BorderSide(color: color),
+        );
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: <Widget>[
+        Padding(
+          // 44 dp next to the 48 dp field.
+          padding: const EdgeInsets.only(bottom: 2),
+          child: DsIconButton(
             key: const Key('chat-attach'),
             tooltip: 'Send a photo',
-            constraints: const BoxConstraints(
-                minWidth: kMinTarget, minHeight: kMinTarget),
+            icon: OrbIcons.image,
             onPressed: _sending || _editing != null ? null : _attachMenu,
-            icon: const Icon(Icons.add_photo_alternate_outlined),
           ),
-          Expanded(
-            child: TextField(
-              key: const Key('chat-input'),
-              controller: _text,
-              minLines: 1,
-              maxLines: 5,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: InputDecoration(
-                hintText: 'Message',
-                errorText: tooLong
-                    ? 'Too long ($len/$kMaxChatLength)'
-                    : null,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(AppRadius.lg),
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                    horizontal: AppSpace.md, vertical: AppSpace.sm),
-              ),
+        ),
+        const SizedBox(width: AppSpace.sm),
+        Expanded(
+          child: TextField(
+            key: const Key('chat-input'),
+            controller: _text,
+            minLines: 1,
+            maxLines: 5,
+            textCapitalization: TextCapitalization.sentences,
+            style: AppType.body.copyWith(fontWeight: FontWeight.w400, color: c.text),
+            decoration: InputDecoration(
+              hintText: 'Message',
+              errorText: tooLong
+                  ? 'Too long ($len/$kMaxChatLength)'
+                  : null,
+              isDense: true,
+              filled: true,
+              fillColor: c.card,
+              border: line(c.borderStrong),
+              enabledBorder: line(c.borderStrong),
+              focusedBorder: line(c.accentInk),
+              // 48 dp with one line; Material adds 4 dp of its own at each side.
+              contentPadding: const EdgeInsets.symmetric(horizontal: 13, vertical: AppSpace.s14),
             ),
           ),
-          IconButton(
-            key: const Key('chat-send'),
-            tooltip: _editing != null ? 'Save edit' : 'Send',
-            constraints: const BoxConstraints(
-                minWidth: kMinTarget, minHeight: kMinTarget),
-            onPressed: _canSend ? _send : null,
-            icon: Icon(Icons.send, color: _canSend ? cs.primary : null),
+        ),
+        const SizedBox(width: AppSpace.sm),
+        IconButton(
+          key: const Key('chat-send'),
+          tooltip: _editing != null ? 'Save edit' : 'Send',
+          style: IconButton.styleFrom(
+            fixedSize: const Size.square(48),
+            minimumSize: const Size.square(48),
+            padding: EdgeInsets.zero,
+            shape: const CircleBorder(),
+            backgroundColor: c.accent,
+            foregroundColor: c.onAccent,
+            disabledBackgroundColor: c.selected,
+            disabledForegroundColor: c.faint,
           ),
-        ],
-      ),
+          onPressed: _canSend ? _send : null,
+          icon: const Icon(OrbIcons.send, size: 20),
+        ),
+      ],
     );
   }
 }
@@ -740,19 +798,7 @@ bool _sameDay(DateTime a, DateTime b) =>
     a.year == b.year && a.month == b.month && a.day == b.day;
 
 /// 'Today' / 'Yesterday' / 'Mar 4' for a day separator.
-String chatDayLabel(DateTime d, [DateTime? now]) {
-  final DateTime n = now ?? DateTime.now();
-  if (_sameDay(d, n)) return 'Today';
-  if (_sameDay(d, n.subtract(const Duration(days: 1)))) return 'Yesterday';
-  const List<String> mon = <String>[
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-  ];
-  return d.year == n.year
-      ? '${mon[d.month - 1]} ${d.day}'
-      : '${mon[d.month - 1]} ${d.day}, ${d.year}';
-}
-
+String chatDayLabel(DateTime d, [DateTime? now]) => dayLabel(d, now: now);
 
 class _Bubble extends StatelessWidget {
   const _Bubble({
@@ -771,88 +817,107 @@ class _Bubble extends StatelessWidget {
   final bool showName;
   final Future<Uint8List>? photo;
 
-  static String _time(DateTime t) {
-    final String h = t.hour.toString().padLeft(2, '0');
-    final String m = t.minute.toString().padLeft(2, '0');
-    return '$h:$m';
-  }
-
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final Color bg = mine ? cs.primaryContainer : cs.surfaceContainerHighest;
-    final Color fg = mine ? cs.onPrimaryContainer : cs.onSurface;
+    final DsColors c = DsColors.of(context);
+    // My own bubbles are a dark wash of the accent on the page (a light one on paper).
+    final Color bg = mine
+        ? (c.isDark
+            ? Color.alphaBlend(c.accent.withValues(alpha: 0.216), c.page)
+            : Color.alphaBlend(c.accent.withValues(alpha: 0.28), c.card))
+        : (c.isDark ? c.raised : c.card);
+    final Color quiet = !mine
+        ? c.muted
+        : c.isDark
+            ? Color.lerp(c.textSecondary, c.accentInk, 0.3)!
+            : c.textSecondary;
+    final Color person = DsColors.person(message.senderId);
+    final TextStyle meta = AppType.caption.copyWith(height: AppType.normalLine, color: quiet);
+    final String time = formatClock(message.createdAt);
     final String who = mine ? (message.senderName == 'You' ? 'You' : selfLabel(message.senderName)) : message.senderName;
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: Semantics(
         container: true,
         label: '$who, ${message.hasImage ? 'photo, ' : ''}${message.body}, '
-            '${_time(message.createdAt)}${message.editedAt != null ? ', edited' : ''}',
+            '$time${message.editedAt != null ? ', edited' : ''}',
         onLongPress: onLongPress,
         excludeSemantics: true,
         child: GestureDetector(
-        onLongPress: onLongPress,
-        child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 2),
-        constraints:
-            BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.78),
-        padding: const EdgeInsets.symmetric(
-            horizontal: AppSpace.md, vertical: AppSpace.sm),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            if (!mine && showName)
-              Text(
-                message.senderName,
-                style: AppType.secondary
-                    .copyWith(color: cs.primary, fontWeight: FontWeight.w600),
-              ),
-            if (photo != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: _PhotoThumb(photo: photo!),
-              ),
-            if (message.body.isNotEmpty)
-              Text(message.body, style: AppType.body.copyWith(color: fg)),
-            Text(
-              <String>[
-                _time(message.createdAt),
-                if (message.editedAt != null) 'edited',
-                if (message.sendState == ChatSendState.sending) message.id.startsWith('local:') ? 'waiting to send' : 'sending',
-              ].join(' · '),
-              key: message.sendState == ChatSendState.sending ? const Key('chat-sending') : null,
-              style: AppType.secondary
-                  .copyWith(color: fg.withValues(alpha: 0.7), fontSize: 11),
+          onLongPress: onLongPress,
+          child: Container(
+            constraints: BoxConstraints(
+              // 280 on a phone, wider where there is room or when the text is large.
+              maxWidth: math.max<double>(
+                280,
+                MediaQuery.sizeOf(context).width * (MediaQuery.textScalerOf(context).scale(10) > 13 ? 0.84 : 0.72),
+              ).clamp(0, 440),
             ),
-            if (message.legacy)
-              Text('Sent before encryption',
-                  key: const Key('chat-legacy-label'),
-                  style: AppType.secondary.copyWith(color: fg.withValues(alpha: 0.7), fontSize: 11)),
-            if (message.sendState == ChatSendState.failed)
-              GestureDetector(
-                key: const Key('chat-retry'),
-                onTap: onRetry,
-                child: Text('Not sent. Tap to try again.',
-                    style: AppType.secondary
-                        .copyWith(color: Theme.of(context).colorScheme.error, fontSize: 11)),
-              ),
-          ],
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.md, vertical: AppSpace.sm),
+            decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(18)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (!mine && showName)
+                  Text(
+                    message.senderName,
+                    style: AppType.label.copyWith(
+                      height: AppType.normalLine,
+                      color: c.isDark ? person : Color.lerp(person, Colors.black, 0.6),
+                    ),
+                  ),
+                if (photo != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
+                    child: _PhotoThumb(photo: photo!),
+                  ),
+                if (message.body.isNotEmpty)
+                  Text(
+                    message.body,
+                    style: AppType.body.copyWith(height: 1.4, fontWeight: FontWeight.w400, color: c.text),
+                  ),
+                const SizedBox(height: AppSpace.xxs),
+                Text(
+                  dsMeta(<String>[
+                    time,
+                    if (message.editedAt != null) 'edited',
+                    if (message.sendState == ChatSendState.sending)
+                      message.id.startsWith('local:') ? 'waiting to send' : 'sending',
+                  ]),
+                  key: message.sendState == ChatSendState.sending ? const Key('chat-sending') : null,
+                  style: meta,
+                ),
+                if (message.legacy)
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpace.xxs),
+                    child: Text('Sent before encryption', key: const Key('chat-legacy-label'), style: meta),
+                  ),
+                if (message.sendState == ChatSendState.failed)
+                  GestureDetector(
+                    key: const Key('chat-retry'),
+                    onTap: onRetry,
+                    child: Text(
+                      'Not sent. Tap to try again.',
+                      style: meta.copyWith(color: c.dangerLink, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
-      ),
-      ),
       ),
     );
   }
 }
 
+/// A photo in a bubble: 200 dp wide in its own shape, between a wide strip and a tall portrait.
 class _PhotoThumb extends StatelessWidget {
   const _PhotoThumb({required this.photo});
+
+  static const double _width = 200;
+  static const double _minHeight = 104;
+  static const double _maxHeight = 260;
 
   final Future<Uint8List> photo;
 
@@ -861,29 +926,30 @@ class _PhotoThumb extends StatelessWidget {
     return FutureBuilder<Uint8List>(
       future: photo,
       builder: (BuildContext context, AsyncSnapshot<Uint8List> snap) {
-        Widget child;
+        final Widget child;
         if (snap.hasData) {
           child = GestureDetector(
             key: const Key('chat-photo'),
             onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
               builder: (_) => _PhotoViewer(bytes: snap.data!),
             )),
-            child: Image.memory(snap.data!,
-                width: 220, height: 220, fit: BoxFit.cover, cacheWidth: 660),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: _minHeight, maxHeight: _maxHeight),
+              child: Image.memory(snap.data!, width: _width, fit: BoxFit.cover, cacheWidth: 600),
+            ),
           );
-        } else if (snap.hasError) {
-          child = const Center(child: Icon(Icons.broken_image_outlined));
         } else {
-          child = const Center(
-              child: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2)));
+          child = SizedBox(
+            width: _width,
+            height: _minHeight,
+            child: Center(
+              child: snap.hasError
+                  ? Icon(OrbIcons.image, color: DsColors.of(context).faint, semanticLabel: 'Photo could not be loaded')
+                  : const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+            ),
+          );
         }
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          child: SizedBox(width: 220, height: 220, child: child),
-        );
+        return ClipRRect(borderRadius: BorderRadius.circular(AppRadius.md), child: child);
       },
     );
   }

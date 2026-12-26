@@ -12,6 +12,7 @@ import 'alert_status_screen.dart';
 import '../services/location_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/safety_kit.dart';
 
 /// The Help Alert flow, reached from the map's `+` action sheet.
 ///
@@ -29,6 +30,12 @@ class _HelpAlertScreenState extends State<HelpAlertScreen> {
   String? _alertId;
   bool _sending = false;
   String? _error;
+
+  /// Saved on this phone because the server cannot be reached; it goes out by itself.
+  bool _queued = false;
+
+  /// The notices under the card; brought into view when the alert did not go out.
+  final GlobalKey _outcome = GlobalKey();
   double? _lat;
   double? _lon;
   String? _clientId;
@@ -78,9 +85,9 @@ class _HelpAlertScreenState extends State<HelpAlertScreen> {
         if (!mounted) return;
         setState(() {
           _sending = false;
-          _error = 'Not sent yet. Your phone cannot reach the server, so the help alert is saved on this '
-              'phone and goes out by itself when the connection is back. For an emergency, call emergency services.';
+          _queued = true;
         });
+        _showOutcome();
         return;
       }
       final dynamic response = result.response;
@@ -98,114 +105,137 @@ class _HelpAlertScreenState extends State<HelpAlertScreen> {
       if (!mounted) return;
       setState(() {
         _sending = false;
+        _queued = false;
         _error = 'Not sent. ${alertErrorMessage(e)}';
       });
+      _showOutcome();
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _sending = false;
+        _queued = false;
         _error = 'Not sent. ${alertErrorMessage(e)}';
       });
+      _showOutcome();
     }
   }
 
   @override
   Widget build(BuildContext context) {
     if (_sent && _alertId != null) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Help Alert')),
-        body: SafeArea(
-          child: AlertStatusBody(
-            alertId: _alertId!,
-            kind: AlertKind.help,
-            title: 'Help alert sent',
-            footer: <Widget>[
-              DsPillButton(
-                label: 'Done',
-                style: DsPillStyle.tonal,
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-            ],
+      return AlertStatusBody(
+        pageTitle: 'Help alert',
+        alertId: _alertId!,
+        kind: AlertKind.help,
+        title: 'Help alert sent',
+        footer: <Widget>[
+          DsPillButton(
+            label: 'Done',
+            style: DsPillStyle.tonal,
+            onPressed: () => Navigator.of(context).pop(),
           ),
-        ),
+        ],
       );
     }
     if (_sent) return _buildSent();
     return _buildForm();
   }
 
+  /// On a short screen, or with large text, "Not sent" would otherwise appear under the fold.
+  void _showOutcome() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        final BuildContext? c = _outcome.currentContext;
+        if (c == null || !c.mounted) return;
+        unawaited(Scrollable.ensureVisible(c,
+            alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd, duration: const Duration(milliseconds: 200)));
+      });
+
   Widget _buildForm() {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return DsPage(
-      title: 'Help Alert',
+    final DsColors c = DsColors.of(context);
+    return DsScreen(
+      title: 'Help alert',
       actions: <Widget>[
         DsBusyButton(
-          label: 'Send Help Alert',
-          icon: Icons.campaign_outlined,
+          label: 'Send help alert',
+          icon: OrbIcons.megaphoneW20,
+          height: 56,
           busy: _sending,
           onPressed: _sending ? null : _send,
         ),
       ],
       children: <Widget>[
-        Center(
-          child: Icon(
-            Icons.campaign_outlined,
-            size: 56,
-            color: BrandTheme.of(context).accentInk,
-          ),
-        ),
-        const SizedBox(height: AppSpace.lg),
-        const DsHeading(
-          'Ask your family for help',
-          subtitle: 'Send a non-emergency help alert with your location. Your '
-              'family members get a notification and can see where you are. '
-              'Emergency contacts are not texted.',
-        ),
-        Container(
-          padding: const EdgeInsets.all(AppSpace.lg),
-          decoration: BoxDecoration(
-            color: BrandTheme.of(context).sheet,
-            borderRadius: BorderRadius.circular(AppRadius.md),
-            border: Border.all(color: cs.outlineVariant, width: 1.5),
-          ),
-          child: Row(
+        DsCard(
+          radius: AppRadius.card,
+          padding: const EdgeInsets.all(AppSpace.xl),
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              const Icon(Icons.sos, color: AppColors.sosRed),
-              const SizedBox(width: AppSpace.md),
-              Expanded(
+              const DsIconTile(OrbIcons.megaphone, size: 56, tone: DsTileTone.warning),
+              const SizedBox(height: AppSpace.s14),
+              Semantics(
+                header: true,
                 child: Text(
-                  'For a real emergency, use SOS instead.',
-                  style: AppType.body.copyWith(height: 1.4),
+                  'Ask your circle for help',
+                  style: AppType.title.copyWith(height: AppType.normalLine, color: c.text),
                 ),
               ),
+              const SizedBox(height: AppSpace.s14),
+              const BodyText('For when you need a hand but it is not an emergency.'),
+              const SizedBox(height: AppSpace.s14),
+              _fact(OrbIcons.bell, c.accentInk, 'Everyone in your circle gets a notification.'),
+              const SizedBox(height: AppSpace.s14),
+              _fact(OrbIcons.pin, c.accentInk, 'They can see where you are.'),
+              const SizedBox(height: AppSpace.s14),
+              _fact(OrbIcons.closeW18, c.warningAccent,
+                  'Emergency contacts are **not** texted, and emergency services are **not** contacted.'),
             ],
           ),
         ),
-        if (_error != null) DsMessage(_error!),
+        if (_queued) ...<Widget>[
+          const SafetyNotice(
+            icon: OrbIcons.clock,
+            live: true,
+            title: 'Not sent yet',
+            text: 'Your phone cannot reach the server. The help alert is saved on this phone and goes out by '
+                'itself when the connection is back.',
+          ),
+          SafetyNotice(
+            key: _outcome,
+            tone: DsNoticeTone.danger,
+            icon: OrbIcons.call,
+            text: '**For an emergency, call emergency services.**',
+          ),
+        ] else
+          const SafetyNotice(
+            tone: DsNoticeTone.danger,
+            text: '**For a real emergency, use SOS instead.**',
+          ),
+        if (_error != null) KeyedSubtree(key: _queued ? null : _outcome, child: ErrorNotice(_error!)),
       ],
     );
   }
 
+  static Widget _fact(IconData icon, Color color, String text) => Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(icon, size: 20, color: color),
+          const SizedBox(width: AppSpace.md),
+          Expanded(child: BodyText(text)),
+        ],
+      );
+
   Widget _buildSent() {
-    return DsPage(
-      title: 'Help Alert',
+    return CenteredScreen(
+      title: 'Help alert',
       showBack: false,
       actions: <Widget>[
-        DsPillButton(label: 'Done', onPressed: () => Navigator.of(context).pop()),
+        DsPillButton(label: 'Done', height: 56, onPressed: () => Navigator.of(context).pop()),
       ],
-      children: <Widget>[
-        const SizedBox(height: AppSpace.xxl),
-        const Center(
-          child: Icon(Icons.check_circle, size: 72, color: AppColors.statusGreen),
-        ),
-        const SizedBox(height: AppSpace.lg),
-        const DsHeading(
-          'Help alert sent',
-          subtitle: 'Your family was notified. Emergency services were NOT contacted.',
-          center: true,
-        ),
-      ],
+      center: const CenterMessage(
+        icon: OrbIcons.checkCircle,
+        live: true,
+        title: 'Help alert sent',
+        message: kFamilyNotifiedLine,
+      ),
     );
   }
 }

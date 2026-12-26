@@ -16,7 +16,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Add emergency contacts'), findsNothing);
-    expect(find.textContaining('your family, with your location'), findsOneWidget);
+    expect(find.textContaining('your circle, with your location'), findsOneWidget);
   });
 
   testWidgets('shows add emergency contacts when SMS is on',
