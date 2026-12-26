@@ -36,7 +36,7 @@ const (
 	avatarPutPerHour             = 20
 )
 
-// avatarDecodeSlots bounds concurrent full image decodes for avatar uploads so
+// avatarDecodeSlots bounds concurrent full image decodes for avatar and chat photo uploads so
 // a burst of highly compressible images cannot exhaust container memory.
 var avatarDecodeSlots = make(chan struct{}, 2)
 
@@ -52,13 +52,9 @@ func prepareAvatar(raw []byte, declaredContentType string) ([]byte, string, erro
 	avatarDecodeSlots <- struct{}{}
 	defer func() { <-avatarDecodeSlots }()
 
-	ct, err := validateAvatarUpload(raw, declaredContentType)
+	img, ct, err := validateAvatarUpload(raw, declaredContentType)
 	if err != nil {
 		return nil, "", err
-	}
-	img, _, err := image.Decode(bytes.NewReader(raw))
-	if err != nil {
-		return nil, "", errAvatarInvalidImage
 	}
 	var buf bytes.Buffer
 	if ct == "image/png" {
@@ -600,21 +596,21 @@ func avatarContentType(header string) (string, error) {
 // validateAvatarUpload validates a buffered avatar. DecodeConfig first proves
 // the format and bounds the dimensions before a full decode allocates pixels;
 // the full decode then rejects truncated or corrupt image data.
-func validateAvatarUpload(avatar []byte, declaredContentType string) (string, error) {
+func validateAvatarUpload(avatar []byte, declaredContentType string) (image.Image, string, error) {
 	if len(avatar) == 0 {
-		return "", errAvatarInvalidImage
+		return nil, "", errAvatarInvalidImage
 	}
 	if len(avatar) > avatarMaxBytes {
-		return "", errAvatarTooLarge
+		return nil, "", errAvatarTooLarge
 	}
 
 	if sniffedContentType := http.DetectContentType(avatar); sniffedContentType != declaredContentType {
-		return "", errAvatarContentTypeMismatch
+		return nil, "", errAvatarContentTypeMismatch
 	}
 
 	config, format, err := image.DecodeConfig(bytes.NewReader(avatar))
 	if err != nil {
-		return "", errAvatarInvalidImage
+		return nil, "", errAvatarInvalidImage
 	}
 	decodedContentType := ""
 	switch format {
@@ -623,27 +619,26 @@ func validateAvatarUpload(avatar []byte, declaredContentType string) (string, er
 	case "png":
 		decodedContentType = "image/png"
 	default:
-		return "", errAvatarInvalidImage
+		return nil, "", errAvatarInvalidImage
 	}
 	if decodedContentType != declaredContentType {
-		return "", errAvatarContentTypeMismatch
+		return nil, "", errAvatarContentTypeMismatch
 	}
 
 	if config.Width <= 0 || config.Height <= 0 ||
 		config.Width > avatarMaxDimension || config.Height > avatarMaxDimension ||
 		int64(config.Width)*int64(config.Height) > avatarMaxPixels {
-		return "", errAvatarInvalidDimensions
+		return nil, "", errAvatarInvalidDimensions
 	}
 
 	// DecodeConfig accepts a complete header even when a later image-data chunk
 	// (or JPEG scan) is truncated. Only decode after the bounded dimensions are
-	// known, then discard the decoded image: storage needs the original bytes,
-	// not a re-encoded image.
-	_, decodedFormat, err := image.Decode(bytes.NewReader(avatar))
+	// known. The caller re-encodes the returned image, so it is decoded only once.
+	img, decodedFormat, err := image.Decode(bytes.NewReader(avatar))
 	if err != nil || decodedFormat != format {
-		return "", errAvatarInvalidImage
+		return nil, "", errAvatarInvalidImage
 	}
-	return decodedContentType, nil
+	return img, decodedContentType, nil
 }
 
 // setPrivateProfileHeaders is applied to every profile/avatar response,

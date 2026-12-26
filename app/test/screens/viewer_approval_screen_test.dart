@@ -197,6 +197,33 @@ void main() {
     expect(find.byKey(Key('waiting-${v2.deviceId}')), findsNothing);
   });
 
+  testWidgets('a viewer whose key was swapped under its real fingerprint never gets the circle key', (t) async {
+    await setup(t);
+    alice.skipAuto = true;
+    final ViewerFixture v = await pair(t, uA, alice, name: 'Browser');
+    final ViewerFixture evil = (await t.runAsync(() => ViewerFixture.create(uA)))!;
+    // The hostile server keeps the fingerprint the person compares and puts its own encryption key next to it.
+    final List<DeviceKey> keys = server.keys[uA]!;
+    final int i = keys.indexWhere((DeviceKey k) => k.deviceId == v.deviceId);
+    final DeviceKey honest = keys[i];
+    keys[i] = DeviceKey(
+        deviceId: honest.deviceId, userId: honest.userId, kind: honest.kind, edPub: honest.edPub, xPub: evil.xPub,
+        fingerprint: honest.fingerprint, digits: honest.digits, short: honest.short,
+        registeredByDeviceId: honest.registeredByDeviceId, registeredByPub: honest.registeredByPub,
+        registrationAction: honest.registrationAction, registrationSignature: honest.registrationSignature,
+        initial: honest.initial, label: honest.label, createdAt: honest.createdAt, approved: honest.approved);
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(MaterialApp(
+        home: ViewerApprovalScreen(
+            circle: const Circle(id: cid, name: 'Family', role: 'admin', sharingEnabled: true, memberCount: 2), service: alice)));
+    await settle(t);
+    expect(find.text(honest.fingerprint), findsOneWidget);
+    await t.tap(find.byKey(Key('share-${v.deviceId}')));
+    await settle(t);
+    expect(server.circles[cid]!.wraps.containsKey('1/${v.deviceId}'), isFalse);
+    expect(find.textContaining('does not match its fingerprint'), findsOneWidget);
+  });
+
   testWidgets('an approved viewer that waits for the new key stays connected and can be revoked', (t) async {
     await setup(t);
     final ViewerFixture v = await pair(t, uA, alice, name: 'Kitchen tablet');

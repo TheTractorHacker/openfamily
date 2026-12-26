@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"image"
 	"image/jpeg"
 	"image/png"
 	"io"
@@ -609,6 +608,35 @@ func (s *Server) chatReaders(ctx context.Context, circleID string) []chatReaderO
 
 const chatPhotoMaxBytes = avatarMaxBytes
 
+var errChatPhotoEncode = errors.New("failed to encode photo")
+
+// prepareChatPhoto validates a photo and re-encodes it, which drops EXIF/GPS
+// and any trailing data. It waits for one of the avatarDecodeSlots, so parallel
+// uploads cannot exhaust the container's memory, and gives up when ctx ends.
+func prepareChatPhoto(ctx context.Context, raw []byte, declared string) ([]byte, string, error) {
+	select {
+	case avatarDecodeSlots <- struct{}{}:
+	case <-ctx.Done():
+		return nil, "", ctx.Err()
+	}
+	defer func() { <-avatarDecodeSlots }()
+
+	img, ct, err := validateAvatarUpload(raw, declared)
+	if err != nil {
+		return nil, "", err
+	}
+	var buf bytes.Buffer
+	if ct == "image/png" {
+		err = png.Encode(&buf, img)
+	} else {
+		err = jpeg.Encode(&buf, img, &jpeg.Options{Quality: 88})
+	}
+	if err != nil {
+		return nil, "", errChatPhotoEncode
+	}
+	return buf.Bytes(), ct, nil
+}
+
 // SendChatPhoto accepts a raw JPEG/PNG body (same validation as avatars),
 // strips metadata by re-encoding, and posts it as a photo message.
 func (s *Server) SendChatPhoto(w http.ResponseWriter, r *http.Request) {
@@ -617,6 +645,10 @@ func (s *Server) SendChatPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.refusePlaintextChat(w, r.Context(), m.CircleID) {
+		return
+	}
+	// Before the body is read: a photo costs megabytes and a full decode, so a sender over the limit must not get that far.
+	if !s.allowKey(w, "chat:send:"+uid, chatSendPerMinute, chatSendWindow) {
 		return
 	}
 	declared, err := avatarContentType(r.Header.Get("Content-Type"))
@@ -639,32 +671,21 @@ func (s *Server) SendChatPhoto(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "failed to read photo")
 		return
 	}
-	ct, err := validateAvatarUpload(raw, declared)
-	if err != nil {
-		code := http.StatusBadRequest
-		if errors.Is(err, errAvatarTooLarge) {
-			code = http.StatusRequestEntityTooLarge
-		}
-		writeError(w, code, strings.Replace(err.Error(), "avatar", "photo", -1))
+	data, ct, err := prepareChatPhoto(r.Context(), raw, declared)
+	switch {
+	case err == nil:
+	case r.Context().Err() != nil:
+		// The sender is gone; nothing was decoded or stored.
+		writeError(w, http.StatusServiceUnavailable, "photo not processed")
 		return
-	}
-	// Re-encode: drops EXIF/GPS and any trailing data.
-	img, _, err := image.Decode(bytes.NewReader(raw))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "photo must be a valid PNG or JPEG image")
-		return
-	}
-	var buf bytes.Buffer
-	if ct == "image/png" {
-		err = png.Encode(&buf, img)
-	} else {
-		err = jpeg.Encode(&buf, img, &jpeg.Options{Quality: 88})
-	}
-	if err != nil {
+	case errors.Is(err, errChatPhotoEncode):
 		writeError(w, http.StatusInternalServerError, "failed to process photo")
 		return
-	}
-	if !s.allowKey(w, "chat:send:"+uid, chatSendPerMinute, chatSendWindow) {
+	case errors.Is(err, errAvatarTooLarge):
+		writeError(w, http.StatusRequestEntityTooLarge, strings.ReplaceAll(err.Error(), "avatar", "photo"))
+		return
+	default:
+		writeError(w, http.StatusBadRequest, strings.ReplaceAll(err.Error(), "avatar", "photo"))
 		return
 	}
 	caption := strings.TrimSpace(r.URL.Query().Get("caption"))
@@ -672,7 +693,7 @@ func (s *Server) SendChatPhoto(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid caption")
 		return
 	}
-	s.storeAndFanOutChat(w, r, m.CircleID, uid, caption, buf.Bytes(), ct, "")
+	s.storeAndFanOutChat(w, r, m.CircleID, uid, caption, data, ct, "")
 }
 
 // GetChatPhoto serves a photo message to members of its circle only. A

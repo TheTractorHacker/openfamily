@@ -109,7 +109,7 @@ func TestValidateAvatarUpload(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			gotType, err := validateAvatarUpload(tt.avatar, tt.contentType)
+			_, gotType, err := validateAvatarUpload(tt.avatar, tt.contentType)
 			if err != tt.wantErr {
 				t.Fatalf("validateAvatarUpload() error = %v, want %v", err, tt.wantErr)
 			}

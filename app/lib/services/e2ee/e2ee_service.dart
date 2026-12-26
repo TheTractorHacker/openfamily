@@ -1964,6 +1964,11 @@ class E2eeService {
   /// After the user compared the safety number: wrap for [key] and (optionally)
   /// pin its owner as verified.
   Future<void> confirmWrap(String circleId, DeviceKey key, {bool markVerified = false, bool viewerInformed = false}) async {
+    // The person compared the fingerprint, but the wrap goes to the encryption key next to it. Both come from the server,
+    // so check here, where the key is handed out, that they belong together and that the registration is signed.
+    if (!await verifyRegistration(key)) {
+      throw StateError('This key does not match its fingerprint, so the circle key was not shared with it. Do not approve it.');
+    }
     final LocalIdentity me = await requireIdentity();
     final CircleE2eeState st = await api.circleState(circleId);
     final Uint8List? k = await circleKey(circleId, st.epoch);

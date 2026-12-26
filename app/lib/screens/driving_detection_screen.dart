@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/driving/crash_switch.dart';
 import '../services/driving/driving_events_service.dart';
 import '../services/platform_features.dart';
 import '../services/driving/driving_settings.dart';
@@ -13,10 +14,13 @@ import '../widgets/ds/ds.dart';
 /// (turn it off here at any time); the screen-activity estimate is OFF by
 /// default.
 class DrivingDetectionScreen extends StatefulWidget {
-  const DrivingDetectionScreen({super.key, this.api});
+  const DrivingDetectionScreen({super.key, this.api, this.tellServerCrash});
 
   /// Transport override for tests; defaults to the account session.
   final SensorEventsApi? api;
+
+  /// Saves the server's side of the crash switch; replaced in tests.
+  final TellServerCrash? tellServerCrash;
 
   @override
   State<DrivingDetectionScreen> createState() => _DrivingDetectionScreenState();
@@ -31,7 +35,9 @@ class _DrivingDetectionScreenState extends State<DrivingDetectionScreen> {
   bool _sensor = false;
   bool _phone = false;
   bool _crash = false;
+  bool _crashBusy = false;
   String? _error;
+  String? _crashError;
 
   @override
   void initState() {
@@ -100,8 +106,26 @@ class _DrivingDetectionScreenState extends State<DrivingDetectionScreen> {
   }
 
   Future<void> _setCrash(bool value) async {
-    await DrivingSettings.setCrashEnabled(value);
-    if (mounted) setState(() => _crash = value);
+    setState(() {
+      _crashBusy = true;
+      _crashError = null;
+    });
+    String? error;
+    try {
+      await setCrashDetection(value, tellServer: widget.tellServerCrash);
+    } catch (_) {
+      error = value
+          ? "Couldn't reach the server, so crash detection stays off. Try again when you are online."
+          : 'Crash detection is off on this phone, but the server could not be told and still checks the hard stops '
+              'it receives. When you are online, turn it off in Safety > Crash reports.';
+    }
+    final bool on = await DrivingSettings.crashEnabled(reload: false);
+    if (!mounted) return;
+    setState(() {
+      _crash = on && _sensor;
+      _crashError = error;
+      _crashBusy = false;
+    });
   }
 
   Future<void> _setPhone(bool value) async {
@@ -197,18 +221,7 @@ class _DrivingDetectionScreenState extends State<DrivingDetectionScreen> {
                 'Phone GPS misses some sudden stops and hard launches, so your phone also uses its motion '
                 'sensor. On by default. Turn it off at any time.',
               ),
-              if (_error != null)
-                Semantics(
-                  liveRegion: true,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Icon(OrbIcons.errorCircle, size: 16, color: c.dangerLink),
-                      const SizedBox(width: AppSpace.sm),
-                      Expanded(child: Para(_error!, style: inter(12, line: 1.4, color: c.dangerLink))),
-                    ],
-                  ),
-                ),
+              if (_error != null) _ErrorLine(_error!),
             ],
           ),
           const DsSectionHeader('What is collected'),
@@ -261,8 +274,9 @@ class _DrivingDetectionScreenState extends State<DrivingDetectionScreen> {
                 ? 'Off by default. Alerts your circle if you do not answer.'
                 : 'Turn on driving detection first.',
             value: _crash,
-            onChanged: _sensor ? _setCrash : null,
+            onChanged: _sensor && !_crashBusy ? _setCrash : null,
             children: <Widget>[
+              if (_crashError != null) _ErrorLine(_crashError!),
               const _Small(
                 'A very hard impact followed by a quick stop from driving speed shows a full-screen "Are you OK?" '
                 'with a 30 second countdown, loud alert and vibration. "I\'m OK" cancels and nothing is sent. '
@@ -377,6 +391,29 @@ class _SwitchCard extends StatelessWidget {
               children: dsSpaced(children, AppSpace.s10),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What went wrong with the switch above it; read out when it appears.
+class _ErrorLine extends StatelessWidget {
+  const _ErrorLine(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
+    return Semantics(
+      liveRegion: true,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(OrbIcons.errorCircle, size: 16, color: c.dangerLink),
+          const SizedBox(width: AppSpace.sm),
+          Expanded(child: Para(text, style: inter(12, line: 1.4, color: c.dangerLink))),
         ],
       ),
     );

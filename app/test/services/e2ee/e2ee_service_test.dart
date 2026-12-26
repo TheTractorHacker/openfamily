@@ -298,6 +298,27 @@ void main() {
           .having((TrustAssessment t) => t.level, 'level', TrustLevel.verified));
     });
 
+    test('confirmWrap refuses a key whose encryption half was swapped under the honest fingerprint', () async {
+      final (Phone a, Phone b) = await twoMembers();
+      await a.svc.enableCircle(circle);
+      final DeviceKey honest = server.activeOf(uB).single;
+      final LocalIdentity evil = await Phone(server, uC).svc.identity(create: true) as LocalIdentity;
+      final DeviceKey swapped = DeviceKey(
+          deviceId: honest.deviceId, userId: honest.userId, kind: honest.kind, edPub: honest.edPub, xPub: evil.xPub,
+          fingerprint: honest.fingerprint, digits: honest.digits, short: honest.short,
+          registeredByDeviceId: honest.registeredByDeviceId, registeredByPub: honest.registeredByPub,
+          registrationAction: honest.registrationAction, registrationSignature: honest.registrationSignature,
+          initial: honest.initial, label: honest.label, createdAt: honest.createdAt, approved: honest.approved);
+      server.circles[circle]!.wraps.remove('1/${honest.deviceId}');
+      await expectLater(
+          a.svc.confirmWrap(circle, swapped, markVerified: true),
+          throwsA(isA<StateError>().having((StateError e) => e.message, 'message', contains('does not match its fingerprint'))));
+      expect(server.circles[circle]!.wraps.containsKey('1/${honest.deviceId}'), isFalse);
+      expect(await a.trust.verifiedFingerprints(uB), isEmpty);
+      await a.svc.confirmWrap(circle, honest); // the real key still works
+      expect(await b.svc.syncCircleKeys(circle), 1);
+    });
+
     test('the server refuses wraps to an unapproved key (client-visible)', () async {
       final (Phone a, _) = await twoMembers();
       await a.svc.enableCircle(circle);

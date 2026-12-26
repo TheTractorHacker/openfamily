@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/TheTractorHacker/openfamily/backend/internal/sms"
 )
 
 func (e *circleEnv) rawReq(user, method, path, ct string, body []byte) (int, []byte, string) {
@@ -125,3 +128,68 @@ func TestChatPhotoAndSeen(t *testing.T) {
 }
 
 func sleepMs(n int) { time.Sleep(time.Duration(n) * time.Millisecond) }
+
+// readSpy reports whether anything read the request body.
+type readSpy struct {
+	*bytes.Reader
+	read bool
+}
+
+func (r *readSpy) Read(p []byte) (int, error) {
+	r.read = true
+	return r.Reader.Read(p)
+}
+
+func TestChatPhotoRateLimitedBeforeBodyIsRead(t *testing.T) {
+	e := chatEnv(t)
+	c := e.createCircle("A", "Pics")
+	e.srv.AuthLimit = sms.NewLimiter()
+	send := func() (int, bool) {
+		body := &readSpy{Reader: bytes.NewReader(testJPEG(t))}
+		req := httptest.NewRequest("POST", "/circles/"+c+"/chat/photo", body)
+		req.Header.Set("Content-Type", "image/jpeg")
+		req.Header.Set("X-Test-User", e.ids["A"])
+		rec := httptest.NewRecorder()
+		e.rt.ServeHTTP(rec, req)
+		return rec.Code, body.read
+	}
+	for i := 0; i < chatSendPerMinute; i++ {
+		if code, read := send(); code != 201 || !read {
+			t.Fatalf("photo %d = %d, body read %v", i, code, read)
+		}
+	}
+	if code, read := send(); code != 429 || read {
+		t.Fatalf("over the limit = %d, body read %v; want 429 with the body unread", code, read)
+	}
+}
+
+func TestChatPhotoWaitsForDecodeSlot(t *testing.T) {
+	e := chatEnv(t)
+	c := e.createCircle("A", "Pics")
+	for i := 0; i < cap(avatarDecodeSlots); i++ {
+		avatarDecodeSlots <- struct{}{}
+	}
+	release := func() {
+		for len(avatarDecodeSlots) > 0 {
+			<-avatarDecodeSlots
+		}
+	}
+	defer release()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	req := httptest.NewRequest("POST", "/circles/"+c+"/chat/photo", bytes.NewReader(testJPEG(t))).WithContext(ctx)
+	req.Header.Set("Content-Type", "image/jpeg")
+	req.Header.Set("X-Test-User", e.ids["A"])
+	rec := httptest.NewRecorder()
+	e.rt.ServeHTTP(rec, req)
+	if rec.Code != 503 {
+		t.Fatalf("with every slot taken = %d %s, want 503 once the sender gives up", rec.Code, rec.Body)
+	}
+	release()
+	if code, raw, _ := e.rawReq("A", "POST", "/circles/"+c+"/chat/photo", "image/jpeg", testJPEG(t)); code != 201 {
+		t.Fatalf("with a free slot = %d %s", code, raw)
+	}
+	if len(avatarDecodeSlots) != 0 {
+		t.Fatal("the decode slot was not given back")
+	}
+}

@@ -2,7 +2,9 @@ import '../utils/self_label.dart';
 import 'package:flutter/material.dart';
 
 import '../services/api_client.dart';
+import '../services/driving/crash_switch.dart';
 import '../services/driving/driving_settings.dart';
+import '../services/platform_features.dart';
 import '../services/speed_units.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
@@ -13,10 +15,13 @@ import '../services/error_copy.dart';
 /// your circle. Detection is an estimate from phone sensors and GPS; it never
 /// contacts emergency services.
 class CrashReportsScreen extends StatefulWidget {
-  const CrashReportsScreen({super.key, this.loader});
+  const CrashReportsScreen({super.key, this.loader, this.tellServer});
 
   /// Reads `/crashes`; replaced in tests.
   final Future<dynamic> Function()? loader;
+
+  /// Saves the server's side of the switch; replaced in tests.
+  final TellServerCrash? tellServer;
 
   @override
   State<CrashReportsScreen> createState() => _CrashReportsScreenState();
@@ -46,9 +51,12 @@ class _Crash {
 class _CrashReportsScreenState extends State<CrashReportsScreen> {
   final List<_Crash> _items = <_Crash>[];
   bool _loading = true;
-  /// On only when the server shares crashes and this phone looks for them. The phone's own switch
-  /// starts off, so the server's answer alone would promise something that does not happen.
-  bool _enabled = false;
+
+  /// Crashes are looked for in two places: the server checks the hard stops it is sent (on by default), and this phone
+  /// watches its own sensors (off by default). Either one can tell the circle, so the switch is off only when both are.
+  /// Null until the server has answered.
+  bool? _serverOn;
+  bool _phoneOn = false;
   bool _savingToggle = false;
   String? _error;
 
@@ -70,7 +78,7 @@ class _CrashReportsScreenState extends State<CrashReportsScreen> {
           ? r
           : <String, dynamic>{};
       final List<dynamic> list = (m['crashes'] as List<dynamic>?) ?? <dynamic>[];
-      final bool phoneOn = await DrivingSettings.crashEnabled() && await DrivingSettings.sensorEnabled();
+      final bool phoneOn = await _phoneWatches();
       if (!mounted) return;
       setState(() {
         _items
@@ -78,7 +86,8 @@ class _CrashReportsScreenState extends State<CrashReportsScreen> {
           ..addAll(
             list.whereType<Map<String, dynamic>>().map((j) => _Crash(j)),
           );
-        _enabled = m['detection_enabled'] != false && phoneOn;
+        _serverOn = m['detection_enabled'] != false;
+        _phoneOn = phoneOn;
         _loading = false;
       });
     } catch (e) {
@@ -90,29 +99,48 @@ class _CrashReportsScreenState extends State<CrashReportsScreen> {
     }
   }
 
+  static Future<bool> _phoneWatches() async =>
+      PlatformFeatures.drivingSensors &&
+      await DrivingSettings.crashEnabled() &&
+      await DrivingSettings.sensorEnabled();
+
   Future<void> _toggle(bool v) async {
     if (v && !await DrivingSettings.sensorEnabled()) {
       _snack('Turn on Driving detection in Settings first.');
       return;
     }
     if (!mounted) return;
-    setState(() {
-      _enabled = v;
-      _savingToggle = true;
-    });
+    setState(() => _savingToggle = true);
+    bool told = true;
     try {
-      await ApiClient.putJson(
-        '/crashes/settings',
-        body: <String, dynamic>{'enabled': v},
-      );
-      await DrivingSettings.setCrashEnabled(v);
+      await setCrashDetection(v, tellServer: widget.tellServer);
     } catch (_) {
-      if (!mounted) return;
-      setState(() => _enabled = !v);
-      _snack('Could not save that setting.');
+      told = false;
     }
-    if (mounted) setState(() => _savingToggle = false);
+    final bool phoneOn = await _phoneWatches();
+    if (!mounted) return;
+    setState(() {
+      if (told) _serverOn = v;
+      _phoneOn = phoneOn;
+      _savingToggle = false;
+    });
+    if (told) return;
+    if (v) {
+      _snack('Could not save that setting.');
+    } else if (_serverOn != false) {
+      _snack('The server could not be told, so it still checks. Try again when you are online.');
+    }
   }
+
+  /// What really happens now. Never says off while the server or this phone still looks for crashes.
+  String get _detectionLine => switch ((_serverOn, _phoneOn)) {
+        (null, _) => _loading ? 'Checking...' : 'Could not check this setting',
+        (true, true) => 'Your circle is told if your phone detects a sudden stop at driving speed',
+        (true, false) => 'This phone is not watching, but the server still checks hard stops it receives and tells your '
+            'circle. Turn off to stop that too.',
+        (false, true) => 'The server check is off, but this phone still watches and tells your circle. Turn off to stop it.',
+        (false, false) => 'Off: crashes are not detected or shared',
+      };
 
   Future<void> _mark(_Crash c, String status) async {
     try {
@@ -158,12 +186,10 @@ class _CrashReportsScreenState extends State<CrashReportsScreen> {
           children: <Widget>[
             DsToggleRow(
               title: 'Crash detection',
-              subtitle: _enabled
-                  ? 'Your circle is told if your phone detects a sudden stop at driving speed'
-                  : 'Off: crashes are not detected or shared',
+              subtitle: _detectionLine,
               leading: DsIconTile(OrbIcons.car, size: 40, color: c.accentInk),
-              value: _enabled,
-              onChanged: _savingToggle || _loading ? null : _toggle,
+              value: _serverOn == true || (_serverOn == false && _phoneOn),
+              onChanged: _savingToggle || _loading || _serverOn == null ? null : _toggle,
             ),
           ],
         ),

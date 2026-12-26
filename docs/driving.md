@@ -214,6 +214,11 @@ feed. The sender can mark it false alarm (`POST /crashes/{id}/status`). A device
 report suppresses a server-heuristic report for the same moment (+-2 min).
 Emergency services are never contacted.
 
+The server also runs its own check on the hard-brake events phones send
+(`users.crash_detection_enabled`, on by default, `PUT /crashes/settings`). Both
+switches in the app (this one and Safety > Crash reports) set the phone and the
+server together. Crash reports shows Off only when neither looks for crashes.
+
 ### False-positive evidence (honest status)
 
 There is no field data yet. What exists: `app/test/services/driving/crash_detector_test.dart`
