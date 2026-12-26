@@ -213,22 +213,14 @@ class _TrustedServerScreenState extends State<TrustedServerScreen> {
         DsRowGroup(metrics: DsRowMetrics.plain, children: <Widget>[
           for (final CircleE2eeMember m in st.members)
             if (need.contains(m.userId))
-              DsListRow(
-                key: Key('consent-${m.userId}'),
-                minHeight: 59,
-                leading: DsAvatar(name: m.name, id: m.userId, you: m.userId == _me, size: 40),
-                title: m.userId == _me ? '${m.name} (you)' : m.name,
-                subtitle: _ok.contains(m.userId) ? 'Allowed (signature checked on this phone)' : 'Has not allowed it',
-                trailing: _ok.contains(m.userId)
-                    ? Icon(OrbIcons.checkW24, size: 20, color: c.accentInk)
-                    : Icon(OrbIcons.hourglass, size: 20, color: c.warningAccent),
-              ),
+              _MemberRow(key: Key('consent-${m.userId}'), member: m, you: m.userId == _me, allowed: _ok.contains(m.userId)),
         ]),
         if (!mine)
           DsButton(
             key: const Key('server-allow'),
             label: 'Allow the server to read this circle',
             style: DsPillStyle.warning,
+            borderColor: c.warningAccent.withValues(alpha: 0.5),
             onPressed: _busy ? null : _allow,
           )
         else
@@ -266,6 +258,7 @@ class _TrustedServerScreenState extends State<TrustedServerScreen> {
             label: 'Delete all copies of this circle',
             style: DsPillStyle.danger,
             height: 52,
+            weight: FontWeight.w600,
             onPressed: _busy ? null : () => _purge(whole: true),
           ),
       ],
@@ -419,6 +412,51 @@ class _TrustedServerScreenState extends State<TrustedServerScreen> {
           step(showToken ? 3 : 2, 'Approve the request code on this phone under "Approve a viewer or bridge", then run enroll with --approval.'),
           step(showToken ? 4 : 3, 'Come back here and compare the fingerprint with the one the command printed.'),
         ], AppSpace.s14),
+      ),
+    );
+  }
+}
+
+/// One member and whether they allowed it. Its two lines may wrap to three within the 60 dp.
+class _MemberRow extends StatelessWidget {
+  const _MemberRow({super.key, required this.member, required this.you, required this.allowed});
+
+  final CircleE2eeMember member;
+  final bool you;
+  final bool allowed;
+
+  @override
+  Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
+    return MergeSemantics(
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 60),
+        padding: EdgeInsets.symmetric(horizontal: DsRowScope.maybeOf(context)?.inset ?? AppSpace.lg, vertical: AppSpace.xs),
+        child: Row(
+          children: <Widget>[
+            DsAvatar(name: member.name, id: member.userId, you: you, size: 40),
+            const SizedBox(width: AppSpace.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    you ? '${member.name} (you)' : member.name,
+                    style: AppType.body.copyWith(height: AppType.normalLine, color: c.text),
+                  ),
+                  Text(
+                    allowed ? 'Allowed (signature checked on this phone)' : 'Has not allowed it',
+                    style: AppType.helper.copyWith(height: AppType.normalLine, color: c.muted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpace.md),
+            allowed
+                ? Icon(OrbIcons.checkW24, size: 20, color: c.accentInk)
+                : Icon(OrbIcons.hourglass, size: 20, color: c.warningAccent),
+          ],
+        ),
       ),
     );
   }

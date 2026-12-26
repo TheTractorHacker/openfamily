@@ -179,14 +179,14 @@ class FakeE2eeClient implements E2eeApi {
   final FakeE2eeServer s;
   final String uid;
 
-  DeviceKey _mk(Map<String, dynamic> b, int action, Uint8List actorPub, bool initial, Uint8List fp, {bool serverKept = false}) => DeviceKey(
+  DeviceKey _mk(Map<String, dynamic> b, int action, Uint8List actorPub, bool initial, Uint8List fp, {bool serverKept = false, String digits = ''}) => DeviceKey(
         deviceId: b['device_id'] as String,
         userId: uid,
         kind: b['kind'] as String,
         edPub: E2ee.unb64(b['ed25519_pub']),
         xPub: E2ee.unb64(b['x25519_pub']),
         fingerprint: E2ee.hex(fp),
-        digits: '',
+        digits: digits,
         short: E2ee.shortFingerprint(fp),
         registeredByDeviceId: b['actor_device_id'] as String,
         registeredByPub: actorPub,
@@ -254,7 +254,7 @@ class FakeE2eeClient implements E2eeApi {
         }
       }
     }
-    final DeviceKey d = _mk(b, action, signerPub, initial, fp, serverKept: kept != null);
+    final DeviceKey d = _mk(b, action, signerPub, initial, fp, serverKept: kept != null, digits: await E2ee.digitGroups(fp));
     mine.add(d);
     await s.appendLog(action, uid, actor, signerPub, subjectId: did, ref: fp, sig: E2ee.unb64(b['log_signature']));
     if (kept != null) {

@@ -203,6 +203,7 @@ class _LegacyUpgradeScreenState extends State<LegacyUpgradeScreen> {
           label: 'End the server\'s access to old data',
           style: DsPillStyle.danger,
           height: 52,
+          weight: FontWeight.w600,
           onPressed: _busy ? null : _endLegacy,
         ),
       ],

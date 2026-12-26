@@ -46,10 +46,67 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../support/fake_e2ee_server.dart';
 import '../support/fake_processing_controller.dart';
 import '../support/viewer_fixture.dart';
-import 'harness.dart';
+import 'harness.dart' as harness;
 
 /// Pictures of the first-run, sign-in and server screens for a side by side with the mockups.
 /// Skipped without an output directory (see harness.dart).
+///
+/// Every page is also laid out, always, on a 360 x 740 phone with system bars at normal and at 1.3x text, and at 1.3x
+/// in a window tall enough to build all of it: an overflow fails the test.
+
+({String name, double height, double scale, EdgeInsets bars})? _fit;
+
+const List<({String name, double height, double scale, EdgeInsets bars})> _fits = <({String name, double height, double scale, EdgeInsets bars})>[
+  (name: '360 x 740', height: 740, scale: 1, bars: EdgeInsets.only(top: 40, bottom: 34)),
+  (name: '360 x 740 at 1.3x', height: 740, scale: 1.3, bars: EdgeInsets.only(top: 40, bottom: 34)),
+  (name: '360 wide in full at 1.3x', height: 3000, scale: 1.3, bars: EdgeInsets.zero),
+];
+
+Future<void> shoot(
+  WidgetTester tester,
+  String name,
+  Widget screen, {
+  double height = 844,
+  bool dark = true,
+  double textScale = 1,
+  bool pushed = true,
+  void Function(BuildContext context)? open,
+  Future<void> Function(WidgetTester tester)? before,
+}) async {
+  final ({String name, double height, double scale, EdgeInsets bars})? f = _fit;
+  await harness.shoot(
+    tester,
+    f == null ? name : 'fit/$name ${f.name}',
+    screen,
+    width: f == null ? 390 : 360,
+    height: f?.height ?? height,
+    textScale: f?.scale ?? textScale,
+    padding: f?.bars ?? EdgeInsets.zero,
+    dark: dark,
+    pushed: pushed,
+    open: open,
+    before: before,
+  );
+}
+
+void shotTest(String name, Future<void> Function(WidgetTester tester) body) {
+  harness.shotTest(name, body);
+  for (final ({String name, double height, double scale, EdgeInsets bars}) f in _fits) {
+    testWidgets('fits ${f.name}: $name', (WidgetTester t) async {
+      _fit = f;
+      addTearDown(() => _fit = null);
+      await body(t);
+    });
+  }
+}
+
+/// On a small screen, scrolls to what is tapped or typed in.
+Future<void> _reach(WidgetTester t, Finder f) async {
+  if (_fit == null) return;
+  if (f.evaluate().isEmpty) await t.scrollUntilVisible(f, 120, scrollable: find.byType(Scrollable).first);
+  await t.ensureVisible(f.last);
+  await t.pump();
+}
 
 const Circle _family = Circle(
   id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
@@ -106,7 +163,7 @@ class _PhraseService implements E2eeService {
   RecoverySetup newRecoverySetup() => RecoverySetup(
       Uint8List(32),
       'amber basket cedar dolphin ember falcon garden harbor island jacket kettle lantern '
-      'meadow nickel orchard pebble quartz river silver timber umbrella velvet willow zebra');
+      'meadow nickel orchard pebble quartz river saddle timber umbrella velvet walnut zipper');
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -128,8 +185,10 @@ const String _uA = '11111111-1111-4111-8111-111111111111';
 const String _uB = '22222222-2222-4222-8222-222222222222';
 const String _uC = '33333333-3333-4333-8333-333333333333';
 
-Future<void> _type(WidgetTester t, String label, String text) =>
-    t.enterText(find.descendant(of: find.widgetWithText(DsTextField, label), matching: find.byType(TextField)), text);
+Future<void> _type(WidgetTester t, String label, String text) async {
+  await _reach(t, find.widgetWithText(DsTextField, label));
+  await t.enterText(find.descendant(of: find.widgetWithText(DsTextField, label), matching: find.byType(TextField)), text);
+}
 
 Future<void> _wait(WidgetTester t) async {
   for (int i = 0; i < 4; i++) {
@@ -144,11 +203,13 @@ Future<void> _blur(WidgetTester t) async {
 }
 
 Future<void> _tap(WidgetTester t, String key) async {
+  await _reach(t, find.byKey(Key(key)));
   await t.tap(find.byKey(Key(key)));
   await t.pump(const Duration(milliseconds: 100));
 }
 
 Future<void> _text(WidgetTester t, String text) async {
+  await _reach(t, find.text(text));
   await t.tap(find.text(text).last);
   for (int i = 0; i < 6; i++) {
     await t.pump(const Duration(milliseconds: 100));
@@ -444,7 +505,7 @@ void main() {
 
   // The light theme and large text, on a few pages that hold most of the pieces.
   for (final (String name, bool dark, double scale) in <(String, bool, double)>[('Light', false, 1), ('Large', true, 2)]) {
-    shotTest('$name pages', (WidgetTester t) async {
+    harness.shotTest('$name pages', (WidgetTester t) async {
       await shoot(t, '${name}Welcome', const WelcomeScreen(), pushed: false, dark: dark, textScale: scale);
       await shoot(t, '${name}CircleCreate', CircleCreateScreen(setup: setup()), dark: dark, textScale: scale, height: scale > 1 ? 3400 : 1400,
           before: (WidgetTester t) async {

@@ -244,6 +244,7 @@ class _TwoFactorScreenState extends State<TwoFactorScreen> {
           : null,
       step: step,
       totalSteps: step == null ? null : 3,
+      topGap: step == null ? 20 : AppSpace.md,
       actions: <Widget>[action],
       children: <Widget>[
         DsTitle(heading),
@@ -340,6 +341,8 @@ class _TwoFactorScreenState extends State<TwoFactorScreen> {
           ),
           DsButton.secondary(label: 'Share or save', icon: OrbIcons.shareBox, height: 48, onPressed: _share),
         ]),
+        // The row brings 2 dp more of its own than the mockup's.
+        const DsGap(AppSpace.s10),
         DsCheckRow(
           label: 'I saved these recovery codes',
           value: _saved,

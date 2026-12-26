@@ -183,7 +183,7 @@ class _KeepAliveScreenState extends State<KeepAliveScreen> with WidgetsBindingOb
             small: true,
           ),
           for (final DiagCheck c in _checks)
-            if (!right.contains(c)) _CheckCard(check: c, onFix: _fix),
+            if (!right.contains(c)) _CheckCard(check: c, detail: _detail(c, _facts), onFix: _fix),
           if (right.isNotEmpty) ...<Widget>[
             const DsSectionHeader('Already right'),
             DsRowGroup(
@@ -221,13 +221,36 @@ class _StatusPill extends StatelessWidget {
   final DiagStatus status;
 
   @override
-  Widget build(BuildContext context) => DsBadge(statusLabel(status), tone: _look(DsColors.of(context), status).badge);
+  Widget build(BuildContext context) => _pill(DsBadge.colors(DsColors.of(context), _look(DsColors.of(context), status).badge));
+
+  // 11 / 700, smaller than a [DsBadge].
+  Widget _pill((Color, Color) tone) => Container(
+        constraints: const BoxConstraints(minHeight: 24),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.s10, vertical: AppSpace.xxs),
+        decoration: BoxDecoration(color: tone.$1, borderRadius: BorderRadius.circular(AppRadius.pill)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              statusLabel(status),
+              style: AppType.helper.copyWith(fontSize: 11, height: AppType.normalLine, fontWeight: FontWeight.w700, color: tone.$2),
+            ),
+          ],
+        ),
+      );
 }
+
+/// What a check says here. "While using the app" is shorter than on the Diagnostics page.
+String _detail(DiagCheck c, DiagFacts? f) => c.id == 'location_permission' && f?.locationPermission == 'while_in_use'
+    ? 'Location is only allowed "while using the app". Orbitly stops reporting as soon as the app is closed. '
+        'Set it to "Allow all the time".'
+    : c.detail;
 
 /// A check with something to do: what is wrong, in words, and the buttons that open the right place.
 class _CheckCard extends StatelessWidget {
-  const _CheckCard({required this.check, required this.onFix});
+  const _CheckCard({required this.check, required this.detail, required this.onFix});
   final DiagCheck check;
+  final String detail;
   final Future<void> Function(DiagFixKind) onFix;
 
   @override
@@ -257,7 +280,7 @@ class _CheckCard extends StatelessWidget {
               ],
             ),
             const SizedBox(height: AppSpace.sm),
-            DsParagraph(check.detail, small: true, color: c.textSecondary),
+            DsParagraph(detail, small: true, color: c.textSecondary),
             if (first != null || second != null) const SizedBox(height: AppSpace.md),
             if (first != null)
               check.status == DiagStatus.fail

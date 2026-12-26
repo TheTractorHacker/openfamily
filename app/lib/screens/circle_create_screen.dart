@@ -207,7 +207,8 @@ class _CircleCreateScreenState extends State<CircleCreateScreen> {
             const SizedBox(height: AppSpace.s14),
             Text('Lasts for', style: AppType.label.copyWith(color: c.muted)),
             const SizedBox(height: AppSpace.sm),
-            if (DsListRow.compactFor(context))
+            // Four across while the words fit on one line.
+            if (_wrapLengths(context))
               DsChipRow(children: choices)
             else
               Row(children: <Widget>[
@@ -237,6 +238,9 @@ class _CircleCreateScreenState extends State<CircleCreateScreen> {
     );
   }
 
+  static bool _wrapLengths(BuildContext context) =>
+      DsListRow.compactFor(context) || MediaQuery.textScalerOf(context).scale(13) > 13 * 1.1;
+
   // On the card in the card's own fill, as drawn.
   Widget _length(String label, bool selected, VoidCallback onTap) => DsSurface(
         raised: false,
@@ -244,7 +248,7 @@ class _CircleCreateScreenState extends State<CircleCreateScreen> {
           label: label,
           selected: selected,
           squared: true,
-          padding: DsListRow.compactFor(context) ? AppSpace.md : AppSpace.xs,
+          padding: _wrapLengths(context) ? AppSpace.md : AppSpace.xs,
           onTap: _busy ? null : onTap,
         ),
       );

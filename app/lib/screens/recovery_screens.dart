@@ -155,7 +155,7 @@ class _RecoverySetupScreenState extends State<RecoverySetupScreen> {
               controller: _pass,
               label: 'Passphrase',
               obscure: true,
-              helper: 'Use letters and digits; you will need it exactly as typed.',
+              helper: 'At least 8 characters. Use letters and digits; you will need it exactly as typed.',
               onChanged: (_) => setState(() {}),
             ),
         ];
