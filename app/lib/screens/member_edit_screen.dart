@@ -4,7 +4,8 @@ import '../services/api_client.dart';
 import '../services/member_edit_service.dart';
 import '../services/security_format.dart';
 import '../theme/app_theme.dart';
-import 'security_widgets.dart';
+import '../widgets/drive_kit.dart';
+import '../widgets/ds/ds.dart';
 
 /// Family admins edit a member's name and phone. Pops with the saved
 /// [MemberEditResult] so the caller can refresh.
@@ -72,41 +73,41 @@ class _MemberEditScreenState extends State<MemberEditScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return SecurityPage(
-      title: 'Edit member',
-      heading: 'Edit ${widget.initialName}',
-      subtitle: 'Change how this person appears to your family. Their email, '
-          'password and role are not changed here.',
+    return DsScreen(
+      title: 'Edit ${widget.initialName}',
+      backSize: 46,
+      gap: AppSpace.s14,
+      topGap: AppSpace.s14,
       actions: <Widget>[
-        BusyButton(label: 'Save', busy: _saving, onPressed: _save),
+        FormButton(label: 'Save', busy: _saving, onPressed: _save),
       ],
       children: <Widget>[
-        TextField(
+        Para(
+          'Change how this person appears to your family. Their email, '
+          'password and role are not changed here.',
+          style: inter(14, line: 1.5, color: DsColors.of(context).muted),
+        ),
+        const DsGap(AppSpace.s14 + AppSpace.sm),
+        DsTextField(
+          label: 'Name',
           controller: _name,
           enabled: !_saving,
           textCapitalization: TextCapitalization.words,
           textInputAction: TextInputAction.next,
-          decoration: InputDecoration(
-            labelText: 'Name',
-            errorText: _nameError,
-          ),
+          errorText: _nameError,
         ),
-        const SizedBox(height: AppSpace.lg),
-        TextField(
+        DsTextField(
+          label: 'Phone',
           controller: _phone,
           enabled: !_saving,
           keyboardType: TextInputType.phone,
           textInputAction: TextInputAction.done,
           onSubmitted: (_) => _save(),
-          decoration: InputDecoration(
-            labelText: 'Phone',
-            hintText: '+15551234567',
-            helperText: 'International format. Leave empty to remove.',
-            helperMaxLines: 2,
-            errorText: _phoneError,
-          ),
+          hint: '+15551234567',
+          helper: 'International format. Leave empty to remove.',
+          errorText: _phoneError,
         ),
-        if (_error != null) ErrorText(_error!),
+        if (_error != null) DsMessage(_error!, topGap: 0),
       ],
     );
   }

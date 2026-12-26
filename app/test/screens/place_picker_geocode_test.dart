@@ -8,6 +8,7 @@ import 'package:openfamily/models/place.dart';
 import 'package:openfamily/screens/place_picker_screen.dart';
 import 'package:openfamily/services/geocoding_service.dart';
 import 'package:openfamily/services/server_features.dart';
+import 'package:openfamily/widgets/ds/ds.dart';
 
 import '../support/fake_geocoding.dart';
 
@@ -76,7 +77,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
   }
 
-  Finder addressField() => find.widgetWithText(TextField, 'Address');
+  Finder addressField() => find.descendant(
+        of: find.widgetWithText(DsTextField, 'Address'),
+        matching: find.byType(TextField),
+      );
 
   Future<void> dragMap(WidgetTester tester) async {
     await tester.drag(find.byType(FlutterMap), const Offset(-60, 40));
@@ -235,7 +239,7 @@ void main() {
     expect(find.text('Address (optional)'), findsOneWidget);
     expect(find.byTooltip('Search address'), findsNothing);
     expect(find.textContaining('Address search is off'), findsOneWidget);
-    await tester.enterText(find.widgetWithText(TextField, 'Address (optional)'), 'Home sweet home');
+    await tester.enterText(find.widgetWithText(DsTextField, 'Address (optional)'), 'Home sweet home');
     await tester.pump(const Duration(milliseconds: 500));
     await dragMap(tester);
     await tester.pump(const Duration(milliseconds: 700));

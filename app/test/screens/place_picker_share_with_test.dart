@@ -45,8 +45,12 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.byKey(const ValueKey<String>('share-with')));
-    await tester.tap(find.byKey(const ValueKey<String>('share-with')));
+    final Finder field = find.descendant(
+      of: find.byKey(const ValueKey<String>('share-with')),
+      matching: find.text('Whole family'),
+    );
+    await tester.ensureVisible(field);
+    await tester.tap(field);
     await tester.pumpAndSettle();
     // The primary circle is the whole family, so it is not offered twice.
     expect(find.text('Family'), findsNothing);

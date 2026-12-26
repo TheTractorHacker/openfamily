@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import '../screens/member_edit_screen.dart';
 import '../services/member_edit_service.dart';
 import '../theme/app_theme.dart';
-import 'ds/ds.dart';
+import 'drive_kit.dart';
 
 /// Shown on a member profile. Renders nothing unless the caller is an admin of
 /// the family; admins see the member's phone (tap to copy) and an Edit button.
@@ -15,11 +15,15 @@ class MemberAdminSection extends StatefulWidget {
     required this.memberName,
     this.service = const ApiMemberEditService(),
     this.onEdited,
+    this.topGap = AppSpace.lg,
   });
 
   final String memberId;
   final String memberName;
   final MemberEditService service;
+
+  /// Space over the card, only while there is one.
+  final double topGap;
 
   /// Called after a successful save with the new values.
   final ValueChanged<MemberEditResult>? onEdited;
@@ -78,31 +82,30 @@ class _MemberAdminSectionState extends State<MemberAdminSection> {
     final MemberAdminView? v = _view;
     if (v == null || !v.isAdmin) return const SizedBox.shrink();
     final String? phone = v.phone;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        const SizedBox(height: AppSpace.lg),
-        DsRowGroup(
-          children: <Widget>[
-            DsListRow(
-              leading: DsListRow.iconTile(context, Icons.phone_outlined),
-              title: 'Phone',
-              subtitle: phone ?? 'Not set',
-              trailing: phone == null
-                  ? null
-                  : const Icon(Icons.copy, size: 20),
-              onTap: phone == null ? null : () => _copy(phone),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpace.sm),
-        DsPillButton(
-          style: DsPillStyle.outlined,
-          onPressed: _edit,
-          icon: Icons.edit_outlined,
-          label: 'Edit $_name',
-        ),
-      ],
+    return Padding(
+      padding: EdgeInsets.only(top: widget.topGap),
+      child: PlainRows(
+        children: <Widget>[
+          PlainRow(
+            minHeight: 60,
+            icon: OrbIcons.call,
+            title: phone ?? 'Not set',
+            subtitle: phone == null ? 'Phone' : 'Phone · tap to copy',
+            trailing: phone == null
+                ? null
+                : Icon(OrbIcons.copyBack, size: 18, color: DsColors.of(context).muted),
+            onTap: phone == null ? null : () => _copy(phone),
+          ),
+          PlainRow(
+            minHeight: 60,
+            icon: OrbIcons.pencil,
+            title: 'Edit $_name',
+            subtitle: 'Name and phone',
+            chevron: true,
+            onTap: _edit,
+          ),
+        ],
+      ),
     );
   }
 }

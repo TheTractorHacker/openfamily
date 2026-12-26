@@ -466,14 +466,16 @@ const List<String> _months = <String>[
 
 String _md(DateTime d) => '${_months[d.month - 1]} ${d.day}';
 
-/// "Oct 12 - Oct 18" (with years when the range crosses years or is not in
+/// "Oct 12 – 18", "Oct 26 – Nov 1" (with years when the range crosses years or is not in
 /// [now]'s year).
 String formatDateRange(DateTime start, DateTime end, {DateTime? now}) {
   final int year = (now ?? DateTime.now()).year;
   final bool years = start.year != end.year || start.year != year;
   return years
       ? '${_md(start)}, ${start.year} – ${_md(end)}, ${end.year}'
-      : '${_md(start)} – ${_md(end)}';
+      : start.month == end.month
+          ? '${_md(start)} – ${end.day}'
+          : '${_md(start)} – ${_md(end)}';
 }
 
 /// `YYYY-MM-DD` for the `start` query parameter.
@@ -527,7 +529,7 @@ const List<String> _monthNames = <String>[
   'September', 'October', 'November', 'December',
 ];
 
-/// "October 2026" or "Oct 19 – Oct 25" for the period starting at [start].
+/// "October 2026" or "Oct 19 – 25" for the period starting at [start].
 String periodTitle(String period, DateTime start, {DateTime? now}) {
   if (period == 'month') return '${_monthNames[start.month - 1]} ${start.year}';
   return formatDateRange(

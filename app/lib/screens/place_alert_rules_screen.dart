@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/place.dart';
 import '../services/place_alert_rules_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/drive_kit.dart';
 import '../widgets/ds/ds.dart';
 import 'security_widgets.dart';
 
@@ -69,47 +70,127 @@ class _PlaceAlertRulesScreenState extends State<PlaceAlertRulesScreen> {
     }
   }
 
+  Future<void> _choose(Place p) async {
+    final PlaceAlertMode now = _rules[p.id] ?? PlaceAlertMode.both;
+    final PlaceAlertMode? m = await showDsPicker<PlaceAlertMode>(
+      context,
+      title: 'Alerts for ${p.name}',
+      options: <PlaceAlertMode, String>{for (final PlaceAlertMode m in PlaceAlertMode.values) m: m.label},
+      selected: now,
+    );
+    if (m != null && m != now && mounted) _set(p, m);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
     final List<Place>? places = _places;
-    return SecurityPage(
+    return DsScreen(
       title: 'Place alerts',
-      heading: 'Places for ${widget.memberName}',
-      subtitle: 'Choose which alerts you get for each place. Places you do '
-          'not change keep sending both.',
+      backSize: 46,
+      topGap: AppSpace.xl,
       children: <Widget>[
+        Semantics(
+          header: true,
+          child: Text(
+            'Places for ${widget.memberName}',
+            style: inter(18, weight: FontWeight.w700, color: c.text),
+          ),
+        ),
+        Para(
+          'Choose which alerts you get for each place. Places you do '
+          'not change keep sending both.',
+          style: inter(14, line: 1.5, color: c.muted),
+        ),
         if (places == null)
           LoadStateView(error: _loadError, onRetry: _load)
         else if (places.isEmpty)
-          const Callout(
-              icon: Icons.place_outlined, text: 'There are no places yet.')
-        else
-          DsRowGroup(children: <Widget>[
+          const DsNotice(icon: OrbIcons.pin, message: 'There are no places yet.')
+        else ...<Widget>[
+          PlainRows(children: <Widget>[
             for (final Place p in places)
-              DsListRow(
-                leading: DsListRow.iconTile(context, p.icon),
-                title: p.name,
-                trailing: DropdownButton<PlaceAlertMode>(
-                  key: ValueKey<String>('rule-${p.id}'),
-                  value: _rules[p.id] ?? PlaceAlertMode.both,
-                  underline: const SizedBox.shrink(),
-                  isExpanded: true,
-                  onChanged: (PlaceAlertMode? m) {
-                    if (m != null) _set(p, m);
-                  },
-                  items: <DropdownMenuItem<PlaceAlertMode>>[
-                    for (final PlaceAlertMode m in PlaceAlertMode.values)
-                      DropdownMenuItem<PlaceAlertMode>(
-                          value: m,
-                          child: Text(m.label,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.end)),
-                  ],
-                ),
+              _RuleRow(
+                place: p,
+                mode: _rules[p.id] ?? PlaceAlertMode.both,
+                onTap: () => _choose(p),
               ),
           ]),
-        if (_saveError != null) ErrorText(_saveError!),
+          Text(
+            'Options: Both, Arrivals only, Departures only, Off. Saved as soon as you pick.',
+            style: inter(12, color: c.muted),
+          ),
+        ],
+        if (_saveError != null) DsMessage(_saveError!, topGap: 0),
       ],
+    );
+  }
+}
+
+/// One place and the button that picks its alerts; the button goes under the name at large text.
+class _RuleRow extends StatelessWidget {
+  const _RuleRow({required this.place, required this.mode, required this.onTap});
+
+  final Place place;
+  final PlaceAlertMode mode;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
+    final BorderRadius r = BorderRadius.circular(AppRadius.md);
+    final Widget button = DsTapTarget(
+      key: ValueKey<String>('rule-${place.id}'),
+      child: Semantics(
+        container: true,
+        button: true,
+        label: 'Alerts for ${place.name}: ${mode.label}',
+        excludeSemantics: true,
+        onTap: onTap,
+        child: Material(
+          color: c.raised,
+          shape: RoundedRectangleBorder(borderRadius: r, side: BorderSide(color: c.borderStrong)),
+          child: InkWell(
+            borderRadius: r,
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44, minWidth: 150),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: AppSpace.xs),
+                child: IntrinsicWidth(
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(mode.label, style: inter(13, weight: FontWeight.w600, color: c.text)),
+                      ),
+                      const SizedBox(width: AppSpace.sm),
+                      Icon(OrbIcons.chevronDown, size: 16, color: c.text),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final Widget name = Row(
+      children: <Widget>[
+        Icon(placeGlyph(place.type), size: 20, color: c.accentInk),
+        const SizedBox(width: AppSpace.md),
+        Expanded(child: Text(place.name, style: inter(15, weight: FontWeight.w600, color: c.text))),
+      ],
+    );
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 68),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: AppSpace.sm),
+        child: largeText(context)
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[name, const SizedBox(height: AppSpace.sm), button],
+              )
+            : Row(children: <Widget>[Expanded(child: name), const SizedBox(width: AppSpace.md), button]),
+      ),
     );
   }
 }
@@ -195,7 +276,7 @@ class _QuietHoursSectionState extends State<QuietHoursSection> {
     return Column(children: <Widget>[
       DsToggleRow(
         key: q == null ? const Key('quiet-hours-placeholder') : null,
-        icon: Icons.bedtime_outlined,
+        icon: OrbIcons.moon,
         title: 'Quiet hours',
         subtitle: q == null
             // While loading it reads like the loaded "off" row (same words, so
@@ -215,14 +296,14 @@ class _QuietHoursSectionState extends State<QuietHoursSection> {
         child: Column(children: <Widget>[
           if (q != null && q.enabled) ...<Widget>[
             DsListRow(
-              leading: DsListRow.iconTile(context, Icons.nights_stay_outlined),
+              leading: DsListRow.iconTile(context, OrbIcons.moon),
               title: 'From',
               subtitle: q.start,
               chevron: true,
               onTap: () => _pick(true),
             ),
             DsListRow(
-              leading: DsListRow.iconTile(context, Icons.wb_sunny_outlined),
+              leading: DsListRow.iconTile(context, OrbIcons.sun),
               title: 'Until',
               subtitle: q.end,
               chevron: true,

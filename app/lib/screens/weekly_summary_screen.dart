@@ -1,6 +1,7 @@
 import '../utils/self_label.dart';
 import 'package:flutter/material.dart';
 
+import '../models/member.dart';
 import '../services/circle_selection.dart';
 import '../services/speed_units.dart';
 import '../services/trips_service.dart';
@@ -12,14 +13,19 @@ import '../services/processing/processing_source.dart';
 import '../services/processing/result_items.dart';
 import '../widgets/private_circle_widgets.dart';
 import '../widgets/processing_widgets.dart';
+import '../widgets/drive_kit.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/member_avatar_bubble.dart';
 
 /// "Weekly summary": this week against last week for each member, with simple
 /// bars. Distances and speeds follow the mph / km preference.
 class WeeklySummaryScreen extends StatefulWidget {
-  const WeeklySummaryScreen({super.key, this.api, this.selfId, this.lanes});
+  const WeeklySummaryScreen({super.key, this.api, this.selfId, this.lanes, this.members = const <Member>[]});
 
   final WeeklySummaryApi? api;
+
+  /// The circle, for the photos.
+  final List<Member> members;
 
   /// Injected in tests; defaults to the running app's processing lanes.
   final PrimaryLanesLoader? lanes;
@@ -123,13 +129,13 @@ class _WeeklySummaryScreenState extends State<WeeklySummaryScreen> {
         builder: (BuildContext context, bool isPrivate, _) {
           if (!isPrivate || _scopeNormal) return _buildScreen(context);
           if (_lanesLoading) {
-            return Scaffold(
-                appBar: AppBar(title: const Text('Weekly summary')), body: const Center(child: CircularProgressIndicator()));
+            return const DsScreen(title: 'Weekly summary', backSize: 46, body: Center(child: CircularProgressIndicator()));
           }
           if (_lanes == null) {
-            return Scaffold(
-              appBar: AppBar(title: const Text('Weekly summary')),
-              body: const SafeArea(child: NotAvailableInPrivate(feature: PrivateFeature.weeklySummary)),
+            return const DsScreen(
+              title: 'Weekly summary',
+              backSize: 46,
+              body: NotAvailableInPrivate(feature: PrivateFeature.weeklySummary),
             );
           }
           return _buildPrivate(context, _lanes!);
@@ -138,10 +144,7 @@ class _WeeklySummaryScreenState extends State<WeeklySummaryScreen> {
 
   /// One card per member, from the right source, never silently dropped.
   Widget _buildPrivate(BuildContext context, PrimaryLanes l) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Weekly summary')),
-      body: SafeArea(
-        child: ValueListenableBuilder<UnitSystem>(
+    return ValueListenableBuilder<UnitSystem>(
           valueListenable: UnitPreferenceService.units,
           builder: (BuildContext context, UnitSystem units, _) {
             final List<MemberProcessing> ms = <MemberProcessing>[
@@ -157,49 +160,44 @@ class _WeeklySummaryScreenState extends State<WeeklySummaryScreen> {
                 maxM = [maxM, w.current.distanceM, w.previous.distanceM].reduce((double x, double y) => x > y ? x : y);
               }
             }
-            return RefreshIndicator(
-              onRefresh: () async {
-                await _loadLanes();
-              },
-              child: ListView(
-                key: const Key('weekly-private-list'),
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.all(AppSpace.gutter),
-                children: <Widget>[
-                  Text('This week vs last week',
-                      style: AppType.secondary.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
-                  const SizedBox(height: AppSpace.md),
-                  if (ms.isEmpty)
-                    const DsEmptyState(
-                        icon: Icons.directions_car_outlined,
-                        title: 'No members to show yet',
-                        message: 'The circle\'s members appear here once this phone has checked the circle\'s settings.'),
-                  for (final MemberProcessing m in ms)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpace.md),
-                      child: _privateMember(context, m, l, figures[m.userId], units, maxM),
-                    ),
-                ],
-              ),
+            return DsScreen(
+              title: 'Weekly summary',
+              backSize: 46,
+              listKey: const Key('weekly-private-list'),
+              onRefresh: _loadLanes,
+              children: <Widget>[
+                _versus(context),
+                if (ms.isEmpty)
+                  const QuietEmpty(
+                      icon: OrbIcons.car,
+                      title: 'No members to show yet',
+                      message: 'The circle\'s members appear here once this phone has checked the circle\'s settings.'),
+                for (final MemberProcessing m in ms) _privateMember(context, m, l, figures[m.userId], units, maxM),
+              ],
             );
           },
-        ),
-      ),
-    );
+        );
   }
+
+  Widget _versus(BuildContext context) =>
+      Text('This week vs last week', style: inter(13, color: DsColors.of(context).muted));
 
   Widget _privateMember(BuildContext context, MemberProcessing m, PrimaryLanes l, WeeklyMember? w, UnitSystem units, double maxM) {
     final String name = m.userId == widget.selfId ? selfLabel(l.nameOf(m.userId)) : l.nameOf(m.userId);
     if (w == null) {
       if (m.origin == ProcessingOrigin.server) {
-        return Container(
+        final DsColors c = DsColors.of(context);
+        return DsCard(
           key: Key('weekly-server-missing-${m.userId}'),
-          padding: const EdgeInsets.all(AppSpace.lg),
-          decoration: BoxDecoration(color: BrandTheme.of(context).sheet, borderRadius: BorderRadius.circular(AppRadius.lg)),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-            Row(children: <Widget>[Expanded(child: Text(name, style: AppType.headline)), const LaneChip(server: true)]),
+            Row(children: <Widget>[
+              Expanded(child: Text(name, style: inter(16, weight: FontWeight.w700, color: c.text))),
+              const LaneChip(server: true),
+            ]),
             const SizedBox(height: AppSpace.sm),
-            Text(_error != null ? 'The server could not be reached.' : 'The server has no figures for $name yet.', style: AppType.secondary),
+            Para(_error != null ? 'The server could not be reached.' : 'The server has no figures for $name yet.',
+                style: inter(13, line: 1.45, color: c.muted)),
           ]),
         );
       }
@@ -208,6 +206,8 @@ class _WeeklySummaryScreenState extends State<WeeklySummaryScreen> {
     final bool phone = m.origin == ProcessingOrigin.phone;
     return _MemberCard(
       member: w,
+      person: _person(m.userId),
+      you: m.userId == widget.selfId,
       name: name,
       units: units,
       maxMeters: maxM,
@@ -240,32 +240,39 @@ class _WeeklySummaryScreenState extends State<WeeklySummaryScreen> {
         score: f.score,
       );
 
-  Widget _buildScreen(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Weekly summary'),
-      ),
-      body: SafeArea(
-        child: ValueListenableBuilder<UnitSystem>(
-          valueListenable: UnitPreferenceService.units,
-          builder: (BuildContext context, UnitSystem units, _) =>
-              _body(context, units),
-        ),
-      ),
-    );
+  Member? _person(String id) {
+    for (final Member m in widget.members) {
+      if (m.id == id) return m;
+    }
+    return null;
   }
 
-  Widget _body(BuildContext context, UnitSystem units) {
+  Widget _buildScreen(BuildContext context) => ValueListenableBuilder<UnitSystem>(
+        valueListenable: UnitPreferenceService.units,
+        builder: (BuildContext context, UnitSystem units, _) => DsScreen(
+          title: 'Weekly summary',
+          backSize: 46,
+          onRefresh: _load,
+          children: _body(context, units),
+        ),
+      );
+
+  List<Widget> _body(BuildContext context, UnitSystem units) {
     final WeeklySummary? d = _data;
     if (d == null) {
-      if (_loading) {
-        return const Center(child: CircularProgressIndicator());
-      }
-      return DsErrorState(
-        title: 'Could not load the summary',
-        message: _error?.message ?? 'Try again.',
-        onRetry: _load,
-      );
+      return <Widget>[
+        if (_loading)
+          const Padding(
+            padding: EdgeInsets.all(AppSpace.xxxl),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else
+          DsErrorState(
+            title: 'Could not load the summary',
+            message: _error?.message ?? 'Try again.',
+            onRetry: _load,
+          ),
+      ];
     }
     final List<WeeklyMember> members = <WeeklyMember>[
       ...d.members.where((WeeklyMember m) => m.userId == widget.selfId),
@@ -277,45 +284,26 @@ class _WeeklySummaryScreenState extends State<WeeklySummaryScreen> {
         0,
         (double a, WeeklyMember m) => [a, m.current.distanceM, m.previous.distanceM]
             .reduce((double x, double y) => x > y ? x : y));
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(AppSpace.gutter),
-        children: <Widget>[
-          Text('This week vs last week',
-              style: AppType.secondary.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
-          const SizedBox(height: AppSpace.md),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppSpace.md),
-              child: DsOfflineBanner(
-                  message: 'Could not refresh. Showing the last summary.',
-                  onRetry: _load),
-            ),
-          if (!any)
-            const DsEmptyState(
-              icon: Icons.directions_car_outlined,
-              title: 'No drives yet',
-              message: 'Drives from the last two weeks will show up here.',
-            )
-          else
-            for (final WeeklyMember m in members)
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppSpace.md),
-                child: _MemberCard(
-                  member: m,
-                  name: m.userId == widget.selfId
-                      ? selfLabel(m.name)
-                      : (m.name.isEmpty ? 'Member' : m.name),
-                  units: units,
-                  maxMeters: maxM,
-                ),
-              ),
-        ],
-      ),
-    );
+    return <Widget>[
+      _versus(context),
+      if (_error != null) RetryStrip(message: 'Could not refresh. Showing the last summary.', onRetry: _load),
+      if (!any)
+        const QuietEmpty(
+          icon: OrbIcons.car,
+          title: 'No drives yet',
+          message: 'Drives from the last two weeks will show up here.',
+        )
+      else
+        for (final WeeklyMember m in members)
+          _MemberCard(
+            member: m,
+            person: _person(m.userId),
+            you: m.userId == widget.selfId,
+            name: m.userId == widget.selfId ? selfLabel(m.name) : (m.name.isEmpty ? 'Member' : m.name),
+            units: units,
+            maxMeters: maxM,
+          ),
+    ];
   }
 }
 
@@ -325,6 +313,8 @@ class _MemberCard extends StatelessWidget {
     required this.name,
     required this.units,
     required this.maxMeters,
+    this.person,
+    this.you = false,
     this.badge,
     this.footer,
   });
@@ -334,76 +324,83 @@ class _MemberCard extends StatelessWidget {
   final UnitSystem units;
   final double maxMeters;
 
+  /// For the photo; only the letter without it.
+  final Member? person;
+  final bool you;
+
   /// Private circles: where these figures were computed.
   final Widget? badge;
   final Widget? footer;
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final BrandTheme brand = BrandTheme.of(context);
+    final DsColors ds = DsColors.of(context);
     final WeekStat c = member.current;
     final WeekStat p = member.previous;
+    final bool large = largeText(context);
     return Semantics(
       container: true,
       label: '$name: ${c.drives} drives, ${units.formatDistance(c.distanceM)} '
           'this week, ${p.drives} drives, ${units.formatDistance(p.distanceM)} '
           'last week',
-      child: Container(
-        padding: const EdgeInsets.all(AppSpace.lg),
-        decoration: BoxDecoration(
-          color: brand.sheet,
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-        ),
+      child: DsCard(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             Row(
               children: <Widget>[
-                Expanded(child: Text(name, style: AppType.headline)),
-                if (badge != null) ...<Widget>[badge!, const SizedBox(width: AppSpace.sm)],
-                if (c.score != null)
-                  Text('Score ${c.score}',
-                      style: AppType.headline.copyWith(color: brand.accentInk)),
+                if (person != null)
+                  StatusAvatar(member: person!, size: 32, plain: true, fontSize: 13)
+                else
+                  DsAvatar(name: member.name, id: member.userId, you: you, size: 32, fontSize: 13),
+                const SizedBox(width: AppSpace.s10),
+                Expanded(child: Text(name, style: inter(16, weight: FontWeight.w700, color: ds.text))),
+                if (badge != null && !large) ...<Widget>[Flexible(child: badge!), const SizedBox(width: AppSpace.sm)],
+                if (c.score != null && !large)
+                  Text('Score ${c.score}', style: inter(15, weight: FontWeight.w700, color: ds.accentInk)),
               ],
             ),
-            const SizedBox(height: AppSpace.md),
+            // Large text: the name keeps the line to itself.
+            if (large && c.score != null)
+              Text('Score ${c.score}', style: inter(15, weight: FontWeight.w700, color: ds.accentInk)),
+            if (large && badge != null) Align(alignment: Alignment.centerLeft, child: badge!),
+            const SizedBox(height: AppSpace.s10),
             _BarRow(
               label: 'This week',
-              value: units.formatDistance(c.distanceM),
+              value: tripDistance(units, c.distanceM, total: true),
               detail: '${c.drives} ${c.drives == 1 ? 'drive' : 'drives'}',
               fraction: maxMeters <= 0 ? 0 : c.distanceM / maxMeters,
-              color: brand.accent,
+              color: ds.accent,
             ),
-            const SizedBox(height: AppSpace.sm),
+            const SizedBox(height: AppSpace.s10),
             _BarRow(
               label: 'Last week',
-              value: units.formatDistance(p.distanceM),
+              value: tripDistance(units, p.distanceM, total: true),
               detail: '${p.drives} ${p.drives == 1 ? 'drive' : 'drives'}',
               fraction: maxMeters <= 0 ? 0 : p.distanceM / maxMeters,
-              color: cs.onSurfaceVariant.withValues(alpha: 0.45),
+              color: ds.faint,
             ),
-            const SizedBox(height: AppSpace.md),
-            Text(
-              'Time driven ${formatTripDuration(Duration(seconds: c.durationS.round()))}'
-              ' (last week ${formatTripDuration(Duration(seconds: p.durationS.round()))})',
-              style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
+            const SizedBox(height: AppSpace.s10),
+            Para(
+              'Time driven ${shortDuration(Duration(seconds: c.durationS.round()))}'
+              ' (last week ${shortDuration(Duration(seconds: p.durationS.round()))})',
+              style: inter(12, line: 1.6, color: ds.muted),
             ),
-            Text(
+            Para(
               'Top speed ${units.formatSpeed(c.topSpeedMps)}'
               ' (last week ${units.formatSpeed(p.topSpeedMps)})',
-              style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
+              style: inter(12, line: 1.6, color: ds.muted),
             ),
-            const SizedBox(height: AppSpace.sm),
+            const SizedBox(height: AppSpace.s10),
             Wrap(
-              spacing: AppSpace.sm,
-              runSpacing: AppSpace.xs,
+              spacing: 6,
+              runSpacing: 6,
               children: <Widget>[
-                _EventChip('Hard braking', c.hardBrake, p.hardBrake),
-                _EventChip('Rapid acceleration', c.rapidAccel, p.rapidAccel),
-                _EventChip('Speeding', c.speeding, p.speeding),
-                if (c.phoneUse != null)
-                  _EventChip('Phone use', c.phoneUse!, p.phoneUse ?? 0),
+                FactChip('Hard braking ${c.hardBrake} (was ${p.hardBrake})'),
+                FactChip('Rapid acceleration ${c.rapidAccel} (was ${p.rapidAccel})'),
+                FactChip('Speeding ${c.speeding} (was ${p.speeding})'),
+                if (c.phoneUse != null) FactChip('Phone use ${c.phoneUse} (was ${p.phoneUse ?? 0})'),
               ],
             ),
             if (footer != null) ...<Widget>[const SizedBox(height: AppSpace.sm), footer!],
@@ -431,58 +428,42 @@ class _BarRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Row(
           children: <Widget>[
-            Expanded(child: Text(label, style: AppType.secondary)),
-            Flexible(
-              child: Text('$value, $detail',
-                  textAlign: TextAlign.end, style: AppType.body),
+            Text(label, style: inter(13, color: c.muted)),
+            const SizedBox(width: AppSpace.sm),
+            Expanded(
+              child: Text(
+                '$value, $detail',
+                textAlign: TextAlign.end,
+                style: inter(13, weight: FontWeight.w600, color: c.text),
+              ),
             ),
           ],
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: AppSpace.xs),
         ClipRRect(
-          borderRadius: BorderRadius.circular(6),
-          child: Stack(
-            children: <Widget>[
-              Container(height: 10, color: cs.onSurface.withValues(alpha: 0.08)),
-              FractionallySizedBox(
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          child: ColoredBox(
+            color: c.selected,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(
                 widthFactor: fraction.clamp(0.0, 1.0),
                 child: Container(
                   key: ValueKey<String>('bar-$label'),
-                  height: 10,
-                  color: color,
+                  height: 8,
+                  decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(AppRadius.pill)),
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ],
-    );
-  }
-}
-
-class _EventChip extends StatelessWidget {
-  const _EventChip(this.label, this.now, this.before);
-
-  final String label;
-  final int now;
-  final int before;
-
-  @override
-  Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        border: Border.all(color: cs.outlineVariant),
-        borderRadius: BorderRadius.circular(AppRadius.md),
-      ),
-      child: Text('$label $now (was $before)', style: AppType.secondary),
     );
   }
 }

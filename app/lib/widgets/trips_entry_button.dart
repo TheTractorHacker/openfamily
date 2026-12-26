@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../models/member.dart';
 import '../screens/trips_screen.dart';
+import '../theme/app_theme.dart';
+import 'drive_kit.dart';
 import 'ds/ds.dart';
 
 void openTrips(BuildContext context, Member member) {
@@ -18,8 +20,9 @@ class TripsEntryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DsListRow(
-      leading: DsListRow.iconTile(context, Icons.route_rounded),
+    return PlainRow(
+      minHeight: 60,
+      icon: OrbIcons.route,
       title: 'Trips & driving',
       subtitle: 'Drives and driving reports',
       chevron: true,
@@ -29,7 +32,7 @@ class TripsEntryButton extends StatelessWidget {
   }
 }
 
-/// App-bar shortcut from the day detail screen.
+/// Header shortcut from the day detail screen.
 class TripsAppBarAction extends StatelessWidget {
   const TripsAppBarAction({super.key, required this.member});
 
@@ -37,10 +40,10 @@ class TripsAppBarAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
+    return DsIconButton(
       tooltip: 'Trips',
-      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-      icon: const Icon(Icons.route_rounded),
+      size: 46,
+      icon: OrbIcons.route,
       onPressed: () => openTrips(context, member),
     );
   }

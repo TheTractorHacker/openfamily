@@ -5,6 +5,7 @@ import 'package:openfamily/models/place.dart';
 import 'package:openfamily/screens/place_picker_screen.dart';
 import 'package:openfamily/screens/places_screen.dart';
 import 'package:openfamily/services/api_client.dart';
+import 'package:openfamily/widgets/ds/ds.dart';
 
 const Place _home = Place(
   id: 'p1',
@@ -58,7 +59,13 @@ void main() {
     expect(picker.initial?.radiusMeters, 152.4);
     expect(picker.initial?.position, const LatLng(40.5, -75.25));
     expect(find.text('Home'), findsWidgets); // name field
-    expect(find.text('1 Main St'), findsOneWidget); // address field
+    expect(
+      find.descendant(
+        of: find.byType(PlacePickerScreen),
+        matching: find.widgetWithText(TextField, '1 Main St'),
+      ),
+      findsOneWidget,
+    ); // address field
 
     await t.enterText(
         find.descendant(
@@ -76,7 +83,10 @@ void main() {
     expect(find.text('Our House'), findsOneWidget);
     expect(find.text('Place updated'), findsOneWidget);
     // The alert toggle state is untouched by an edit.
-    expect(find.textContaining('alerts: on'), findsOneWidget);
+    expect(find.text('Alerts are off'), findsNothing);
+    await t.tap(find.text('Our House'));
+    await t.pumpAndSettle();
+    expect(t.widget<DsToggleRow>(find.byType(DsToggleRow)).value, isTrue);
   });
 
   testWidgets('a refused edit rolls back and explains why',
@@ -123,19 +133,41 @@ void main() {
     final List<String> deleted = <String>[];
     await t.pumpWidget(_screen(deleter: (String id) async => deleted.add(id)));
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('Delete place'));
+    await t.tap(find.text('Home'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Delete place'));
     await t.pumpAndSettle();
     expect(find.text('Delete place?'), findsOneWidget);
     await t.tap(find.text('Cancel'));
     await t.pumpAndSettle();
     expect(deleted, isEmpty);
 
-    await t.tap(find.byTooltip('Delete place'));
+    await t.tap(find.text('Home'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Delete place'));
     await t.pumpAndSettle();
     await t.tap(find.text('Delete'));
     await t.pumpAndSettle();
     expect(deleted, <String>['p1']);
     expect(find.text('Home'), findsNothing);
+  });
+
+  testWidgets('a failed alert switch goes back and says so inside the sheet',
+      (WidgetTester t) async {
+    // No server in tests: the request fails.
+    await t.pumpWidget(_screen());
+    await t.pumpAndSettle();
+    await t.tap(find.text('Home'));
+    await t.pumpAndSettle();
+    await t.tap(find.descendant(of: find.byType(DsSheet), matching: find.byType(DsToggle)));
+    for (int i = 0; i < 20 && find.byType(DsMessage).evaluate().isEmpty; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await t.pump(const Duration(milliseconds: 500));
+    }
+    await t.pumpAndSettle();
+    expect(t.widget<DsToggleRow>(find.byType(DsToggleRow)).value, isTrue);
+    expect(find.descendant(of: find.byType(DsSheet), matching: find.byType(DsMessage)), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
   });
 
   testWidgets('people who cannot manage places see no edit or delete',
@@ -148,5 +180,7 @@ void main() {
     await t.tap(find.text('Home'));
     await t.pumpAndSettle();
     expect(find.byType(PlacePickerScreen), findsNothing);
+    expect(find.text('Delete place'), findsNothing);
+    expect(find.byType(DsToggleRow), findsNothing);
   });
 }

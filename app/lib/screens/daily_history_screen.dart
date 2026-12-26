@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -11,6 +12,8 @@ import '../services/history_scrubber.dart';
 import '../services/history_service.dart';
 import '../services/speed_units.dart';
 import '../theme/app_theme.dart';
+import '../widgets/drive_kit.dart';
+import '../widgets/ds/ds.dart';
 import '../widgets/member_avatar_bubble.dart';
 import '../widgets/openfamily_map_layers.dart';
 
@@ -150,6 +153,7 @@ class _DailyHistoryScreenState extends State<DailyHistoryScreen>
   }
 
   void _fitCamera() {
+    _fitZoom = null;
     if (!_mapReady || _timeline.isEmpty) return;
     final List<LatLng> coords = <LatLng>[
       for (final HistoryTrailPoint p in _timeline.points) p.position,
@@ -162,9 +166,10 @@ class _DailyHistoryScreenState extends State<DailyHistoryScreen>
         } else {
           _map.fitCamera(CameraFit.coordinates(
             coordinates: coords,
-            padding: const EdgeInsets.fromLTRB(40, 120, 40, 260),
+            padding: _fitPadding,
             maxZoom: 16,
           ));
+          _fitZoom = _map.camera.zoom;
         }
       } catch (_) {
         // Map not attached yet.
@@ -172,9 +177,25 @@ class _DailyHistoryScreenState extends State<DailyHistoryScreen>
     });
   }
 
+  /// Zoom at which the whole of the loaded day fits; null until it has been fitted.
+  double? _fitZoom;
+
+  static const EdgeInsets _fitPadding = EdgeInsets.fromLTRB(40, 120, 40, 260);
+
+  /// Keeps the person on screen. While the whole route is in view they already are, so the map
+  /// stays put; zoomed in (or dragged away) it follows them.
   void _followAvatar(LatLng pos) {
     if (!_mapReady) return;
     try {
+      final MapCamera cam = _map.camera;
+      final double? fit = _fitZoom;
+      if (fit != null && cam.zoom <= fit + 0.01) {
+        final Rect clear = _fitPadding
+            .deflateRect(Rect.fromLTWH(0, 0, cam.nonRotatedSize.x, cam.nonRotatedSize.y))
+            .inflate(20);
+        final math.Point<double> at = cam.latLngToScreenPoint(pos);
+        if (clear.contains(Offset(at.x, at.y))) return;
+      }
       _map.move(pos, _map.camera.zoom);
     } catch (_) {}
   }
@@ -237,13 +258,13 @@ class _DailyHistoryScreenState extends State<DailyHistoryScreen>
             top: 0,
             left: 0,
             right: 0,
-            child: SafeArea(child: _buildTopBar()),
+            child: SafeArea(top: false, bottom: false, child: _buildTopBar()),
           ),
           Positioned(
             left: 0,
             right: 0,
             bottom: 0,
-            child: SafeArea(child: _buildBottom()),
+            child: SafeArea(top: false, bottom: false, child: _buildBottom()),
           ),
         ],
       ),
@@ -259,6 +280,7 @@ class _DailyHistoryScreenState extends State<DailyHistoryScreen>
       child: FlutterMap(
         mapController: _map,
         options: MapOptions(
+          backgroundColor: mapBackground(context),
           initialCenter: center,
           initialZoom: 13,
           onMapReady: () {
@@ -277,10 +299,10 @@ class _DailyHistoryScreenState extends State<DailyHistoryScreen>
                 if (seg.length >= 2)
                   Polyline(
                     points: seg,
-                    color: AppColors.historyTrail,
+                    color: DsColors.of(context).trail,
                     strokeWidth: 4,
-                    borderColor: Colors.white,
-                    borderStrokeWidth: 3,
+                    borderColor: kMapPaper,
+                    borderStrokeWidth: 5,
                   ),
             ],
           ),
@@ -290,10 +312,18 @@ class _DailyHistoryScreenState extends State<DailyHistoryScreen>
               if (sample != null)
                 Marker(
                   point: sample.position,
-                  width: 56,
-                  height: 56,
-                  alignment: Alignment.center,
-                  child: StatusAvatar(member: widget.member, size: 48),
+                  width: 54,
+                  height: 54,
+                  child: Center(
+                    child: StatusAvatar(
+                      member: widget.member,
+                      size: 54,
+                      plain: true,
+                      ring: 3,
+                      ringColor: kMapPaper,
+                      fontSize: 18,
+                    ),
+                  ),
                 ),
             ],
           ),
@@ -302,46 +332,39 @@ class _DailyHistoryScreenState extends State<DailyHistoryScreen>
     );
   }
 
+  /// The dot sits on the place itself, its length of stay under it.
   Marker _stopMarker(StopCluster s) {
+    final double height = 18 + 3 + MediaQuery.textScalerOf(context).scale(14) + 2;
     return Marker(
       point: s.position,
-      width: 96,
-      height: 52,
-      alignment: Alignment.center,
+      width: MediaQuery.textScalerOf(context).scale(96),
+      height: height,
+      alignment: Alignment(0, 1 - 18 / height),
       child: Semantics(
         label: '${s.name ?? 'Stop'}, ${dwellLabel(s.dwell)}',
+        excludeSemantics: true,
         child: Column(
-          mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            DecoratedBox(
+            Container(
+              width: 18,
+              height: 18,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: Colors.white,
-                border: Border.all(color: AppColors.historyTrail, width: 2),
-              ),
-              child: const Padding(
-                padding: EdgeInsets.all(3),
-                child: Icon(Icons.circle,
-                    size: 10, color: AppColors.historyTrail),
+                color: DsColors.of(context).trail,
+                border: Border.all(color: kMapPaper, width: 4),
               ),
             ),
-            const SizedBox(height: 2),
-            DecoratedBox(
+            const SizedBox(height: 3),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.92),
-                borderRadius: BorderRadius.circular(8),
+                color: kMapPaper,
+                borderRadius: BorderRadius.circular(AppRadius.sm),
               ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                child: Text(
-                  dwellLabel(s.dwell),
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.black87,
-                  ),
-                  maxLines: 1,
-                ),
+              child: Text(
+                dwellLabel(s.dwell),
+                style: inter(11, weight: FontWeight.w600, color: AppColors.onAccent),
+                maxLines: 1,
               ),
             ),
           ],
@@ -356,76 +379,89 @@ class _DailyHistoryScreenState extends State<DailyHistoryScreen>
   }
 
   Widget _buildTopBar() {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
+    final double safe = MediaQuery.paddingOf(context).top + AppSpace.sm;
+    final double top = MediaQuery.sizeOf(context).height < 560 || safe > 48 ? safe : 48;
     return Padding(
-      padding: const EdgeInsets.all(AppSpace.md),
+      padding: EdgeInsets.fromLTRB(AppSpace.lg, top, AppSpace.lg, 0),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Material(
-            color: cs.surface,
-            shape: const CircleBorder(),
-            elevation: 3,
-            child: IconButton(
-              tooltip: 'Close',
-              onPressed: () => Navigator.of(context).maybePop(),
-              icon: const Icon(Icons.close),
-              constraints: const BoxConstraints(
-                  minWidth: kMinTarget, minHeight: kMinTarget),
+          DsIconButton(
+            tooltip: 'Close',
+            icon: OrbIcons.closeW20,
+            size: 46,
+            radius: AppRadius.pill,
+            borderColor: c.borderStrong,
+            onPressed: () => Navigator.of(context).maybePop(),
+          ),
+          Expanded(
+            child: Center(
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 44),
+                decoration: BoxDecoration(
+                  color: c.card,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  border: Border.all(color: c.borderStrong),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    SizedBox(
+                      width: 44,
+                      child: DsIconButton(
+                      tooltip: 'Previous day',
+                      size: 42,
+                      color: c.text,
+                      icon: OrbIcons.back,
+                      iconSize: 18,
+                      plain: true,
+                      onPressed: canGoBackDay(_day, _today) ? () => _shiftDay(-1) : null,
+                    )),
+                    Flexible(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minWidth: 64),
+                        child: Semantics(
+                          header: true,
+                          child: Text(
+                            historyDayLabel(_day, _today),
+                            textAlign: TextAlign.center,
+                            style: inter(15, weight: FontWeight.w700, color: c.text),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 44,
+                      child: DsIconButton(
+                      tooltip: 'Next day',
+                      size: 42,
+                      color: c.text,
+                      icon: OrbIcons.chevronRight,
+                      iconSize: 18,
+                      plain: true,
+                      onPressed: canGoForwardDay(_day, _today) ? () => _shiftDay(1) : null,
+                    )),
+                  ],
+                ),
+              ),
             ),
           ),
-          const Spacer(),
-          Material(
-            color: cs.surface,
-            elevation: 3,
-            shape: const StadiumBorder(),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                IconButton(
-                  tooltip: 'Previous day',
-                  onPressed:
-                      canGoBackDay(_day, _today) ? () => _shiftDay(-1) : null,
-                  icon: const Icon(Icons.chevron_left),
-                  constraints: const BoxConstraints(
-                      minWidth: kMinTarget, minHeight: kMinTarget),
-                ),
-                Semantics(
-                  header: true,
-                  child: Text(
-                    historyDayLabel(_day, _today),
-                    style: AppType.headline.copyWith(fontSize: 16),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Next day',
-                  onPressed: canGoForwardDay(_day, _today)
-                      ? () => _shiftDay(1)
-                      : null,
-                  icon: const Icon(Icons.chevron_right),
-                  constraints: const BoxConstraints(
-                      minWidth: kMinTarget, minHeight: kMinTarget),
-                ),
-              ],
-            ),
-          ),
-          const Spacer(),
-          const SizedBox(width: kMinTarget),
+          // Keeps the day in the middle of the screen.
+          const SizedBox(width: 46),
         ],
       ),
     );
   }
 
   Widget _buildBottom() {
-    final ColorScheme cs = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.all(AppSpace.md),
-      child: Material(
-        color: cs.surface,
-        elevation: 6,
-        borderRadius: BorderRadius.circular(20),
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpace.lg),
-          child: _bottomContent(),
+      padding: EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, dsPageBottom(context)),
+      child: Center(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600),
+          child: DsCard(radius: AppRadius.xl, child: _bottomContent()),
         ),
       ),
     );
@@ -445,9 +481,13 @@ class _DailyHistoryScreenState extends State<DailyHistoryScreen>
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Text(_error!, textAlign: TextAlign.center),
-          const SizedBox(height: AppSpace.sm),
-          TextButton(onPressed: _load, child: const Text('Try again')),
+          Para(
+            _error!,
+            textAlign: TextAlign.center,
+            style: inter(14, line: 1.5, color: DsColors.of(context).textSecondary),
+          ),
+          const SizedBox(height: AppSpace.md),
+          DsPillButton.small(label: 'Try again', onPressed: _load),
         ],
       );
     }
@@ -457,16 +497,20 @@ class _DailyHistoryScreenState extends State<DailyHistoryScreen>
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          const Icon(Icons.timeline, size: 32),
-          const SizedBox(height: AppSpace.xs),
-          Text('No history for this day', style: AppType.headline),
-          const SizedBox(height: AppSpace.xxs),
+          Icon(OrbIcons.history, size: 32, color: DsColors.of(context).faint),
+          const SizedBox(height: AppSpace.sm),
           Text(
+            'No history for this day',
+            textAlign: TextAlign.center,
+            style: inter(16, weight: FontWeight.w700, color: DsColors.of(context).text),
+          ),
+          const SizedBox(height: AppSpace.xs),
+          Para(
             today
                 ? '${widget.member.name} hasn\'t shared any location today yet.'
                 : 'No location was recorded for ${widget.member.name} on this day.',
             textAlign: TextAlign.center,
-            style: AppType.secondary,
+            style: inter(13, line: 1.5, color: DsColors.of(context).muted),
           ),
         ],
       );
@@ -552,7 +596,7 @@ class _ScrubberCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     final UnitSystem units = UnitPreferenceService.units.value;
     final double? mps = sample.speedMps;
     final List<String> details = <String>[
@@ -561,6 +605,7 @@ class _ScrubberCard extends StatelessWidget {
         'Battery ${sample.batteryPct!.round()}%',
     ];
     final bool scrubbable = timeline.isScrubbable;
+    final TextStyle ends = inter(12, color: c.muted);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -573,50 +618,67 @@ class _ScrubberCard extends StatelessWidget {
                 children: <Widget>[
                   Semantics(
                     liveRegion: true,
-                    child: Text(_clock(sample.time), style: AppType.headline),
+                    child: Text(_clock(sample.time), style: inter(20, weight: FontWeight.w700, color: c.text)),
                   ),
-                  Text(_where(), style: AppType.secondary),
-                  Text(
-                    details.join(' · '),
-                    style: AppType.secondary
-                        .copyWith(color: cs.onSurfaceVariant),
-                  ),
+                  Text(_where(), style: inter(14, weight: FontWeight.w600, color: c.textSecondary)),
+                  Text(details.join(' · '), style: inter(12, color: c.muted)),
                 ],
               ),
             ),
-            TextButton(
-              onPressed: scrubbable ? onCycleSpeed : null,
-              child: Semantics(
-                label: 'Playback speed ${speed}x',
-                child: Text('${speed}x'),
+            const SizedBox(width: AppSpace.sm),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 52),
+              child: DsPillButton.small(
+                label: '${speed}x',
+                semanticLabel: 'Playback speed ${speed}x',
+                fontSize: 14,
+                padding: 12,
+                onPressed: scrubbable ? onCycleSpeed : null,
               ),
             ),
-            IconButton.filled(
+            const SizedBox(width: AppSpace.sm),
+            DsIconButton(
               tooltip: playing ? 'Pause' : 'Play',
+              icon: OrbIcons.play,
+              // The icon font has no two bars; Material's match its weight.
+              iconWidget: playing ? Icon(Icons.pause_rounded, size: 26, color: c.onAccent) : null,
+              size: 52,
+              iconSize: 22,
+              radius: AppRadius.pill,
+              fill: scrubbable ? c.accent : c.selected,
+              borderColor: Colors.transparent,
+              color: c.onAccent,
               onPressed: scrubbable ? onTogglePlay : null,
-              icon: Icon(playing ? Icons.pause : Icons.play_arrow),
-              constraints: const BoxConstraints(
-                  minWidth: kMinTarget, minHeight: kMinTarget),
             ),
           ],
         ),
-        Semantics(
-          label: 'Time scrubber',
-          value: _clock(sample.time),
-          child: Slider(
-            value: timeline.fractionForTime(sample.time),
-            onChangeStart: scrubbable ? (_) => onScrubStart() : null,
-            onChanged: scrubbable ? onScrub : null,
+        const SizedBox(height: AppSpace.sm),
+        DsTapTarget(
+          child: SizedBox(
+            height: 44,
+            child: Semantics(
+              label: 'Time scrubber',
+              value: _clock(sample.time),
+              child: Slider(
+                value: timeline.fractionForTime(sample.time),
+                onChangeStart: scrubbable ? (_) => onScrubStart() : null,
+                onChanged: scrubbable ? onScrub : null,
+              ),
+            ),
           ),
         ),
+        const SizedBox(height: AppSpace.sm),
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: <Widget>[
-            Text(_clock(timeline.start), style: AppType.secondary),
-            if (!scrubbable)
-              Text('Only one location recorded', style: AppType.secondary)
-            else
-              Text(_clock(timeline.end), style: AppType.secondary),
+            Text(_clock(timeline.start), style: ends),
+            const SizedBox(width: AppSpace.sm),
+            Expanded(
+              child: Text(
+                scrubbable ? _clock(timeline.end) : 'Only one location recorded',
+                textAlign: TextAlign.end,
+                style: ends,
+              ),
+            ),
           ],
         ),
       ],

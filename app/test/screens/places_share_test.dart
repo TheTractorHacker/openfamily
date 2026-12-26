@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:openfamily/models/place.dart';
 import 'package:openfamily/screens/places_screen.dart';
+import 'package:openfamily/widgets/ds/ds.dart';
 
 const String _circle = 'c1';
 
@@ -43,6 +44,7 @@ void main() {
     expect(find.textContaining('Only on this phone: not shared with Foley Family yet'),
         findsOneWidget);
     expect(find.textContaining('Shared with Foley Family'), findsNothing);
+    expect(t.widget<DsToggle>(find.byType(DsToggle)).value, isFalse);
 
     await t.tap(find.text('Share places with the circle'));
     await t.pumpAndSettle();
@@ -50,7 +52,10 @@ void main() {
     expect(shared, <String>[_circle]);
     expect(find.textContaining('1 place was shared with Foley Family'),
         findsOneWidget);
-    expect(find.text('Share places with the circle'), findsNothing);
+    // Nothing left to share: the switch is on (now under the list).
+    await t.scrollUntilVisible(find.byType(DsToggle), 200,
+        scrollable: find.byType(Scrollable).first);
+    expect(t.widget<DsToggle>(find.byType(DsToggle)).value, isTrue);
     expect(find.textContaining('Shared with Foley Family'), findsOneWidget);
   });
 
@@ -83,6 +88,7 @@ void main() {
     ));
     await t.pumpAndSettle();
     expect(find.textContaining('Shared with Foley Family'), findsOneWidget);
-    expect(find.text('Share places with the circle'), findsNothing);
+    // Nothing left to share: the switch is on.
+    expect(t.widget<DsToggle>(find.byType(DsToggle)).value, isTrue);
   });
 }

@@ -1,12 +1,19 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+
+import '../models/member.dart';
 import '../models/place.dart';
 import '../services/api_client.dart';
 import '../services/family_service.dart';
 import '../services/geofence_service.dart';
 import '../services/place_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/drive_kit.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/openfamily_map_layers.dart';
 import 'place_picker_screen.dart';
 
 /// What [PlacesScreen] needs to render: the places (with `alertsOn` set), and
@@ -16,9 +23,13 @@ class PlacesSnapshot {
     required this.places,
     this.role = 'member',
     this.userId = '',
+    this.members = const <Member>[],
   });
 
   final List<Place> places;
+
+  /// For "Alex is here" under a place.
+  final List<Member> members;
   final String role;
   final String userId;
 }
@@ -33,7 +44,11 @@ class PlacesScreen extends StatefulWidget {
     this.deleter,
     this.unsharedLoader,
     this.sharer,
+    this.tileProvider,
   });
+
+  /// Overrides the base-map tiles (tests and pictures).
+  final TileProvider? tileProvider;
 
   /// Replaces the network load (tests and screenshots). Returns the places
   /// with their alert state already applied, plus the caller's role and id.
@@ -61,12 +76,20 @@ class _PlacesScreenState extends State<PlacesScreen> {
   final FamilyService _familyService = FamilyService();
 
   List<Place>? _places;
+  List<Member> _members = const <Member>[];
+
+  /// Moves on with every change, so an open place sheet redraws too.
+  final ValueNotifier<int> _changes = ValueNotifier<int>(0);
   String? _error;
   String _role = 'member';
   String _userId = '';
 
   /// True while a geofence create/delete is in flight, to disable the toggle.
   bool _toggling = false;
+
+  /// Why the last alert switch did not work; said in the place's sheet, which covers snack bars.
+  String? _alertError;
+  bool _sheetOpen = false;
 
   /// Private circles whose places on this phone the others cannot read yet.
   Set<String> _unshared = <String>{};
@@ -96,6 +119,7 @@ class _PlacesScreenState extends State<PlacesScreen> {
         setState(() {
           _role = snap.role;
           _userId = snap.userId;
+          _members = snap.members;
           _places = List<Place>.of(snap.places);
         });
         await _loadUnshared();
@@ -115,11 +139,32 @@ class _PlacesScreenState extends State<PlacesScreen> {
         _userId = family.userId;
         _places = _applyGeofences(places, geofences);
       });
+      unawaited(_loadMembers());
       await _loadUnshared();
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = _errorMessage(e));
     }
+  }
+
+  /// Who is where is an extra: the list works without it.
+  Future<void> _loadMembers() async {
+    try {
+      final List<Member> m = await _familyService.fetchMembers();
+      if (mounted) setState(() => _members = m);
+    } catch (_) {}
+  }
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _changes.value++;
+  }
+
+  @override
+  void dispose() {
+    _changes.dispose();
+    super.dispose();
   }
 
   Future<void> _loadUnshared() async {
@@ -322,24 +367,14 @@ class _PlacesScreenState extends State<PlacesScreen> {
   }
 
   Future<void> _deletePlace(Place place) async {
-    final bool? confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete place?'),
-        content: Text('Remove "${place.name}" from your family\'s places?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+    final bool confirmed = await showDsConfirm(
+      context,
+      title: 'Delete place?',
+      message: 'Remove "${place.name}" from your family\'s places?',
+      confirmLabel: 'Delete',
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     try {
       await (widget.deleter ?? PlaceService.deletePlace)(place.id);
       if (!mounted) return;
@@ -364,6 +399,7 @@ class _PlacesScreenState extends State<PlacesScreen> {
     // Optimistically flip the toggle; revert on failure.
     setState(() {
       _toggling = true;
+      _alertError = null;
       places[index] = place.copyWith(alertsOn: turningOn);
     });
 
@@ -393,10 +429,14 @@ class _PlacesScreenState extends State<PlacesScreen> {
       }
     } catch (e) {
       if (!mounted) return;
-      setState(() => places[index] = place); // revert
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_errorMessage(e))),
-      );
+      final String why = e is ApiException ? e.message : 'Couldn\'t change the alerts. Please try again.';
+      setState(() {
+        places[index] = place; // revert
+        if (_sheetOpen) _alertError = why;
+      });
+      if (!_sheetOpen) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(why)));
+      }
     } finally {
       if (mounted) {
         setState(() => _toggling = false);
@@ -406,291 +446,380 @@ class _PlacesScreenState extends State<PlacesScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Places')),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: _buildBody(),
-          ),
-        ),
-      ),
-    );
+  /// Who is inside [p] right now, in words: "Alex is here", "Alex and Sam are here".
+  String? _whoIsHere(Place p) {
+    final List<String> names = <String>[
+      for (final Member m in _members)
+        if ((m.placePresence?.isAt ?? false) && m.placePresence!.placeId == p.id) m.name,
+    ];
+    return switch (names.length) {
+      0 => null,
+      1 => '${names[0]} is here',
+      2 => '${names[0]} and ${names[1]} are here',
+      _ => '${names[0]}, ${names[1]} and ${names.length - 2} more are here',
+    };
   }
 
-  Widget _buildBody() {
-    if (_error != null) {
-      return DsErrorState(
-        icon: Icons.cloud_off,
-        title: 'Could not load places',
-        message: _error!,
-        onRetry: _load,
-      );
-    }
-    final List<Place>? places = _places;
-    if (places == null) {
-      return Semantics(
-        label: 'Loading places',
-        child: const Padding(
-          padding: EdgeInsets.all(AppSpace.xl),
-          child: DsSkeletonList(rows: 4),
+  /// Everything there is to do with one place besides editing it: the alert switch, and delete.
+  Future<void> _openPlace(String id) async {
+    _alertError = null;
+    _sheetOpen = true;
+    await showDsSheet<void>(
+        context,
+        builder: (BuildContext sheet) => ValueListenableBuilder<int>(
+          valueListenable: _changes,
+          builder: (BuildContext _, int __, Widget? ___) {
+            final int i = _places?.indexWhere((Place p) => p.id == id) ?? -1;
+            if (i < 0) return const DsSheet(title: 'Place');
+            final Place place = _places![i];
+            void then(VoidCallback action) {
+              Navigator.of(sheet).pop();
+              action();
+            }
+
+            return DsSheet(
+              title: place.name,
+              subtitle: place.address.isEmpty ? place.radiusLabel : '${place.address} · ${place.radiusLabel}',
+              children: <Widget>[
+                DsRowGroup(
+                  nested: true,
+                  children: <Widget>[
+                    DsToggleRow(
+                      icon: place.alertsOn ? OrbIcons.bell : OrbIcons.bellOff,
+                      title: 'Arrival and departure alerts',
+                      subtitle: 'Get a notification when someone arrives or leaves',
+                      value: place.alertsOn,
+                      onChanged: _toggling ? null : (_) => _toggleAlerts(i),
+                    ),
+                    DsListRow(
+                      leading: DsListRow.iconTile(context, OrbIcons.pencil),
+                      title: 'Edit place',
+                      subtitle: 'Name, address, radius and who it is shared with',
+                      chevron: true,
+                      onTap: () => then(() => _editPlace(place)),
+                    ),
+                  ],
+                ),
+                if (_alertError != null) DsMessage(_alertError!, topGap: 0),
+                DsPillButton(
+                  label: 'Delete place',
+                  icon: OrbIcons.trash,
+                  style: DsPillStyle.dangerOutline,
+                  onPressed: () => then(() => _deletePlace(place)),
+                ),
+              ],
+            );
+          },
         ),
       );
-    }
-    if (places.isEmpty) {
-      return ListView(
-        padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
-        children: <Widget>[
-          const DsEmptyState(
-            icon: Icons.place_outlined,
+    _sheetOpen = false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
+    final List<Place>? places = _places;
+    return DsScreen(
+      title: 'Places',
+      backSize: 46,
+      actions: <Widget>[
+        if (_canManage && _error == null && places != null)
+          DsPillButton(label: 'Add a place', height: 52, onPressed: _addPlace),
+      ],
+      children: <Widget>[
+        Para(
+          'Get a notification when someone in your circle arrives or leaves.',
+          style: inter(14, line: 1.5, color: c.muted),
+        ),
+        const DsGap(AppSpace.lg),
+        if (_error != null)
+          DsErrorState(
+            icon: OrbIcons.cloudOff,
+            title: 'Could not load places',
+            message: _error!,
+            onRetry: _load,
+          )
+        else if (places == null)
+          Semantics(label: 'Loading places', child: const DsSkeletonList(rows: 4))
+        else if (places.isEmpty)
+          const QuietEmpty(
+            icon: OrbIcons.pin,
             title: 'No places yet',
             message: 'Add one to start getting arrival and departure alerts.',
-          ),
-          if (_canManage) _AddPlaceTile(onTap: _addPlace),
+          )
+        else ...<Widget>[
+          for (final String id in _unshared) ...<Widget>[
+            DsNotice(
+              live: true,
+              message: 'Other members of ${_circleLabel(id)} may not see these places. The circle '
+                  'is end-to-end encrypted and its key changed after the places were '
+                  'shared (for example when a phone joined or was replaced), so phones '
+                  'that joined since cannot open them. Share them again to fix it.',
+            ),
+            // The fix sits right under the problem.
+            _ShareCard(
+              subtitle: 'Off for ${_circleLabel(id)}: only this phone can read them',
+              value: false,
+              busy: _sharing == id,
+              onChanged: _sharing == null ? () => _sharePlaces(id) : null,
+            ),
+          ],
+          for (int i = 0; i < places.length; i++)
+            _PlaceCard(
+              key: ValueKey<String>('place-${places[i].id}'),
+              place: places[i],
+              here: _whoIsHere(places[i]),
+              notShared: places[i].circleId != null &&
+                  _unshared.contains(places[i].circleId),
+              tileProvider: widget.tileProvider,
+              onOpen: _canManage ? () => _openPlace(places[i].id) : null,
+              onEdit: _canManage ? () => _editPlace(places[i]) : null,
+            ),
+          if (_unshared.isEmpty)
+            _ShareCard(
+              subtitle: places.any((Place p) => p.circleId != null)
+                  ? 'Everyone a place is shared with sees it'
+                  : 'Everyone sees the same list',
+              value: true,
+              onChanged: () => ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Your places are shared. To keep one to fewer people, edit it and change "Share with".',
+                  ),
+                ),
+              ),
+            ),
         ],
-      );
-    }
-    return ListView(
-      padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
-      children: <Widget>[
-        for (final String c in _unshared)
-          _ShareBanner(
-            circleName: _circleLabel(c),
-            busy: _sharing == c,
-            onShare: _sharing == null ? () => _sharePlaces(c) : null,
-          ),
-        const DsSectionHeader('Saved places'),
-        for (int i = 0; i < places.length; i++)
-          _PlaceTile(
-            place: places[i],
-            notShared: places[i].circleId != null &&
-                _unshared.contains(places[i].circleId),
-            onToggleAlerts: _canManage ? () => _toggleAlerts(i) : null,
-            toggling: _toggling,
-            onDelete: _canManage ? () => _deletePlace(places[i]) : null,
-            onEdit: _canManage ? () => _editPlace(places[i]) : null,
-          ),
-        if (_canManage) _AddPlaceTile(onTap: _addPlace),
       ],
     );
   }
 }
 
-/// Says plainly that the places of a Private circle are only on this phone
-/// for now, and offers the one action that fixes it.
-class _ShareBanner extends StatelessWidget {
-  const _ShareBanner({
-    required this.circleName,
-    required this.busy,
-    required this.onShare,
+/// "Share places with the circle": on while everyone can read the list, off when a Private
+/// circle's key moved on and this phone has to share its places again.
+class _ShareCard extends StatelessWidget {
+  const _ShareCard({
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+    this.busy = false,
   });
 
-  final String circleName;
+  final String subtitle;
+  final bool value;
   final bool busy;
-  final VoidCallback? onShare;
+  final VoidCallback? onChanged;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpace.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          DsMessage(
-            'Other members of $circleName may not see these places. The circle '
-            'is end-to-end encrypted and its key changed after the places were '
-            'shared (for example when a phone joined or was replaced), so phones '
-            'that joined since cannot open them. Share them again to fix it.',
-            tone: DsTone.info,
-          ),
-          const SizedBox(height: AppSpace.sm),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: DsBusyButton(
-              label: 'Share places with the circle',
-              icon: Icons.group_outlined,
-              busy: busy,
-              onPressed: onShare,
+    final DsColors c = DsColors.of(context);
+    return MergeSemantics(
+      child: DsCard(
+        onTap: onChanged,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    'Share places with the circle',
+                    style: inter(14, weight: FontWeight.w600, color: c.text),
+                  ),
+                  Text(subtitle, style: inter(12, color: c.muted)),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: AppSpace.sm),
-        ],
+            const SizedBox(width: AppSpace.md),
+            if (busy)
+              SizedBox.square(
+                dimension: 28,
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpace.xs),
+                  child: CircularProgressIndicator(strokeWidth: 2, color: c.accentInk),
+                ),
+              )
+            else
+              DsToggle(value: value, onChanged: onChanged == null ? null : (_) => onChanged!()),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _PlaceTile extends StatelessWidget {
-  const _PlaceTile({
+/// A place as a small map with its alert area, its name and who is there. Tapping the card
+/// opens its alerts and delete; "Edit" opens the picker.
+class _PlaceCard extends StatelessWidget {
+  const _PlaceCard({
+    super.key,
     required this.place,
-    required this.onToggleAlerts,
-    required this.toggling,
-    required this.onDelete,
+    required this.here,
+    required this.onOpen,
     this.onEdit,
     this.notShared = false,
+    this.tileProvider,
   });
+
+  final Place place;
+  final String? here;
+  final VoidCallback? onOpen;
+  final VoidCallback? onEdit;
 
   /// The place is on this phone only: the circle's members cannot read it yet.
   final bool notShared;
-
-  final VoidCallback? onEdit;
-
-  final Place place;
-  final VoidCallback? onToggleAlerts;
-  final bool toggling;
-  final VoidCallback? onDelete;
+  final TileProvider? tileProvider;
 
   @override
   Widget build(BuildContext context) {
-    final BrandTheme brand = BrandTheme.of(context);
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final String where = place.address.isEmpty
-        ? place.radiusLabel
-        : '${place.address} · ${place.radiusLabel}';
-    // Words, not just colour: the alert state is part of the subtitle.
+    final DsColors c = DsColors.of(context);
+    final bool large = largeText(context, 1.4);
+    final String where = <String>[
+      place.address.isEmpty ? place.radiusLabel : place.address,
+      if (here != null) here!,
+    ].join(' · ');
     final String? sharedWith = place.circleId == null
         ? null
         : notShared
             ? 'Only on this phone: not shared with '
                 '${place.circleName ?? 'the circle'} yet'
             : 'Shared with ${place.circleName ?? 'a circle'}';
-    final String subtitle =
-        '$where\nArrival and departure alerts: ${place.alertsOn ? 'on' : 'off'}'
-        '${sharedWith == null ? '' : '\n$sharedWith'}';
-    final bool large = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.4;
-    final String alertsLabel = place.alertsOn ? 'Alerts on' : 'Alerts off';
-    final IconData alertsIcon = place.alertsOn
-        ? Icons.notifications_active
-        : Icons.notifications_off_outlined;
-    final Color alertsColor =
-        place.alertsOn ? brand.accentInk : cs.onSurfaceVariant;
-    if (!large) {
-      return DsListRow(
-        leading: DsListRow.iconTile(context, place.icon),
-        title: place.name,
-        subtitle: subtitle,
-        onTap: onEdit,
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.end,
+    final TextStyle quiet = inter(13, color: c.muted);
+    final Widget words = Semantics(
+      container: true,
+      button: onOpen != null,
+      onTap: onOpen,
+      label: <String>[
+        place.name,
+        where,
+        'Alert area ${place.radiusLabel}',
+        'Arrival and departure alerts ${place.alertsOn ? 'on' : 'off'}',
+        if (sharedWith != null) sharedWith,
+      ].join(', '),
+      hint: onOpen == null ? null : 'Alerts and more',
+      excludeSemantics: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(place.name, style: inter(16, weight: FontWeight.w600, color: c.text)),
+          Text(where, style: quiet),
+          // Said only when it is not what the page promises.
+          if (!place.alertsOn) Text('Alerts are off', style: quiet),
+          if (sharedWith != null)
+            Text(sharedWith, style: notShared ? quiet.copyWith(color: c.warningText) : quiet),
+        ],
+      ),
+    );
+    final Widget? edit = onEdit == null
+        ? null
+        : Tooltip(
+            message: 'Edit place',
+            excludeFromSemantics: true,
+            child: DsPillButton.small(
+              label: 'Edit',
+              semanticLabel: 'Edit ${place.name}',
+              padding: 17,
+              onPressed: onEdit,
+            ),
+          );
+    return DsCard(
+      clip: true,
+      padding: EdgeInsets.zero,
+      child: InkWell(
+        excludeFromSemantics: true,
+        onTap: onOpen,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            if (onToggleAlerts != null)
-              IconButton(
-                tooltip: alertsLabel,
-                constraints: const BoxConstraints(
-                  minWidth: kMinTarget,
-                  minHeight: kMinTarget,
-                ),
-                icon: Icon(alertsIcon, color: alertsColor),
-                onPressed: toggling ? null : onToggleAlerts,
-              ),
-            if (onEdit != null)
-              IconButton(
-                tooltip: 'Edit place',
-                constraints: const BoxConstraints(
-                  minWidth: kMinTarget,
-                  minHeight: kMinTarget,
-                ),
-                icon: Icon(Icons.edit_outlined, color: cs.onSurfaceVariant),
-                onPressed: onEdit,
-              ),
-            if (onDelete != null)
-              IconButton(
-                tooltip: 'Delete place',
-                constraints: const BoxConstraints(
-                  minWidth: kMinTarget,
-                  minHeight: kMinTarget,
-                ),
-                icon: Icon(Icons.delete_outline, color: cs.onSurfaceVariant),
-                onPressed: onDelete,
-              ),
+            _PlaceMap(place: place, tileProvider: tileProvider),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: large
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        words,
+                        if (edit != null) ...<Widget>[const SizedBox(height: AppSpace.md), edit],
+                      ],
+                    )
+                  : ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 44),
+                      child: Row(
+                        children: <Widget>[
+                          Expanded(child: words),
+                          if (edit != null) ...<Widget>[const SizedBox(width: AppSpace.md), edit],
+                        ],
+                      ),
+                    ),
+            ),
           ],
         ),
-      );
-    }
-    // Large text: the actions get their own labelled row so the place name
-    // and address keep the full width.
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        DsListRow(
-          leading: DsListRow.iconTile(context, place.icon),
-          title: place.name,
-          subtitle: subtitle,
-          onTap: onEdit,
-        ),
-        if (onToggleAlerts != null || onDelete != null || onEdit != null)
-          Padding(
-            padding: const EdgeInsets.only(
-              left: AppSpace.xl,
-              right: AppSpace.xl,
-              bottom: AppSpace.sm,
-            ),
-            child: Wrap(
-              spacing: AppSpace.sm,
-              children: <Widget>[
-                if (onToggleAlerts != null)
-                  Tooltip(
-                    message: alertsLabel,
-                    child: TextButton.icon(
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(kMinTarget, kMinTarget),
-                        foregroundColor: alertsColor,
-                      ),
-                      onPressed: toggling ? null : onToggleAlerts,
-                      icon: Icon(alertsIcon),
-                      label: Text(alertsLabel),
-                    ),
-                  ),
-                if (onEdit != null)
-                  Tooltip(
-                    message: 'Edit place',
-                    child: TextButton.icon(
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(kMinTarget, kMinTarget),
-                        foregroundColor: cs.onSurfaceVariant,
-                      ),
-                      onPressed: onEdit,
-                      icon: const Icon(Icons.edit_outlined),
-                      label: const Text('Edit'),
-                    ),
-                  ),
-                if (onDelete != null)
-                  Tooltip(
-                    message: 'Delete place',
-                    child: TextButton.icon(
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(kMinTarget, kMinTarget),
-                        foregroundColor: cs.onSurfaceVariant,
-                      ),
-                      onPressed: onDelete,
-                      icon: const Icon(Icons.delete_outline),
-                      label: const Text('Delete'),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-      ],
+      ),
     );
   }
 }
 
-class _AddPlaceTile extends StatelessWidget {
-  const _AddPlaceTile({required this.onTap});
+/// A still 104 dp map centred on the place, its alert area drawn to scale around it.
+class _PlaceMap extends StatelessWidget {
+  const _PlaceMap({required this.place, this.tileProvider});
 
-  final VoidCallback onTap;
+  final Place place;
+  final TileProvider? tileProvider;
+
+  /// Drawn radius of the alert area: 34 dp for the usual 500 ft, up to 42 for the largest.
+  static double _drawn(double meters) {
+    final double t = math.log(meters.clamp(152.4, 3218.69) / 152.4) / math.log(3218.69 / 152.4);
+    return 34 + 8 * t;
+  }
 
   @override
   Widget build(BuildContext context) {
-    return DsListRow(
-      leading: DsListRow.iconTile(context, Icons.add),
-      title: 'Add a Place',
-      chevron: true,
-      onTap: onTap,
+    final DsColors c = DsColors.of(context);
+    final double r = _drawn(place.radiusMeters);
+    final double lat = place.position.latitude.clamp(-80.0, 80.0);
+    final double zoom = (math.log(156543.03392 * math.cos(lat * math.pi / 180) * r / place.radiusMeters) / math.ln2)
+        .clamp(2.0, 18.0);
+    final Color ink = place.type == 'home' ? c.accentInk : c.infoAccent;
+    return Semantics(
+      label: 'Map of ${place.name} with its alert area',
+      child: ExcludeSemantics(
+        child: IgnorePointer(
+          child: SizedBox(
+            height: 104,
+            child: Stack(
+              alignment: Alignment.center,
+              children: <Widget>[
+                FlutterMap(
+                  // A moved place gets a new still map.
+                  key: ValueKey<String>('${place.position} ${place.radiusMeters}'),
+                  options: MapOptions(
+                    backgroundColor: mapBackground(context),
+                    initialCenter: place.position,
+                    initialZoom: zoom,
+                    interactionOptions: const InteractionOptions(flags: InteractiveFlag.none),
+                  ),
+                  children: <Widget>[OpenFamilyTileLayer(tileProvider: tileProvider)],
+                ),
+                Container(
+                  width: r * 2 + 1,
+                  height: r * 2 + 1,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: ink.withValues(alpha: 0.14),
+                    border: Border.all(color: ink),
+                  ),
+                ),
+                Container(
+                  width: 14,
+                  height: 14,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: ink),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

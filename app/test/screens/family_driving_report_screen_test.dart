@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
@@ -12,6 +11,9 @@ import 'package:openfamily/screens/trips_screen.dart';
 import 'package:openfamily/services/api_client.dart' show ApiException;
 import 'package:openfamily/services/speed_units.dart';
 import 'package:openfamily/theme/app_theme.dart';
+import 'package:openfamily/widgets/driving_page_widgets.dart';
+import 'package:openfamily/widgets/driving_report_cards.dart';
+import 'package:openfamily/widgets/ds/ds.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/trip_report_fixtures.dart';
@@ -94,7 +96,8 @@ void main() {
   testWidgets('shows loading skeleton, then the report', (WidgetTester t) async {
     final FakeTripReportApi api = FakeTripReportApi();
     await _pump(t, api);
-    expect(find.text('Weekly Driving Report'), findsOneWidget);
+    expect(find.bySemanticsLabel('Driving'), findsWidgets);
+    expect(find.widgetWithText(DrivingHeader, 'Driving'), findsOneWidget);
     expect(find.text('Blake', skipOffstage: false), findsOneWidget);
     expect(find.text('Brian (you)'), findsOneWidget, reason: 'self keeps the real name with a (you) tag');
     expect(find.text('84 mph'), findsOneWidget);
@@ -210,20 +213,22 @@ void main() {
     expect(find.text('This week'), findsOneWidget);
     expect(find.text('Oct 26 – Nov 1'), findsOneWidget);
     // Next is disabled at the current week.
-    final IconButton next = t.widget(find.widgetWithIcon(IconButton, Icons.chevron_right_rounded));
+    final DsIconButton next = t.widget(
+      find.byWidgetPredicate((Widget w) => w is DsIconButton && w.tooltip.startsWith('Next week')),
+    );
     expect(next.onPressed, isNull);
     await t.tap(find.byTooltip('Previous week'));
     await t.pump();
     await t.pump();
     expect(api.calls.last.$1, DateTime(2026, 10, 19));
     expect(find.text('Last week'), findsOneWidget);
-    await t.ensureVisible(find.byIcon(Icons.calendar_month_outlined));
+    await t.ensureVisible(find.byIcon(OrbIcons.calendar));
     await t.pump();
-    await t.tap(find.byIcon(Icons.calendar_month_outlined));
+    await t.tap(find.byIcon(OrbIcons.calendar));
     await t.pump();
     await t.pump();
     expect(api.calls.last.$1, DateTime(2026, 10, 12));
-    expect(find.text('Oct 12 – Oct 18'), findsWidgets);
+    expect(find.text('Oct 12 – 18'), findsWidgets);
     await t.tap(find.byTooltip('Next week'));
     await t.pump();
     await t.pump();
@@ -292,12 +297,12 @@ void main() {
     });
   }
 
-  testWidgets('floating member dock opens that member\'s trips',
+  testWidgets('a driver card opens that member\'s trips',
       (WidgetTester t) async {
     await _pump(t, FakeTripReportApi());
-    await t.tap(find.bySemanticsLabel('Open Blake driving'));
+    await t.tap(find.widgetWithText(MemberDrivingCard, 'Blake'));
     await t.pumpAndSettle();
-    expect(find.byType(TripsScreen), findsOneWidget);
+    expect(t.widget<TripsScreen>(find.byType(TripsScreen)).member.id, 'u1');
   });
 
   testWidgets('uses the selected circle and reloads when it changes', (WidgetTester t) async {
@@ -400,13 +405,13 @@ void main() {
   });
 
   testWidgets('tap targets are at least 48dp', (WidgetTester t) async {
+    final SemanticsHandle h = t.ensureSemantics();
     await _pump(t, FakeTripReportApi());
     for (final String label in <String>['Week', 'Month']) {
-      final Size s = t.getSize(
-        find.ancestor(of: find.text(label), matching: find.byType(InkWell)),
-      );
+      final Size s = t.getSemantics(find.text(label)).rect.size;
       expect(s.height, greaterThanOrEqualTo(48));
     }
+    h.dispose();
   });
 
   group('Driving page content', () {
@@ -459,13 +464,15 @@ void main() {
       expect(find.text('2 hard braking'), findsOneWidget);
     });
 
-    testWidgets('daily chart has real axis labels and tapping a day filters',
+    testWidgets('daily chart has real values on its bars and tapping a day filters',
         (WidgetTester t) async {
       await pumpRich(t);
       expect(find.text('Distance per day (mi)'), findsOneWidget);
-      // 20 km = 12.4 mi -> axis 20 mi, half 10, zero.
-      expect(find.text('20'), findsOneWidget);
-      expect(find.text('10'), findsOneWidget);
+      // 20 km = 12.4 mi on Friday, 12 km = 7.5 mi today: the value stands over the bar.
+      expect(
+        find.descendant(of: find.byType(DrivingDaysChart), matching: find.text('12')),
+        findsOneWidget,
+      );
       expect(find.text('Mon'), findsOneWidget);
       await t.tap(find.bySemanticsLabel(RegExp('^Fri Oct 23')));
       await t.pump();
@@ -500,10 +507,10 @@ void main() {
       );
       await pumpRich(t, members: <Member>[driving, _brian]);
       expect(find.text('Driving now'), findsOneWidget);
-      expect(find.text('Driving 42 mph'), findsOneWidget);
+      expect(find.text('Driving · 42 mph'), findsOneWidget);
       UnitPreferenceService.setForTest(UnitSystem.metric);
       await t.pump();
-      expect(find.text('Driving 68 km/h'), findsOneWidget);
+      expect(find.text('Driving · 68 km/h'), findsOneWidget);
       UnitPreferenceService.units.value = UnitSystem.imperial;
     });
 

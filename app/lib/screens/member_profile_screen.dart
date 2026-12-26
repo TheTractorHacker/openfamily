@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -8,12 +10,13 @@ import '../services/alert_service.dart' show AlertEvents;
 import '../services/api_client.dart';
 import '../services/driving_presence.dart';
 import '../services/location_refresh_service.dart';
+import '../services/member_edit_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/drive_kit.dart';
 import '../widgets/ds/ds.dart';
 import '../widgets/member_admin_section.dart';
 import '../widgets/member_avatar_bubble.dart';
 import '../widgets/live_speed.dart';
-import '../widgets/movement_icon.dart';
 import '../services/speed_units.dart';
 import '../utils/member_status.dart';
 import 'bubble_create_screen.dart';
@@ -29,7 +32,19 @@ import '../widgets/trips_entry_button.dart';
 /// Tapping a member bubble on the map opens this screen (not a modal bottom
 /// sheet). Tapping a name in the member list still recenters the map.
 class MemberProfileScreen extends StatelessWidget {
-  const MemberProfileScreen({super.key, required this.member, this.selfUserId});
+  const MemberProfileScreen({
+    super.key,
+    required this.member,
+    this.selfUserId,
+    this.adminService = const ApiMemberEditService(),
+    this.tileProvider,
+    this.now,
+  });
+
+  /// Replace the admin lookup, the base-map tiles and the clock (tests and pictures).
+  final MemberEditService adminService;
+  final TileProvider? tileProvider;
+  final DateTime? now;
 
   final Member member;
 
@@ -46,156 +61,178 @@ class MemberProfileScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(title: Text(member.name)),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpace.xxl,
-                AppSpace.lg,
-                AppSpace.xxl,
-                AppSpace.xxl,
-              ),
-              children: [
-                // Header: avatar + name + status (icon and words).
-                Row(
-                  children: [
-                    StatusAvatar(member: member, size: 64),
-                    const SizedBox(width: AppSpace.lg),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Semantics(
-                            header: true,
-                            child: Text(member.name, style: AppType.title),
-                          ),
-                          const SizedBox(height: AppSpace.xs),
-                          Text(
-                            member.status.description,
-                            style: AppType.secondary.copyWith(
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                if (member.position != null) ...[
-                  const SizedBox(height: AppSpace.xl),
-                  // A live map pinning the member, with the blue circle
-                  // showing the range (GPS accuracy) around their fix.
-                  _AccuracyMapPreview(member: member),
+    final DsColors c = DsColors.of(context);
+    return DsScreen(
+      title: member.name,
+      backSize: 46,
+      children: <Widget>[
+        // Header: avatar + name + status in words.
+        Row(
+          children: <Widget>[
+            StatusAvatar(member: member, size: 56, plain: true, fontSize: 21),
+            const SizedBox(width: AppSpace.s14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(member.name, style: inter(18, weight: FontWeight.w700, color: c.text)),
+                  Text(_statusWords, style: inter(13, color: c.muted)),
                 ],
-                const SizedBox(height: AppSpace.xl),
-                DsRowGroup(
-                  children: [
-                    _DetailRow(
-                      icon: DsListRow.iconTile(
-                        context,
-                        _batteryIcon(),
-                        color: _batteryColor(),
-                      ),
-                      label: 'Battery',
-                      value: member.batteryPercent > 0
-                          ? member.showsCharging
-                              ? '${member.batteryPercent}% · Charging'
-                              : '${member.batteryPercent}%'
-                          : 'Offline',
-                    ),
-                    _DetailRow(
-                      icon: DsListRow.iconTile(context, Icons.schedule),
-                      label: 'ETA',
-                      value: member.eta ?? '—',
-                    ),
-                    member.movement == MovementType.car
-                        ? LiveSpeedBuilder(
-                            member: member,
-                            builder: (BuildContext _, double? mps,
-                                    UnitSystem units) =>
-                                _DetailRow(
-                              icon: _MovementTile(member: member),
-                              label: 'Status',
-                              value: _drivingStatus(mps, units),
-                            ),
-                          )
-                        : _DetailRow(
-                            icon: _MovementTile(member: member),
-                            label: 'Status',
-                            value: _drivingStatus(),
-                          ),
-                    _DetailRow(
-                      icon: DsListRow.iconTile(
-                        context,
-                        Icons.gps_fixed,
-                        color: AppColors.accuracyBlue,
-                      ),
-                      label: 'Accuracy',
-                      value: _accuracyLabel,
-                    ),
-                    if (member.placePresence != null)
-                      _DetailRow(
-                        icon: DsListRow.iconTile(context, Icons.home_outlined),
-                        label: 'Place',
-                        value: placePresenceLabel(member.placePresence!),
-                      ),
-                    _DetailRow(
-                      icon: DsListRow.iconTile(context, Icons.place_outlined),
-                      label: 'Address',
-                      value: member.address,
-                    ),
-                  ],
-                ),
-                MemberAdminSection(
-                  memberId: member.id,
-                  memberName: member.name,
-                ),
-                const SizedBox(height: AppSpace.lg),
-                _LocationRefreshButton(memberId: member.id),
-                const SizedBox(height: AppSpace.lg),
-                DsRowGroup(
-                  children: [
-                    // Day Detail (location history) entry point.
-                    _DayDetailButton(member: member),
-                    _DailyHistoryButton(member: member),
-                    TripsEntryButton(member: member),
-                    if (member.position != null && !_isSelf)
-                      BubbleEntryButton(member: member),
-                    if (!_isSelf)
-                      NotificationPrefsEntryButton(
-                        memberId: member.id,
-                        memberName: member.name,
-                      ),
-                  ],
-                ),
-              ],
+              ),
             ),
-          ),
+          ],
         ),
-      ),
+        // A live map pinning the member, with the blue circle showing the range (GPS accuracy)
+        // around their fix.
+        if (member.position != null) _AccuracyMapPreview(member: member, tileProvider: tileProvider),
+        _statCards(context),
+        PlainRows(
+          children: <Widget>[
+            if (member.placePresence != null)
+              PlainRow(
+                minHeight: 60,
+                icon: _placeIcon(member.placePresence!),
+                title: placePresenceLabel(member.placePresence!, now: now),
+                subtitle: 'Place',
+                semanticLabel: 'Place: ${placePresenceLabel(member.placePresence!, now: now)}',
+              ),
+            PlainRow(
+              minHeight: 60,
+              icon: OrbIcons.pin,
+              title: member.address.isEmpty ? '—' : member.address,
+              subtitle: 'Address',
+              semanticLabel: 'Address: ${member.address.isEmpty ? 'unknown' : member.address}',
+            ),
+          ],
+        ),
+        // Draws nothing (and takes no gap) unless the caller is an admin.
+        const DsGap(0),
+        MemberAdminSection(
+          memberId: member.id,
+          memberName: member.name,
+          service: adminService,
+          topGap: AppSpace.md,
+        ),
+        _LocationRefreshButton(memberId: member.id),
+        PlainRows(
+          children: <Widget>[
+            // Day Detail (location history) entry point.
+            PlainRow(
+              minHeight: 60,
+              icon: OrbIcons.pin,
+              title: 'Day Detail',
+              subtitle: 'Location history',
+              chevron: true,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => DayDetailScreen(member: member)),
+              ),
+            ),
+            // The map-based Daily History scrubber.
+            PlainRow(
+              minHeight: 60,
+              icon: OrbIcons.clock,
+              title: 'Daily history',
+              subtitle: 'Replay the day on the map',
+              chevron: true,
+              onTap: () => openDailyHistory(context, member),
+            ),
+            TripsEntryButton(member: member),
+            if (member.position != null && !_isSelf) BubbleEntryButton(member: member),
+            if (!_isSelf)
+              PlainRow(
+                minHeight: 60,
+                icon: OrbIcons.bell,
+                title: 'Notifications',
+                subtitle: 'Choose which alerts you get about ${member.name}',
+                chevron: true,
+                semanticLabel: 'Notification settings for ${member.name}',
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => NotificationPrefsScreen(memberId: member.id, memberName: member.name),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
     );
   }
 
-  IconData _batteryIcon() {
-    if (member.batteryPercent <= 0) return Icons.battery_unknown;
-    if (member.showsCharging) return Icons.battery_charging_full;
-    if (member.batteryPercent <= 20) return Icons.battery_1_bar;
-    if (member.batteryPercent <= 50) return Icons.battery_3_bar;
-    if (member.batteryPercent <= 80) return Icons.battery_5_bar;
-    return Icons.battery_full;
+  String get _statusWords => switch (member.status) {
+        MemberStatus.normal => 'Live, real-time and accurate',
+        MemberStatus.gpsIssue => 'GPS accuracy issue, approximate location',
+        _ => member.status.description,
+      };
+
+  /// Battery, accuracy, status and ETA, two by two; one under the other at large text.
+  Widget _statCards(BuildContext context) {
+    final DsColors c = DsColors.of(context);
+    Widget status([double? mps, UnitSystem units = UnitSystem.imperial]) => _StatCard(
+          icon: (member.showsMovementBadge ? movementGlyph(member.movement) : null) ?? OrbIcons.pauseCircle,
+          color: c.accentInk,
+          label: 'Status',
+          value: _drivingStatus(mps, units),
+        );
+    final List<Widget> cards = <Widget>[
+      _StatCard(
+        icon: _batteryIcon(),
+        color: _batteryColor(c),
+        label: 'Battery',
+        value: member.batteryPercent > 0
+            ? member.showsCharging
+                ? '${member.batteryPercent}% · Charging'
+                : '${member.batteryPercent}%'
+            : 'Offline',
+      ),
+      _StatCard(icon: OrbIcons.locate, color: c.infoAccent, label: 'Accuracy', value: _accuracyLabel),
+      member.movement == MovementType.car
+          ? LiveSpeedBuilder(
+              member: member,
+              builder: (BuildContext _, double? mps, UnitSystem units) => status(mps, units),
+            )
+          : status(),
+      _StatCard(icon: OrbIcons.clock, color: c.accentInk, label: 'ETA', value: member.eta ?? '—'),
+    ];
+    if (largeText(context, 1.4)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: dsSpaced(cards, AppSpace.sm),
+      );
+    }
+    Widget pair(int i) => IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Expanded(child: cards[i]),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(child: cards[i + 1]),
+            ],
+          ),
+        );
+    return Column(children: <Widget>[pair(0), const SizedBox(height: AppSpace.sm), pair(2)]);
   }
 
-  Color _batteryColor() {
-    if (member.batteryPercent <= 0) return AppColors.statusGrey;
-    if (member.showsCharging) return AppColors.statusGreen;
-    if (member.batteryPercent <= 20) return AppColors.statusRed;
-    if (member.batteryPercent <= 50) return AppColors.statusOrange;
-    return AppColors.statusGreen;
+  IconData _placeIcon(PlacePresence p) => switch (p.placeName.trim().toLowerCase()) {
+        'home' => OrbIcons.home,
+        'work' || 'office' => OrbIcons.briefcase,
+        'school' => OrbIcons.school,
+        'gym' => OrbIcons.gym,
+        _ => p.isAt ? (movementGlyph(member.movement) ?? OrbIcons.homeDoor) : OrbIcons.homeDoor,
+      };
+
+  IconData _batteryIcon() {
+    if (member.showsCharging) return OrbIcons.batteryCharging;
+    if (member.batteryPercent <= 20) return OrbIcons.batteryLow;
+    if (member.batteryPercent > 80) return OrbIcons.batteryFull;
+    return OrbIcons.battery;
+  }
+
+  Color _batteryColor(DsColors c) {
+    if (member.batteryPercent <= 0) return c.muted;
+    if (member.showsCharging) return c.success;
+    if (member.batteryPercent <= 20) return c.dangerAccent;
+    if (member.batteryPercent <= 50) return c.warningAccent;
+    return c.success;
   }
 
   String _drivingStatus([double? mps, UnitSystem units = UnitSystem.imperial]) {
@@ -270,10 +307,10 @@ class _LocationRefreshButtonState extends State<_LocationRefreshButton> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        DsBusyButton(
+        FormButton(
           label: 'Update location',
-          icon: Icons.refresh,
-          style: DsPillStyle.tonal,
+          icon: OrbIcons.refresh,
+          height: 52,
           busy: _sending,
           onPressed: _request,
         ),
@@ -290,56 +327,73 @@ class _LocationRefreshButtonState extends State<_LocationRefreshButton> {
 /// A compact map pinning a single member with a blue circle that shows the
 /// range (GPS accuracy) around their current position.
 class _AccuracyMapPreview extends StatelessWidget {
-  const _AccuracyMapPreview({required this.member});
+  const _AccuracyMapPreview({required this.member, this.tileProvider});
 
   final Member member;
+  final TileProvider? tileProvider;
 
   @override
   Widget build(BuildContext context) {
     final LatLng center = member.position!;
-    final double metres = _radiusFor();
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(AppRadius.lg),
-      child: SizedBox(
-        height: 200,
-        width: double.infinity,
-        child: FlutterMap(
-          options: MapOptions(
-            initialCenter: center,
-            initialZoom: 15,
-            interactionOptions: const InteractionOptions(
-              flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
+    return Semantics(
+      label: 'Map showing ${member.name} with the accuracy circle',
+      child: DsCard(
+        clip: true,
+        padding: EdgeInsets.zero,
+        child: SizedBox(
+          height: 180,
+          width: double.infinity,
+          child: FlutterMap(
+            options: MapOptions(
+              backgroundColor: mapBackground(context),
+              initialCenter: center,
+              initialZoom: _zoom(center.latitude),
+              interactionOptions: const InteractionOptions(
+                flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
+              ),
             ),
+            children: <Widget>[
+              OpenFamilyTileLayer(tileProvider: tileProvider),
+              CircleLayer(
+                circles: <CircleMarker>[
+                  CircleMarker(
+                    point: center,
+                    radius: _radiusFor(),
+                    useRadiusInMeter: true,
+                    color: const Color(0xFF38BDF8).withValues(alpha: 0.14),
+                    borderColor: const Color(0xFF38BDF8).withValues(alpha: 0.6),
+                    borderStrokeWidth: 2,
+                  ),
+                ],
+              ),
+              MarkerLayer(
+                markers: <Marker>[
+                  Marker(
+                    point: center,
+                    width: 43,
+                    height: 43,
+                    child: StatusAvatar(
+                      member: member,
+                      size: 43,
+                      plain: true,
+                      ring: 3,
+                      ringColor: kMapPaper,
+                      fontSize: 16,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
-          children: [
-            const OpenFamilyTileLayer(),
-            CircleLayer(
-              circles: [
-                CircleMarker(
-                  point: center,
-                  radius: metres,
-                  useRadiusInMeter: true,
-                  color: AppColors.accuracyBlue.withValues(alpha: 0.12),
-                  borderColor: AppColors.accuracyBlue.withValues(alpha: 0.5),
-                  borderStrokeWidth: 2,
-                ),
-              ],
-            ),
-            MarkerLayer(
-              markers: [
-                Marker(
-                  point: center,
-                  width: 44,
-                  height: 44,
-                  alignment: Alignment.center,
-                  child: StatusAvatar(member: member, size: 40),
-                ),
-              ],
-            ),
-          ],
         ),
       ),
     );
+  }
+
+  /// Close enough to see the circle (52 dp when there is room), never past street level.
+  double _zoom(double latitude) {
+    final double lat = latitude.clamp(-80.0, 80.0) * math.pi / 180;
+    return (math.log(156543.03392 * math.cos(lat) * 52 / _radiusFor()) / math.ln2).clamp(9.0, 19.0);
   }
 
   double _radiusFor() {
@@ -351,95 +405,37 @@ class _AccuracyMapPreview extends StatelessWidget {
   }
 }
 
-class _DetailRow extends StatelessWidget {
-  const _DetailRow({
-    required this.icon,
-    required this.label,
-    required this.value,
-  });
+/// One figure of the profile: icon, value, label.
+class _StatCard extends StatelessWidget {
+  const _StatCard({required this.icon, required this.color, required this.label, required this.value});
 
-  final Widget icon;
+  final IconData icon;
+  final Color color;
   final String label;
   final String value;
 
   @override
   Widget build(BuildContext context) {
-    return DsListRow(
-      leading: icon,
-      title: value,
-      subtitle: label,
+    final DsColors c = DsColors.of(context);
+    return DsCard(
       semanticLabel: '$label: $value',
-    );
-  }
-}
-
-/// Movement glyph in the same tile shape as the other detail rows.
-class _MovementTile extends StatelessWidget {
-  const _MovementTile({required this.member});
-
-  final Member member;
-
-  @override
-  Widget build(BuildContext context) {
-    final BrandTheme brand = BrandTheme.of(context);
-    return Container(
-      width: 40,
-      height: 40,
-      decoration: BoxDecoration(
-        color: brand.accentInk.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(AppRadius.md),
-      ),
-      child: Center(
-        child: !member.showsMovementBadge
-            ? Icon(
-                Icons.pause_circle_outline,
-                size: 22,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              )
-            : MovementIcon(movement: member.movement, size: 22),
-      ),
-    );
-  }
-}
-
-/// The "Day Detail" entry point opening the location-history timeline.
-class _DayDetailButton extends StatelessWidget {
-  const _DayDetailButton({required this.member});
-
-  final Member member;
-
-  @override
-  Widget build(BuildContext context) {
-    return DsListRow(
-      leading: DsListRow.iconTile(context, Icons.location_on),
-      title: 'Day Detail',
-      subtitle: 'Location history',
-      chevron: true,
-      onTap: () {
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => DayDetailScreen(member: member),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Row(
+        children: <Widget>[
+          Icon(icon, size: 20, color: color),
+          const SizedBox(width: AppSpace.s10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                Text(value, style: inter(15, weight: FontWeight.w600, color: c.text)),
+                Text(label, style: inter(12, color: c.muted)),
+              ],
+            ),
           ),
-        );
-      },
-    );
-  }
-}
-
-/// Opens the map-based Daily History scrubber.
-class _DailyHistoryButton extends StatelessWidget {
-  const _DailyHistoryButton({required this.member});
-
-  final Member member;
-
-  @override
-  Widget build(BuildContext context) {
-    return DsListRow(
-      leading: DsListRow.iconTile(context, Icons.history),
-      title: 'Daily history',
-      subtitle: 'Replay the day on the map',
-      chevron: true,
-      onTap: () => openDailyHistory(context, member),
+        ],
+      ),
     );
   }
 }
@@ -453,8 +449,9 @@ class BubbleEntryButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DsListRow(
-      leading: DsListRow.iconTile(context, Icons.bubble_chart_outlined),
+    return PlainRow(
+      minHeight: 60,
+      icon: OrbIcons.bubbles,
       title: 'Create Bubble',
       subtitle: 'Get an alert when ${member.name} leaves this spot',
       chevron: true,

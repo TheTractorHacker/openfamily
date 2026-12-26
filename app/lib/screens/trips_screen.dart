@@ -14,6 +14,7 @@ import '../services/processing/processing_source.dart';
 import '../services/processing/result_items.dart';
 import '../widgets/private_circle_widgets.dart';
 import '../widgets/processing_widgets.dart';
+import '../widgets/drive_kit.dart';
 import '../widgets/ds/ds.dart';
 import '../widgets/trip_widgets.dart';
 import 'driving_report_screen.dart';
@@ -156,22 +157,21 @@ class _TripsScreenState extends State<TripsScreen> {
         builder: (BuildContext context, bool isPrivate, _) {
           if (!isPrivate) return _buildScreen(context);
           if (_lanesLoading) {
-            return Scaffold(appBar: AppBar(title: Text('${widget.member.name}\'s trips')), body: const Center(child: CircularProgressIndicator()));
+            return DsScreen(title: '${widget.member.name}\'s trips', backSize: 46, body: const Center(child: CircularProgressIndicator()));
           }
           if (_serverView) return _buildScreen(context);
           final MemberProcessing? p = _proc;
           if (p == null) {
-            return Scaffold(
-              appBar: AppBar(title: const Text('Trips')),
-              body: SafeArea(
-                child: LanesUnavailable(
+            return DsScreen(
+              title: 'Trips',
+              backSize: 46,
+              body: LanesUnavailable(
                   title: 'Could not load the trips',
                   detail: 'This phone could not read the circle\'s encrypted data. Check Encryption keys (use Repair encryption if it asks), then try again.',
                   onRetry: _loadLanes,
                   actionLabel: 'Encryption keys',
                   onAction: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const EncryptionKeysScreen())),
                 ),
-              ),
             );
           }
           if (p.origin == ProcessingOrigin.server) return _buildScreen(context);
@@ -187,46 +187,28 @@ class _TripsScreenState extends State<TripsScreen> {
       for (final TripResult t in p.trips)
         if (t.startMs >= from.millisecondsSinceEpoch) _tripOf(t, widget.member.id)
     ];
-    return Scaffold(
-      appBar: AppBar(title: Text('$name\'s trips')),
-      body: DsBody(
-        child: Column(
-          children: <Widget>[
-            const SizedBox(height: AppSpace.sm),
-            DsSegmentedTabs(
-              labels: const <String>['7 days', '30 days'],
-              selected: _days == 7 ? 0 : 1,
-              onChanged: (int i) => setState(() => _days = i == 0 ? 7 : 30),
-            ),
-            Expanded(
-              child: ValueListenableBuilder<UnitSystem>(
-                valueListenable: UnitPreferenceService.units,
-                builder: (BuildContext context, UnitSystem units, _) => ListView(
-                  key: const Key('trips-phone-only'),
-                  padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.md, AppSpace.lg, AppSpace.xxl),
-                  children: <Widget>[
-                    const DsChipRow(children: <Widget>[LaneChip(server: false)]),
-                    const SizedBox(height: AppSpace.xs),
-                    ComputedOnPhoneNote(name: name, updatedAt: p.updatedAt),
-                    const SizedBox(height: AppSpace.md),
-                    if (p.placeholder != null)
-                      WaitingForPhoneCard(name: name)
-                    else if (trips.isEmpty)
-                      const TripsMessageView(
-                          icon: Icons.route_rounded,
-                          title: 'No trips in this period',
-                          message: 'Trips shared by their phone for this period appear here.')
-                    else
-                      for (final Trip t in trips)
-                        Padding(padding: const EdgeInsets.only(bottom: AppSpace.md), child: TripCard(trip: t, units: units, onTap: null)),
-                    const SizedBox(height: AppSpace.sm),
-                    const GpsSpeedNote(),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
+    return ValueListenableBuilder<UnitSystem>(
+      valueListenable: UnitPreferenceService.units,
+      builder: (BuildContext context, UnitSystem units, _) => DsScreen(
+        title: '$name\'s trips',
+        backSize: 46,
+        listKey: const Key('trips-phone-only'),
+        children: <Widget>[
+          _range((int days) => setState(() => _days = days)),
+          const DsChipRow(children: <Widget>[LaneChip(server: false)]),
+          const DsGap(4),
+          ComputedOnPhoneNote(name: name, updatedAt: p.updatedAt),
+          if (p.placeholder != null)
+            WaitingForPhoneCard(name: name)
+          else if (trips.isEmpty)
+            const TripsMessageView(
+                icon: OrbIcons.route,
+                title: 'No trips in this period',
+                message: 'Trips shared by their phone for this period appear here.')
+          else
+            for (final Trip t in trips) TripCard(trip: t, units: units, onTap: null),
+          const GpsSpeedNote(),
+        ],
       ),
     );
   }
@@ -246,190 +228,74 @@ class _TripsScreenState extends State<TripsScreen> {
         end: LatLng(t.endLat, t.endLon),
       );
 
-  Widget _buildScreen(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('${widget.member.name}\'s trips'),
-        actions: <Widget>[
-          if (_isSelf)
-            IconButton(
-              tooltip: 'Recalculate my trips',
-              constraints: const BoxConstraints(minWidth: kMinTarget, minHeight: kMinTarget),
-              onPressed: _recomputing ? null : _recompute,
-              icon: const Icon(Icons.refresh_rounded),
-            ),
-        ],
-      ),
-      body: DsBody(child: Column(
-        children: <Widget>[
-          const SizedBox(height: AppSpace.sm),
-          // Only the 7 / 30 day tabs stay put. The lane chip and the report row scroll with the
-          // list, so a card can never slide under a pinned control.
-          DsSegmentedTabs(
-            labels: const <String>['7 days', '30 days'],
-            selected: _days == 7 ? 0 : 1,
-            onChanged: (int i) {
-              setState(() => _days = i == 0 ? 7 : 30);
-              _load();
-            },
-          ),
-          Expanded(child: _body()),
-        ],
-      )),
-    );
-  }
+  Widget _range(ValueChanged<int> onDays) => DsSegmented<int>(
+        options: const <int, String>{7: '7 days', 30: '30 days'},
+        selected: _days,
+        onChanged: onDays,
+      );
 
-  /// First thing in the list, on the page gutter: where the data comes from (private circles
-  /// only) and the way into the driving report.
-  Widget _header() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        if (_proc != null) ...<Widget>[
-          const DsChipRow(children: <Widget>[LaneChip(server: true)]),
-          const SizedBox(height: AppSpace.md),
-        ],
-        DsRowGroup(
-          children: <Widget>[
-            Builder(
-              builder: (BuildContext context) => DsListRow(
-                title: 'Driving report',
-                leading: DsListRow.iconTile(context, Icons.insights_rounded),
-                chevron: true,
-                semanticLabel: 'Report',
-                onTap: _openReport,
+  Widget _buildScreen(BuildContext context) => ValueListenableBuilder<UnitSystem>(
+        valueListenable: UnitPreferenceService.units,
+        builder: (BuildContext context, UnitSystem units, _) => DsScreen(
+          title: '${widget.member.name}\'s trips',
+          backSize: 46,
+          onRefresh: () => _load(silent: true),
+          trailing: <Widget>[
+            if (_isSelf)
+              DsIconButton(
+                tooltip: 'Recalculate my trips',
+                icon: OrbIcons.refresh,
+                onPressed: _recomputing ? null : _recompute,
               ),
-            ),
           ],
-        ),
-      ],
-    );
-  }
-
-  Widget _body() {
-    if (_loading) {
-      return Semantics(
-        label: 'Loading trips',
-        child: ListView(
-          physics: const NeverScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.lg, AppSpace.lg, 0),
           children: <Widget>[
-            _header(),
-            const SizedBox(height: AppSpace.sm),
-            const DsSkeletonList(rows: 4, avatar: false),
+            _range((int days) {
+              setState(() => _days = days);
+              _load();
+            }),
+            if (_proc != null) const DsChipRow(children: <Widget>[LaneChip(server: true)]),
+            PlainRows(
+              children: <Widget>[
+                PlainRow(
+                  icon: OrbIcons.chart,
+                  title: 'Driving report',
+                  chevron: true,
+                  semanticLabel: 'Driving report',
+                  onTap: _openReport,
+                ),
+              ],
+            ),
+            ..._content(units),
           ],
         ),
       );
-    }
-    return RefreshIndicator(
-      onRefresh: () => _load(silent: true),
-      child: _content(),
-    );
-  }
 
-  Widget _content() {
+  List<Widget> _content(UnitSystem units) {
+    if (_loading) {
+      return <Widget>[
+        Semantics(label: 'Loading trips', child: const DsSkeletonList(rows: 4, avatar: false)),
+      ];
+    }
     if (_error != null && _trips == null) {
-      return TripsMessageView.error(_error!, onRetry: _load, header: _header());
+      return <Widget>[TripsMessageView.error(_error!, onRetry: _load)];
     }
     final List<Trip> trips = _trips ?? const <Trip>[];
     if (trips.isEmpty) {
-      return TripsMessageView(
-        icon: Icons.route_rounded,
-        title: 'No trips yet',
-        message: 'Trips show up after a few minutes of movement with sharing on.',
-        header: _header(),
-      );
+      return const <Widget>[
+        TripsMessageView(
+          icon: OrbIcons.route,
+          title: 'No trips yet',
+          message: 'Trips show up after a few minutes of movement with sharing on.',
+        ),
+      ];
     }
-    final List<TripDay> days = groupTripsByDay(trips);
-    return ValueListenableBuilder<UnitSystem>(
-      valueListenable: UnitPreferenceService.units,
-      builder: (BuildContext context, UnitSystem units, _) {
-        return ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(
-            AppSpace.lg,
-            AppSpace.lg,
-            AppSpace.lg,
-            AppSpace.xxl,
-          ),
-          children: <Widget>[
-            _header(),
-            if (_error != null)
-              _StaleBanner(message: _error!.message, onRetry: _load),
-            for (final TripDay d in days) ...<Widget>[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  0,
-                  AppSpace.lg,
-                  0,
-                  AppSpace.sm,
-                ),
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    MaterialLocalizations.of(context).formatFullDate(d.day),
-                    style: AppType.headline,
-                  ),
-                ),
-              ),
-              for (final Trip t in d.trips)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpace.md),
-                  child: TripCard(
-                    trip: t,
-                    units: units,
-                    onTap: () => _openTrip(t),
-                  ),
-                ),
-            ],
-            const SizedBox(height: AppSpace.sm),
-            const GpsSpeedNote(),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _StaleBanner extends StatelessWidget {
-  const _StaleBanner({required this.message, required this.onRetry});
-
-  final String message;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      liveRegion: true,
-      container: true,
-      child: Container(
-        margin: const EdgeInsets.only(top: AppSpace.sm),
-        padding: const EdgeInsets.all(AppSpace.md),
-        decoration: BoxDecoration(
-          color: AppColors.statusOrange.withValues(alpha: 0.14),
-          borderRadius: BorderRadius.circular(AppRadius.md),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            const Icon(Icons.cloud_off_rounded, size: 22),
-            const SizedBox(width: AppSpace.sm),
-            Expanded(
-              child: Text(
-                '$message Showing the last loaded trips.',
-                style: AppType.body.copyWith(fontWeight: FontWeight.w500),
-              ),
-            ),
-            TextButton(
-              style: TextButton.styleFrom(
-                minimumSize: const Size(kMinTarget, kMinTarget),
-              ),
-              onPressed: onRetry,
-              child: const Text('Retry'),
-            ),
-          ],
-        ),
-      ),
-    );
+    return <Widget>[
+      if (_error != null) RetryStrip(message: '${_error!.message} Showing the last loaded trips.', onRetry: _load),
+      for (final TripDay d in groupTripsByDay(trips)) ...<Widget>[
+        DsSectionHeader(MaterialLocalizations.of(context).formatFullDate(d.day)),
+        for (final Trip t in d.trips) TripCard(trip: t, units: units, onTap: () => _openTrip(t)),
+      ],
+      const GpsSpeedNote(),
+    ];
   }
 }

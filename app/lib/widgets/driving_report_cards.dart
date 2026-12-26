@@ -4,11 +4,10 @@ import '../models/member.dart';
 import '../models/trip_report.dart';
 import '../services/speed_units.dart';
 import '../theme/app_theme.dart';
-import 'driving_page_widgets.dart' show driveCardDecoration, kDriveCardRadius;
+import 'drive_kit.dart';
+import 'driving_page_widgets.dart' show kDriveCardRadius;
 import 'ds/ds.dart';
 import 'member_avatar_bubble.dart';
-
-BoxDecoration _card(BuildContext context) => driveCardDecoration(context);
 
 /// "178" / "3.6": the distance without its unit, for the "Total mi" row.
 String _distanceNumber(UnitSystem units, double meters) {
@@ -46,7 +45,7 @@ class DrivingSummaryCards extends StatelessWidget {
     );
     if (big) {
       return Column(
-        children: <Widget>[top, const SizedBox(height: AppSpace.md), stats],
+        children: <Widget>[top, const SizedBox(height: AppSpace.sm), stats],
       );
     }
     return IntrinsicHeight(
@@ -54,7 +53,7 @@ class DrivingSummaryCards extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Expanded(child: top),
-          const SizedBox(width: AppSpace.md),
+          const SizedBox(width: AppSpace.sm),
           Expanded(child: stats),
         ],
       ),
@@ -75,54 +74,34 @@ class _TopSpeedCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     final String value = mps == null || mps! <= 0 ? '—' : units.formatSpeed(mps!);
     final String who = member == null ? '' : ', set by ${member!.name}';
     return Semantics(
       container: true,
       label: 'Top speed $value, GPS speed$who',
       excludeSemantics: true,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 96),
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpace.lg,
-          vertical: AppSpace.md,
-        ),
-        decoration: _card(context),
+      child: DsCard(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
           children: <Widget>[
-            if (member != null) ...<Widget>[
-              StatusAvatar(member: member!, size: 48),
-              const SizedBox(width: AppSpace.md),
-            ] else ...<Widget>[
-              Icon(Icons.speed_rounded, size: 32, color: cs.onSurfaceVariant),
-              const SizedBox(width: AppSpace.md),
-            ],
+            if (member != null)
+              StatusAvatar(member: member!, size: 40, plain: true, fontSize: 15)
+            else
+              Icon(OrbIcons.gauge, size: 32, color: c.muted),
+            const SizedBox(width: AppSpace.s10),
             Expanded(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Text(
-                    'Top speed',
-                    style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
-                  ),
+                  Text('Top speed', style: inter(12, color: c.muted)),
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
-                    child: Text(
-                      value,
-                      style: AppType.title.copyWith(fontSize: 26),
-                    ),
+                    child: Text(value, style: inter(20, weight: FontWeight.w700, color: c.text)),
                   ),
-                  Text(
-                    'GPS speed',
-                    style: AppType.secondary.copyWith(
-                      color: cs.onSurfaceVariant,
-                      fontSize: 12,
-                    ),
-                  ),
+                  Text('GPS speed', style: inter(11, color: c.muted)),
                 ],
               ),
             ),
@@ -146,30 +125,21 @@ class _StatsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     Widget line(String label, String value) => Semantics(
-      container: true,
-      label: '$label: $value',
-      excludeSemantics: true,
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: Text(
-              label,
-              style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
-            ),
+          container: true,
+          label: '$label: $value',
+          excludeSemantics: true,
+          child: Row(
+            children: <Widget>[
+              Expanded(child: Text(label, style: inter(13, color: c.muted))),
+              const SizedBox(width: AppSpace.sm),
+              Text(value, style: inter(20, weight: FontWeight.w700, color: c.text)),
+            ],
           ),
-          Text(value, style: AppType.title.copyWith(fontSize: 20)),
-        ],
-      ),
-    );
-    return Container(
-      constraints: const BoxConstraints(minHeight: 96),
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpace.lg,
-        vertical: AppSpace.md,
-      ),
-      decoration: _card(context),
+        );
+    return DsCard(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
@@ -203,86 +173,52 @@ class MemberDrivingCard extends StatelessWidget {
   String get _summary => report.drives == 0
       ? 'No drives yet'
       : '${report.drives} ${report.drives == 1 ? 'drive' : 'drives'}'
-          ' · ${units.formatDistance(report.distanceM)}';
+          ' · ${tripDistance(units, report.distanceM, total: true)}';
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     final int risky = report.events.risky;
     final String riskText = report.drives == 0
         ? 'No drives yet'
         : risky == 0
-        ? 'No risky events'
-        : '$risky risky ${risky == 1 ? 'event' : 'events'}';
-    final Widget pill = DsStatusChip(
-      label: riskText,
-      icon: report.drives == 0
-          ? Icons.hourglass_empty_rounded
-          : risky == 0
-          ? Icons.check_circle_outline_rounded
-          : Icons.warning_amber_rounded,
-      color: report.drives == 0
-          ? AppColors.statusGrey
-          : risky == 0
-          ? AppColors.statusGreen
-          : AppColors.statusOrange,
-    );
-    return Semantics(
-      button: true,
-      label: '$displayName. $_summary. '
-          '${report.drives > 0 && (report.topSpeedMps ?? 0) > 0 ? 'Top speed ${units.formatSpeed(report.topSpeedMps!)}, GPS speed. ' : ''}'
-          '$riskText. Opens trips and report.',
-      excludeSemantics: true,
+            ? 'No risky events'
+            : '$risky risky ${risky == 1 ? 'event' : 'events'}';
+    final Widget pill = report.drives == 0
+        ? TintPill(riskText, icon: OrbIcons.hourglass, fill: c.selected, ink: c.textSecondary)
+        : risky == 0
+            ? TintPill.success(context, riskText, icon: OrbIcons.checkCircle)
+            : TintPill.warning(context, riskText, icon: OrbIcons.warning);
+    final bool speed = report.drives > 0 && (report.topSpeedMps ?? 0) > 0;
+    return TapCard(
       onTap: onTap,
-      child: Material(
-        color: Colors.transparent,
-        child: Ink(
-          decoration: driveCardDecoration(context),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(kDriveCardRadius),
-            onTap: onTap,
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 96),
-              padding: const EdgeInsets.all(AppSpace.xl),
-              child: Row(
-                children: <Widget>[
-                  StatusAvatar(member: member, size: 60),
-                  const SizedBox(width: AppSpace.lg),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          displayName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppType.title.copyWith(fontSize: 20),
-                        ),
-                        const SizedBox(height: AppSpace.xxs),
-                        Text(
-                          _summary,
-                          style: AppType.secondary.copyWith(
-                            color: cs.onSurfaceVariant,
-                          ),
-                        ),
-                        if (report.drives > 0 && (report.topSpeedMps ?? 0) > 0)
-                          Text(
-                            'Top speed ${units.formatSpeed(report.topSpeedMps!)} (GPS)',
-                            style: AppType.secondary.copyWith(
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
-                        const SizedBox(height: AppSpace.md),
-                        pill,
-                      ],
-                    ),
-                  ),
-                  Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+      padding: const EdgeInsets.all(14),
+      label: '$displayName. $_summary. '
+          '${speed ? 'Top speed ${units.formatSpeed(report.topSpeedMps!)}, GPS speed. ' : ''}'
+          '$riskText. Opens trips and report.',
+      child: Row(
+        children: <Widget>[
+          StatusAvatar(member: member, size: 48, plain: true, fontSize: 18),
+          const SizedBox(width: AppSpace.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(displayName, style: inter(16, weight: FontWeight.w700, color: c.text)),
+                const SizedBox(height: AppSpace.xxs),
+                Text(_summary, style: inter(13, color: c.muted)),
+                if (speed) ...<Widget>[
+                  const SizedBox(height: AppSpace.xxs),
+                  Text('Top speed ${units.formatSpeed(report.topSpeedMps!)} (GPS)', style: inter(12, color: c.muted)),
                 ],
-              ),
+                const SizedBox(height: 6),
+                pill,
+              ],
             ),
           ),
-        ),
+          const SizedBox(width: AppSpace.md),
+          Icon(OrbIcons.chevronRight, size: 16, color: c.faint),
+        ],
       ),
     );
   }
@@ -291,10 +227,13 @@ class MemberDrivingCard extends StatelessWidget {
 /// Members with no drives in the period, collapsed under one row so one busy
 /// driver is not buried under empty cards.
 class NoDrivesGroup extends StatefulWidget {
-  const NoDrivesGroup({super.key, required this.names, required this.children});
+  const NoDrivesGroup({super.key, required this.names, required this.children, this.members = const <Member>[]});
 
   final List<String> names;
   final List<Widget> children;
+
+  /// Whose faces the row shows (the first three).
+  final List<Member> members;
 
   @override
   State<NoDrivesGroup> createState() => _NoDrivesGroupState();
@@ -305,59 +244,53 @@ class _NoDrivesGroupState extends State<NoDrivesGroup> {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     final String who = widget.names.join(', ');
+    final List<Member> faces = widget.members.take(3).toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Semantics(
-          button: true,
+        TapCard(
           expanded: _open,
           label: 'No drives: $who. ${_open ? 'Collapse' : 'Expand'}.',
-          excludeSemantics: true,
           onTap: () => setState(() => _open = !_open),
-          child: Material(
-            color: Colors.transparent,
-            child: Ink(
-              decoration: driveCardDecoration(context),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(kDriveCardRadius),
-                onTap: () => setState(() => _open = !_open),
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: kMinTarget),
-                  padding: const EdgeInsets.all(AppSpace.xl),
-                child: Row(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Row(
+            children: <Widget>[
+              if (faces.isEmpty)
+                Icon(OrbIcons.hourglass, size: 20, color: c.muted)
+              else
+                SizedBox(
+                  width: 36 + (faces.length - 1) * 20,
+                  height: 36,
+                  child: Stack(
+                    children: <Widget>[
+                      for (int i = faces.length - 1; i >= 0; i--)
+                        Positioned(
+                          left: i * 20,
+                          child: StatusAvatar(member: faces[i], size: 36, plain: true, fontSize: 13),
+                        ),
+                    ],
+                  ),
+                ),
+              const SizedBox(width: AppSpace.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Icon(Icons.hourglass_empty_rounded,
-                        color: cs.onSurfaceVariant),
-                    const SizedBox(width: AppSpace.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          const Text('No drives', style: AppType.headline),
-                          Text(
-                            who,
-                            style: AppType.secondary
-                                .copyWith(color: cs.onSurfaceVariant),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Icon(
-                      _open ? Icons.expand_less : Icons.expand_more,
-                      color: cs.onSurfaceVariant,
-                    ),
+                    Text('No drives', style: inter(14, weight: FontWeight.w600, color: c.text)),
+                    Text(who, style: inter(12, color: c.muted)),
                   ],
                 ),
-                ),
               ),
-            ),
+              const SizedBox(width: AppSpace.md),
+              Icon(_open ? OrbIcons.chevronUp : OrbIcons.chevronDown, size: 18, color: c.faint),
+            ],
           ),
         ),
         if (_open)
-          for (final Widget c in widget.children)
-            Padding(padding: const EdgeInsets.only(top: AppSpace.md), child: c),
+          for (final Widget child in widget.children)
+            Padding(padding: const EdgeInsets.only(top: AppSpace.sm), child: child),
       ],
     );
   }

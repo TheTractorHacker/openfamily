@@ -56,8 +56,8 @@ void main() {
       final FakeMemberEditService svc = FakeMemberEditService();
       await tester.pumpWidget(_wrap(MemberEditScreen(
           memberId: 'm1', initialName: 'Bob', service: svc)));
-      await tester.enterText(find.widgetWithText(TextField, 'Name'), ' ');
-      await tester.enterText(find.widgetWithText(TextField, 'Phone'), 'abc');
+      await tester.enterText(find.widgetWithText(DsTextField, 'Name'), ' ');
+      await tester.enterText(find.widgetWithText(DsTextField, 'Phone'), 'abc');
       await tester.tap(find.text('Save'));
       await tester.pump();
       expect(find.text('Name is required.'), findsOneWidget);
@@ -86,7 +86,7 @@ void main() {
       await tester.tap(find.text('go'));
       await tester.pumpAndSettle();
       expect(find.text('+15550001111'), findsOneWidget);
-      await tester.enterText(find.widgetWithText(TextField, 'Name'), 'Bobby');
+      await tester.enterText(find.widgetWithText(DsTextField, 'Name'), 'Bobby');
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
       expect(svc.saved.single['name'], 'Bobby');
@@ -186,7 +186,7 @@ void main() {
 
       await tester.tap(find.text('Edit Bob'));
       await tester.pumpAndSettle();
-      await tester.enterText(find.widgetWithText(TextField, 'Phone'), '');
+      await tester.enterText(find.widgetWithText(DsTextField, 'Phone'), '');
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
       expect(svc.saved.single['phone'], '');

@@ -13,7 +13,7 @@ void main() {
     expect(niceAxisMax(7), 10);
   });
 
-  testWidgets('bars scale against axis, value labels shown, tap selects', (
+  testWidgets('bars scale against each other, value labels shown, tap selects', (
     WidgetTester t,
   ) async {
     final DateTime mon = DateTime(2026, 10, 26);
@@ -42,8 +42,9 @@ void main() {
     expect(find.text('50'), findsWidgets);
     // Value labels above the drawn bars only.
     expect(find.byKey(ValueKey<String>('bar-value-${mon.toIso8601String()}')), findsOneWidget);
-    // Axis label + the bar's own value label.
-    expect(find.text('100'), findsNWidgets(2));
+    // The bar's own value label, once.
+    expect(find.text('100'), findsOneWidget);
+    expect(find.text('50'), findsOneWidget);
     // Bar heights: the 50-mi bar is half the 100-mi bar (= plotHeight).
     final Iterable<RenderBox> boxes = t
         .renderObjectList<RenderBox>(find.byType(FractionallySizedBox))

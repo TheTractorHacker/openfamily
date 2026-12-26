@@ -211,8 +211,8 @@ void main() {
     );
     expect(find.text('Driving trip'), findsOneWidget);
     expect(find.text('Average'), findsOneWidget);
-    expect(find.byIcon(Icons.play_arrow_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.flag_rounded), findsOneWidget);
+    expect(find.byWidgetPredicate((Widget w) => w is Semantics && w.properties.label == 'Trip start'), findsOneWidget);
+    expect(find.byWidgetPredicate((Widget w) => w is Semantics && w.properties.label == 'Trip end'), findsOneWidget);
   });
 
   testWidgets('trip detail handles 404', (t) async {
@@ -235,7 +235,8 @@ void main() {
     expect(find.text('60 mph'), findsWidgets);
     expect(find.textContaining('2 events'), findsOneWidget);
     expect(find.text('Stops'), findsWidgets);
-    expect(find.textContaining('Speed event threshold: 70 mph'), findsOneWidget);
+    expect(find.text('Speed event threshold'), findsOneWidget);
+    expect(find.text('70 mph'), findsOneWidget);
     expect(api.thresholds.first, closeTo(31.3, 0.01));
   });
 

@@ -22,8 +22,8 @@ void main() {
       (WidgetTester t) async {
     await pump(t, FakeSensorEventsApi());
     expect(find.text('On: checking only while you drive'), findsOneWidget);
-    expect(find.textContaining('on by default'), findsOneWidget);
-    expect(find.textContaining('Raw sensor readings'), findsOneWidget);
+    expect(find.textContaining('On by default'), findsOneWidget);
+    expect(find.textContaining('Raw readings'), findsOneWidget);
     expect(await DrivingSettings.sensorEnabled(), isTrue);
     expect(await DrivingSettings.phoneUseEnabled(), isFalse,
         reason: 'screen activity stays off by default');

@@ -6,6 +6,8 @@ import '../services/processing/processing_source.dart';
 import '../services/processing/result_items.dart';
 import '../services/speed_units.dart';
 import '../theme/app_theme.dart';
+import 'drive_kit.dart';
+import 'ds/ds.dart';
 import 'processing_widgets.dart';
 
 // Driving figures of a PHONE-ONLY member, built from the sealed `trip` and
@@ -77,7 +79,7 @@ DateTime periodStartForKind(String period, DateTime now) =>
     period == 'day' ? DateTime(now.year, now.month, now.day) : periodStartOf(period, now);
 
 class PhoneDrivingCard extends StatelessWidget {
-  const PhoneDrivingCard({super.key, required this.name, required this.member, required this.from, required this.to, required this.units, this.now, this.onUseServer, this.onComputeOnPhone});
+  const PhoneDrivingCard({super.key, required this.name, required this.member, required this.from, required this.to, required this.units, this.now, this.onUseServer, this.onComputeOnPhone, this.onTap});
   final String name;
   final MemberProcessing member;
   final DateTime from, to;
@@ -87,40 +89,44 @@ class PhoneDrivingCard extends StatelessWidget {
   /// Set only on the person's own card.
   final VoidCallback? onUseServer, onComputeOnPhone;
 
+  /// Opens the person's trips.
+  final VoidCallback? onTap;
+
   @override
   Widget build(BuildContext context) {
     if (member.placeholder != null) {
       return WaitingForPhoneCard(name: name, onUseServer: onUseServer, onComputeOnPhone: onComputeOnPhone);
     }
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     final PhoneDrivingStats? s = phoneDrivingStats(member, from, to);
-    return Container(
+    final TextStyle line = inter(12, line: 1.6, color: c.muted);
+    return DsCard(
       key: Key('phone-driving-$name'),
-      padding: const EdgeInsets.all(AppSpace.lg),
-      decoration: BoxDecoration(color: BrandTheme.of(context).sheet, borderRadius: BorderRadius.circular(AppRadius.lg)),
+      padding: const EdgeInsets.all(14),
+      onTap: onTap,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
         Row(children: <Widget>[
-          Expanded(child: Text(name, style: AppType.headline)),
+          Expanded(child: Text(name, style: inter(16, weight: FontWeight.w700, color: c.text))),
           const LaneChip(server: false),
           if (s?.score != null) ...<Widget>[
             const SizedBox(width: AppSpace.sm),
-            Text('Score ${s!.score}', style: AppType.headline.copyWith(color: BrandTheme.of(context).accentInk)),
+            Text('Score ${s!.score}', style: inter(14, weight: FontWeight.w700, color: c.accentInk)),
           ],
         ]),
         const SizedBox(height: AppSpace.sm),
         if (s == null)
-          Text('No drives shared by $name\'s phone in this period.', key: const Key('phone-driving-none'), style: AppType.secondary)
+          Para('No drives shared by $name\'s phone in this period.', key: const Key('phone-driving-none'), style: inter(13, line: 1.45, color: c.muted))
         else ...<Widget>[
-          Text('${units.formatDistance(s.distanceM)}, ${s.drives} ${s.drives == 1 ? 'drive' : 'drives'}', style: AppType.body),
-          Text('Time driven ${formatTripDuration(Duration(seconds: s.durationS.round()))}',
-              style: AppType.secondary.copyWith(color: cs.onSurfaceVariant)),
-          Text('Top speed ${units.formatSpeed(s.topSpeedMps)}', style: AppType.secondary.copyWith(color: cs.onSurfaceVariant)),
+          Text('${tripDistance(units, s.distanceM, total: true)}, ${s.drives} ${s.drives == 1 ? 'drive' : 'drives'}',
+              style: inter(13, weight: FontWeight.w600, color: c.text)),
+          Text('Time driven ${shortDuration(Duration(seconds: s.durationS.round()))}', style: line),
+          Text('Top speed ${units.formatSpeed(s.topSpeedMps)}', style: line),
           const SizedBox(height: AppSpace.sm),
-          Wrap(spacing: AppSpace.sm, runSpacing: AppSpace.xs, children: <Widget>[
-            _chip(context, 'Hard braking ${s.hardBrake}'),
-            _chip(context, 'Rapid acceleration ${s.rapidAccel}'),
-            _chip(context, 'Speeding ${s.speeding}'),
-            if (s.phoneUse != null) _chip(context, 'Phone use ${s.phoneUse}'),
+          Wrap(spacing: 6, runSpacing: 6, children: <Widget>[
+            FactChip('Hard braking ${s.hardBrake}'),
+            FactChip('Rapid acceleration ${s.rapidAccel}'),
+            FactChip('Speeding ${s.speeding}'),
+            if (s.phoneUse != null) FactChip('Phone use ${s.phoneUse}'),
           ]),
         ],
         const SizedBox(height: AppSpace.sm),
@@ -128,16 +134,9 @@ class PhoneDrivingCard extends StatelessWidget {
         Text(
           'Place names, route maps and the daily chart need the server.',
           key: const Key('phone-driving-limits'),
-          style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
+          style: line,
         ),
       ]),
     );
   }
-
-  Widget _chip(BuildContext context, String t) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-            border: Border.all(color: Theme.of(context).colorScheme.outlineVariant), borderRadius: BorderRadius.circular(AppRadius.md)),
-        child: Text(t, style: AppType.secondary),
-      );
 }

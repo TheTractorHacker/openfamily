@@ -8,6 +8,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:openfamily/models/member.dart';
 import 'package:openfamily/screens/daily_history_screen.dart';
 import 'package:openfamily/services/history_service.dart';
+import 'package:openfamily/widgets/ds/ds.dart';
 
 const Member _m = Member(
   id: 'm1',
@@ -59,7 +60,7 @@ void main() {
     expect(find.text('Today'), findsOneWidget);
     expect(find.text('No history for this day'), findsOneWidget);
     expect(
-        tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.chevron_right))
+        tester.widget<DsIconButton>(find.byWidgetPredicate((Widget w) => w is DsIconButton && w.tooltip == 'Next day'))
             .onPressed,
         isNull);
 
@@ -68,7 +69,7 @@ void main() {
     expect(find.text('Yesterday'), findsOneWidget);
     expect(asked.last, DateTime(2026, 10, 26));
     expect(
-        tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.chevron_right))
+        tester.widget<DsIconButton>(find.byWidgetPredicate((Widget w) => w is DsIconButton && w.tooltip == 'Next day'))
             .onPressed,
         isNotNull);
   });
@@ -100,6 +101,37 @@ void main() {
     await tester.pump();
     expect(find.text('8:04 AM'), findsWidgets);
     expect(find.textContaining('Battery 90%'), findsOneWidget);
+  });
+
+  testWidgets('the whole route stays in view while scrubbing; zoomed in, the map follows',
+      (WidgetTester tester) async {
+    final DateTime t0 = DateTime(2026, 10, 27, 8);
+    await tester.pumpWidget(_app((String id, DateTime d) async => _hist(
+          <HistoryTrailPoint>[
+            HistoryTrailPoint(position: const LatLng(40, -74), ts: t0),
+            HistoryTrailPoint(position: const LatLng(40.05, -73.95), ts: t0.add(const Duration(minutes: 20))),
+          ],
+        )));
+    await tester.pumpAndSettle();
+    final MapController map = tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
+    final LatLng fitted = map.camera.center;
+    void scrub(double f) => tester.widget<Slider>(find.byType(Slider)).onChanged!(f);
+
+    scrub(0);
+    await tester.pump();
+    expect(map.camera.center, fitted);
+
+    // Dragged so far that the person would be off screen: it brings them back.
+    map.move(const LatLng(41, -74), map.camera.zoom);
+    scrub(0.5);
+    await tester.pump();
+    expect(map.camera.center.latitude, closeTo(40, 0.0001));
+
+    map.move(fitted, map.camera.zoom + 2);
+    scrub(1);
+    await tester.pump();
+    expect(map.camera.center.latitude, closeTo(40.05, 0.0001));
+    expect(map.camera.center.longitude, closeTo(-73.95, 0.0001));
   });
 
   testWidgets('single point disables the scrubber', (WidgetTester tester) async {
