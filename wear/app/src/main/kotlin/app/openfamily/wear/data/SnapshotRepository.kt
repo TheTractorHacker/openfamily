@@ -10,6 +10,7 @@ import app.openfamily.wear.logic.SessionGate
 import app.openfamily.wear.logic.SurfaceGate
 import app.openfamily.wear.tile.CircleTileService
 import app.openfamily.wear.tile.NearestComplicationService
+import app.openfamily.wear.logic.Answers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,9 +66,9 @@ object SnapshotRepository {
     /**
      * Called by the Data Layer service and by the activity's initial read, on a
      * background thread. An item identical to the last one is dropped at once: no parse,
-     * no disk write, no tile or complication redraw.
+     * no disk write, no tile or complication redraw. [source]: the node id of the phone that wrote it.
      */
-    fun accept(context: Context, json: String, session: String? = null) {
+    fun accept(context: Context, json: String, session: String? = null, source: String = "") {
         val app = context.applicationContext
         restore(app)
         if (!dedupe.accept(json, session)) return
@@ -90,8 +91,9 @@ object SnapshotRepository {
             // A signed-out phone sends an empty snapshot: forget everything on this watch too.
             if (!parsed.signedIn) e.remove(KEY) else e.putString(KEY, json)
             e.apply()
-            parsed.lastCommand?.let { answerLog.add(it) }
             _snapshot.value = parsed
+            // After the snapshot: a screen that hears "done" must already see what was done.
+            parsed.lastCommand?.let { answerLog.add(it, source) }
         }
         // Only when what the tile and complication show changed (SurfaceGate), not on every push.
         if (surfaces.shouldRefresh(parsed, System.currentTimeMillis())) refreshSurfaces(app)
@@ -120,9 +122,9 @@ object SnapshotRepository {
     private val answerLog = AnswerLog()
 
     /** The phone's answers to commands, by command id: from snapshots and straight from the phone's listener. */
-    val answers: StateFlow<Map<String, Snapshot.CommandResult>> = answerLog.answers
+    val answers: StateFlow<Answers> = answerLog.answers
 
-    fun postExternalResult(r: Snapshot.CommandResult) = answerLog.add(r)
+    fun postExternalResult(r: Snapshot.CommandResult, source: String) = answerLog.add(r, source)
 
     fun setPhoneConnected(connected: Boolean) {
         _phoneConnected.value = connected

@@ -46,27 +46,27 @@ internal fun EmptyPage(title: String?, icon: Int, text: String, iconTop: Dp = 55
 /** A command is on its way. */
 @Composable
 internal fun SendingPage() = WatchPage {
-    SendingSpinner(Modifier.at(43.dp))
+    SendingSpinner(Modifier.at(43.dp, shrinkTo = 24.dp))
     ScreenTitle("Sending...", Modifier.at(89.dp), style = watchText(16.sp, FontWeight.Bold))
     StatusText("Waiting for your phone\nto confirm", Modifier.at(112.dp))
 }
 
-/** A command that failed, or may have; nothing is drawn for other states. The SOS screen has its own pages. */
+/** A command that failed, or may have, in the phone's own words if it gave any; nothing is drawn for other states. The SOS screen has its own pages. */
 @Composable
 internal fun FailedPage(status: CommandStatus, onBack: () -> Unit) {
     val unsure = status is CommandStatus.NoAnswer
-    val reason = (status as? CommandStatus.NotSent)?.reason
+    val reason = (status as? CommandStatus.NotSent)?.reason ?: (status as? CommandStatus.NoAnswer)?.reason
     if (!unsure && status !is CommandStatus.NotSent) return
     WatchPage {
         IconBubble(
-            if (unsure || reason != null) R.drawable.ic_warning else R.drawable.ic_phone_off, 44.dp, Modifier.at(31.dp),
+            if (unsure || reason != null) R.drawable.ic_warning else R.drawable.ic_phone_off, 44.dp, Modifier.at(31.dp, shrinkTo = 30.dp),
             fill = WatchColors.AmberTint, tint = WatchColors.Amber,
         )
-        ScreenTitle(if (unsure) "No answer" else "Not sent", Modifier.at(82.dp), style = WatchType.Headline)
+        ScreenTitle(if (!unsure) "Not sent" else if (reason != null) "Not confirmed" else "No answer", Modifier.at(82.dp), style = WatchType.Headline, sidePadding = 12.dp)
         StatusText(
             when {
-                unsure -> "Your phone did not\nconfirm."
                 reason != null -> reason
+                unsure -> "Your phone did not\nconfirm."
                 else -> "The phone is\nnot connected."
             },
             Modifier.at(104.dp),

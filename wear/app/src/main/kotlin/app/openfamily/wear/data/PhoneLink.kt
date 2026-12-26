@@ -8,6 +8,9 @@ import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableStatusCodes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
@@ -27,7 +30,7 @@ class PhoneLink(context: Context) {
                     if (item.uri.path == Commands.SNAPSHOT_PATH) {
                         found = true
                         val map = DataMapItem.fromDataItem(item).dataMap
-                        map.getString("json")?.let { SnapshotRepository.accept(app, it, map.getString("session")) }
+                        map.getString("json")?.let { SnapshotRepository.accept(app, it, map.getString("session"), item.uri.host.orEmpty()) }
                     }
                 }
             } finally {
@@ -46,33 +49,36 @@ class PhoneLink(context: Context) {
     }
 
     /**
-     * Hands the command to the phone. False only when it is certain that nothing was sent (no phone connected); an
-     * error on the way counts as handed over, because the phone may have it. Delivery is confirmed later by the phone.
+     * Hands the command to the phone. Returns how many phones may have it: 0 only when it is certain that nothing was
+     * sent (no phone connected); an error on the way counts as handed over. Delivery is confirmed later by the phone.
      */
-    suspend fun send(command: Commands.Built): Boolean {
+    suspend fun send(command: Commands.Built): Int {
         val nodes = try {
             Wearable.getNodeClient(app).connectedNodes.await()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            return false
+            return 0
         }
         // Nearby (the paired phone) first; cloud nodes are not used for commands.
         val targets = nodes.filter { it.isNearby }.ifEmpty { nodes }
-        var maybe = false
-        for (n in targets) {
-            try {
-                Wearable.getMessageClient(app).sendMessage(n.id, Commands.PATH, command.bytes).await()
-                maybe = true
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if ((e as? ApiException)?.statusCode != WearableStatusCodes.TARGET_NODE_NOT_CONNECTED) maybe = true
-            }
+        // At the same time: a phone that is slow to reach must not hold up the other.
+        return coroutineScope {
+            targets.map { n ->
+                async {
+                    try {
+                        Wearable.getMessageClient(app).sendMessage(n.id, Commands.PATH, command.bytes).await()
+                        true
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        (e as? ApiException)?.statusCode != WearableStatusCodes.TARGET_NODE_NOT_CONNECTED
+                    }
+                }
+            }.awaitAll().count { it }
         }
-        return maybe
     }
 
     /** Asks the phone for an immediate snapshot. */
-    suspend fun requestRefresh(): Boolean = send(Commands.build(Commands.Cmd.Refresh))
+    suspend fun requestRefresh(): Boolean = send(Commands.build(Commands.Cmd.Refresh)) > 0
 }

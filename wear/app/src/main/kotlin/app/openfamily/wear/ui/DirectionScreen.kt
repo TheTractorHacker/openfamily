@@ -72,11 +72,11 @@ fun CompassScreen(vm: WearViewModel, id: String) {
 fun DirectionContent(m: Snapshot.Member?, h: Presenter.Here?, bearing: Double?, compass: CompassState) = WatchPage {
     if (m != null) ScreenTitle(m.name, Modifier.at(26.dp))
     if (m == null || !m.hasPosition) {
-        IconBubble(R.drawable.ic_pin, 38.dp, Modifier.at(47.dp))
+        IconBubble(R.drawable.ic_pin, 38.dp, Modifier.at(47.dp, shrinkTo = 28.dp))
         StatusText("No location yet", Modifier.at(92.dp), style = WatchType.Title, color = WatchColors.Text)
         StatusText("There is no position\nfor this person yet.", Modifier.at(111.dp))
     } else if (h == null || bearing == null) {
-        IconBubble(R.drawable.ic_pin, 38.dp, Modifier.at(47.dp), fill = WatchColors.AmberTint, tint = WatchColors.Amber)
+        IconBubble(R.drawable.ic_pin, 38.dp, Modifier.at(47.dp, shrinkTo = 28.dp), fill = WatchColors.AmberTint, tint = WatchColors.Amber)
         StatusText("Allow location", Modifier.at(92.dp), style = WatchType.Title, color = WatchColors.Text)
         StatusText("Orbitly needs it on this\nwatch to show distance\nand direction.", Modifier.at(111.dp))
     } else {
@@ -88,7 +88,7 @@ fun DirectionContent(m: Snapshot.Member?, h: Presenter.Here?, bearing: Double?, 
         }
         // The dial makes room for the hint. It stays the same item, so its state survives the switch.
         val poor = compass.needsCalibration
-        Dial(compass, if (poor) 58.dp else 80.dp, if (poor) "Faint arrow, the compass needs calibrating" else "Arrow towards ${m.name}", Modifier.at(46.dp))
+        Dial(compass, if (poor) 58.dp else 80.dp, if (poor) "Faint arrow, the compass needs calibrating" else "Arrow towards ${m.name}", Modifier.at(46.dp, shrinkTo = 48.dp))
         if (poor) {
             StatusText(distance, Modifier.at(107.dp), style = watchText(16.sp, FontWeight.Bold), color = WatchColors.Text)
             StatusText("Move your wrist in\na figure 8", Modifier.at(129.dp), style = watchText(11.sp, FontWeight.SemiBold), color = WatchColors.AmberText)

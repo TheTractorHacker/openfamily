@@ -3,6 +3,7 @@ package app.openfamily.wear
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.openfamily.wear.data.CommandCenter
 import app.openfamily.wear.data.LastLocation
 import app.openfamily.wear.data.PhoneLink
 import app.openfamily.wear.data.Snapshot
@@ -11,6 +12,7 @@ import app.openfamily.wear.logic.CommandTracker
 import app.openfamily.wear.logic.Commands
 import app.openfamily.wear.logic.OrderedSender
 import app.openfamily.wear.logic.Presenter
+import app.openfamily.wear.logic.SosFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,8 +27,11 @@ class WearViewModel(app: Application) : AndroidViewModel(app) {
     val snapshot: StateFlow<Snapshot?> = SnapshotRepository.snapshot
     val phoneConnected: StateFlow<Boolean> = SnapshotRepository.phoneConnected
 
-    /** What the user sent, each kind with its own status (see [CommandTracker]). */
-    val commands = CommandTracker(viewModelScope, SnapshotRepository.answers) { link.send(it) }
+    private val center = CommandCenter.get(app)
+
+    /** What the user sent, and the SOS; both outlive this view model (see [CommandCenter]). */
+    val commands: CommandTracker = center.commands
+    val sos: SosFlow = center.sos
 
     private val _here = MutableStateFlow<Presenter.Here?>(null)
     val here: StateFlow<Presenter.Here?> = _here.asStateFlow()

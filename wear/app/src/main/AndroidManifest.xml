@@ -8,7 +8,8 @@
     <uses-feature android:name="android.hardware.sensor.compass" android:required="false" />
     <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="false" />
 
-    <!-- Required by AmbientLifecycleObserver (ambient mode). The app itself never takes a wake lock. -->
+    <!-- Required by AmbientLifecycleObserver (ambient mode). The app itself holds one only
+         while an SOS counts down and is being sent (CommandCenter). -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Optional: only for distance and direction to a person. Never required. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />

@@ -85,6 +85,7 @@ abstract class WatchShots {
         // Endless animations (spinners) would never settle: time moves only as far as asked.
         compose.mainClock.autoAdvance = false
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            this.activity = scenario
             scenario.onActivity { a ->
                 a.setContent {
                     CompositionLocalProvider(LocalTimeSource provides fixedTime) {
@@ -113,6 +114,9 @@ abstract class WatchShots {
             compose.waitForIdle()
         }
     }
+
+    /** The activity the picture is drawn in, while `act` runs. */
+    protected lateinit var activity: ActivityScenario<ComponentActivity>
 
     /** What the clock says; a test may change it in `act`. */
     protected val clock = mutableStateOf("10:09")

@@ -44,7 +44,7 @@ private fun HomeList(snap: Snapshot, connected: Boolean, go: (String) -> Unit, s
     val offline = Presenter.link(snap, connected, now()) as? Presenter.Link.Offline
     val height = if (offline != null) 36.dp else WatchSizes.RowHeight
     val bubble = if (offline != null) 24.dp else WatchSizes.Bubble
-    WatchList(top = if (offline != null) 26.dp else 27.dp, state = state) {
+    WatchList(top = if (offline != null) 26.dp else 27.dp, bottom = if (largeText()) 33.dp else 37.dp, state = state) {
         item(key = "link") {
             if (offline == null) StatusText("Updated ${Format.age(now(), snap.ts)}", Modifier.slot(12.dp), style = WatchType.Caption, color = WatchColors.TextMuted)
             else Column {
@@ -59,7 +59,7 @@ private fun HomeList(snap: Snapshot, connected: Boolean, go: (String) -> Unit, s
             PillRow("I'm OK", detail = "Tell your circle", icon = R.drawable.ic_check, colors = PillColors.Lime, height = height, bubble = bubble) { go("checkin") }
         }
         item(key = "sos") {
-            PillRow("SOS", detail = "Hold to send", icon = R.drawable.ic_warning, colors = PillColors.Sos, height = height, bubble = bubble) { go("sos") }
+            PillRow("SOS", detail = "Hold to send", icon = R.drawable.ic_warning, colors = PillColors.Sos, height = height, bubble = bubble, keepAtBottom = true) { go("sos") }
         }
         item(key = "sharing") {
             val paused = snap.sharing == Snapshot.Sharing.Paused
@@ -86,7 +86,7 @@ private fun HomeList(snap: Snapshot, connected: Boolean, go: (String) -> Unit, s
 
 @Composable
 private fun SignInPage() = WatchPage {
-    IconBubble(R.drawable.ic_phone, 44.dp, Modifier.at(33.dp), tint = WatchColors.Lime)
+    IconBubble(R.drawable.ic_phone, 44.dp, Modifier.at(33.dp, shrinkTo = 30.dp), tint = WatchColors.Lime)
     ScreenTitle("Open Orbitly\non your phone", Modifier.at(86.dp), style = watchText(15.sp, FontWeight.Bold), sidePadding = 20.dp)
     StatusText("Sign in there and your\ncircle shows up here.", Modifier.at(131.dp))
 }

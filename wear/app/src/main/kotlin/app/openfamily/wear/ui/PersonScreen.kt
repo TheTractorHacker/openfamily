@@ -19,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -70,13 +69,13 @@ fun PersonContent(
     val titleTop = belowClock(33.dp * boardScale())
     // Texts are gone by the time they would touch the short title.
     val limit = with(density) { (titleTop + 2.75.dp).toPx() + WatchType.Title.fontSize.toPx() * 1.25f }
-    // A smaller screen scrolls further for the same end; keep the last line under the short title.
-    val smaller = (198 - LocalConfiguration.current.screenHeightDp).coerceIn(0, 22).dp
+    // Scrolled to the end, the last line is right under the short title.
+    val seenEnd = titleTop + with(density) { (WatchType.Title.fontSize.toPx() * 1.25f).toDp() } + 2.75.dp
     val nameShown = remember { mutableFloatStateOf(1f) }
     val compact by remember { derivedStateOf { nameShown.floatValue == 0f } }
 
     Box(Modifier.fillMaxSize()) {
-        WatchPage(bottom = 48.dp - smaller, scroll = scroll) {
+        WatchPage(scroll = scroll, scrollHint = m.isYou) {
             InitialsBubble(m.initials, m.color, Modifier.at(27.dp).graphicsLayer { alpha = (1f - scroll.value / 12.dp.toPx()).coerceAtLeast(0f) }, size = 32.dp)
             ScreenTitle(m.name, Modifier.at(61.dp).fadeAbove(limit, nameShown), style = watchText(15.sp, FontWeight.Bold), sidePadding = 20.dp)
             StatusText(Presenter.subtitle(m, now(), withFixAge = false), Modifier.at(81.dp).fadeAbove(limit), style = watchText(11.sp, FontWeight.Medium), color = WatchColors.Text, sidePadding = 12.dp)
@@ -91,7 +90,8 @@ fun PersonContent(
             if (seen.isNotEmpty()) {
                 StatusText(
                     seen,
-                    Modifier.at(if (address) 110.dp else 98.dp).fadeAbove(limit, fromTop = true)
+                    Modifier.at(if (address) 110.dp else 98.dp, endTop = seenEnd.takeIf { !m.isYou }).fadeAbove(limit, fromTop = true)
+                        // On the board it is a little closer to the title than to the button.
                         .graphicsLayer { translationY = -(1f - nameShown.floatValue) * 1.dp.toPx() },
                     style = WatchType.RowDetail, color = WatchColors.TextMuted, sidePadding = 12.dp,
                 )
@@ -100,7 +100,7 @@ fun PersonContent(
             if (!m.isYou) {
                 val distance = here?.let { Presenter.distanceTo(m, it) }?.let { Geo.formatDistance(it, isMetric()) }
                 PillButton(
-                    if (distance == null) "Direction" else if (compact) "Direction · $distance" else distance,
+                    if (distance == null) "Direction" else if (compact) "Direction\u00A0· ${distance.unbroken()}" else distance.unbroken(),
                     Modifier.at(128.dp).semantics { contentDescription = listOfNotNull("Direction", distance).joinToString(", ") },
                     icon = R.drawable.ic_direction,
                     height = if (compact) 38.dp else 36.dp,
@@ -108,10 +108,10 @@ fun PersonContent(
                     onClick = openCompass,
                 )
             }
-            // Like a list row: not drawn while the screen's edge would cut it.
-            CompositionLocalProvider(LocalEdgeFade provides true) {
+            // Under another button it is like a list row: not drawn while the screen's edge would cut it.
+            CompositionLocalProvider(LocalEdgeFade provides !m.isYou) {
                 PillButton(
-                    "Open on phone", Modifier.at(if (m.isYou) 128.dp else 172.dp, gap = 6.dp), colors = PillColors.Button, icon = R.drawable.ic_open_on_phone,
+                    "Open on phone", Modifier.at(128.dp, gap = 6.dp, plus = if (m.isYou) 0.dp else 44.dp), colors = PillColors.Button, icon = R.drawable.ic_open_on_phone,
                     height = 36.dp, style = watchText(11.sp, FontWeight.Bold),
                 ) { openOnPhone(m) }
             }
@@ -123,6 +123,9 @@ fun PersonContent(
         )
     }
 }
+
+/** A number stays with its unit when the line is too short. */
+private fun String.unbroken() = replace(' ', '\u00A0')
 
 /**
  * Fades an item out as its lower edge gets to [limitPx] from the top of the screen, or with [fromTop] when its upper

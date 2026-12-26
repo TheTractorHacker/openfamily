@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -34,6 +36,9 @@ fun ChatContent(
     if (status is CommandStatus.NotSent || status is CommandStatus.NoAnswer) return FailedPage(status, onBack)
     // "Sent" is at the top; the reply may have been picked further down.
     LaunchedEffect(status) { if (status != CommandStatus.Idle) state.animateScrollToItem(0) }
+    // The first three share the resting screen with the title and its line; the boards give the others, and the third once
+    // the list has moved, a roomier height.
+    val moved by remember(state) { derivedStateOf { state.canScrollBackward } }
     WatchList(bottom = 42.dp, state = state) {
         item(key = "title") {
             Column {
@@ -46,7 +51,6 @@ fun ChatContent(
                 }
             }
         }
-        // The first three share the screen with the title and its line; the rest have the boards' roomier height.
-        itemsIndexed(QuickReplies.all, key = { _, r -> r.id }) { i, r -> PillRow(r.label, height = if (i < 3) 33.dp else 37.dp) { reply(r.id) } }
+        itemsIndexed(QuickReplies.all, key = { _, r -> r.id }) { i, r -> PillRow(r.label, height = if (i < 2 || i == 2 && !moved) 33.dp else 37.dp) { reply(r.id) } }
     }
 }

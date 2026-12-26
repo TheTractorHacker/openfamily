@@ -3,6 +3,10 @@ package app.openfamily.wear.shots
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.wear.compose.foundation.lazy.ScalingLazyListState
 import app.openfamily.wear.data.Snapshot
 import app.openfamily.wear.logic.CommandStatus
@@ -19,7 +23,6 @@ import app.openfamily.wear.ui.PeopleContent
 import app.openfamily.wear.ui.PersonContent
 import app.openfamily.wear.ui.SharingContent
 import app.openfamily.wear.ui.SosContent
-import kotlinx.coroutines.runBlocking
 import org.junit.Test
 
 /** Every in-app screen of the mockups, in the state of the board with the same name, and the states no board shows (`extra/`). */
@@ -29,7 +32,12 @@ open class BoardShots : WatchShots() {
         // The spinner is about where the board has it after this time.
         shot(name, ambient = ambient, settleMs = 4_300, act = act, content = content)
 
-    private fun toEnd(s: ScrollableState): () -> Unit = { compose.runOnUiThread { runBlocking { s.dispatchRawDelta(2_000f) } } }
+    private fun toEnd(s: ScrollableState): () -> Unit = {
+        compose.runOnUiThread { s.dispatchRawDelta(2_000f) }
+        // Some pages grow a little once they have moved.
+        repeat(5) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+        compose.runOnUiThread { s.dispatchRawDelta(2_000f) }
+    }
 
     @Composable
     private fun Home(snap: Snapshot? = ShotData.snapshot(), connected: Boolean = true, state: ScalingLazyListState = ScalingLazyListState(0)) =
@@ -79,6 +87,9 @@ open class BoardShots : WatchShots() {
     @Test fun sharingPaused() = draw("WearSharingPaused") { Sharing(Snapshot.Sharing.Paused) }
     @Test fun sharingSending() = draw("extra/Sending") { Sharing(Snapshot.Sharing.On, CommandStatus.Sending(Cmd.Pause, "15")) }
 
+    @Test fun sharingOff() = draw("extra/SharingOffOnPhone") { Sharing(Snapshot.Sharing.Paused, CommandStatus.Sent(Cmd.Resume)) }
+    @Test fun pauseSent() = draw("extra/PauseSent") { Sharing(Snapshot.Sharing.On, CommandStatus.Sent(Cmd.Pause, "15")) }
+
     @Composable
     private fun CheckIn(status: CommandStatus) = CheckInContent(status, {}, {}, {})
 
@@ -87,6 +98,7 @@ open class BoardShots : WatchShots() {
     @Test fun notSent() = draw("WearNotSent") { CheckIn(CommandStatus.NotSent(Cmd.CheckIn)) }
     @Test fun notSentReason() = draw("extra/NotSentReason") { CheckIn(CommandStatus.NotSent(Cmd.CheckIn, "Open Orbitly on your phone first.")) }
     @Test fun noAnswer() = draw("extra/NoAnswer") { CheckIn(CommandStatus.NoAnswer(Cmd.CheckIn)) }
+    @Test fun noAnswerReason() = draw("extra/NoAnswerReason") { CheckIn(CommandStatus.NoAnswer(Cmd.CheckIn, "The phone could not do it. Check its connection.")) }
 
     @Composable
     private fun Chat(s: ScalingLazyListState, status: CommandStatus = CommandStatus.Idle, unread: Int = 2) = ChatContent(unread, status, {}, {}, s)
@@ -111,6 +123,15 @@ open class BoardShots : WatchShots() {
     @Test fun sosFailed() = draw("WearSosFailed") { Sos(SosState.Phase.Sending, CommandStatus.NotSent(Cmd.Sos)) }
     @Test fun sosNoAnswer() = draw("WearSosNoAnswer") { Sos(SosState.Phase.Sending, CommandStatus.NoAnswer(Cmd.Sos)) }
     @Test fun sosFailedReason() = draw("extra/SosFailedReason") { Sos(SosState.Phase.Sending, CommandStatus.NotSent(Cmd.Sos, "Open Orbitly on your phone first.")) }
+    @Test fun sosTooSoon() = draw("extra/SosTooSoon") { Sos(SosState.Phase.Sending, CommandStatus.NoAnswer(Cmd.Sos, tooSoon = true)) }
+    @Test fun sosEarlierSent() = draw("extra/SosEarlierSent") { Sos(SosState.Phase.Sending, CommandStatus.NotSent(Cmd.Sos, earlierSent = true)) }
+    @Test fun sosInterrupted() = draw("extra/SosInterrupted") { Sos(SosState.Phase.Interrupted) }
+
+    /** What a finger does: up three times, away from the SOS button, which keeps a finger to itself. */
+    protected fun swipeToEnd() = repeat(3) {
+        compose.onRoot().performTouchInput { swipe(Offset(width * 0.2f, height * 0.7f), Offset(width * 0.2f, height * 0.25f), 200) }
+        repeat(15) { compose.mainClock.advanceTimeBy(100); compose.waitForIdle() }
+    }
 }
 
 class SmallBoardShots : BoardShots() {
@@ -127,4 +148,17 @@ class BigTextBoardShots : BoardShots() {
 
 class AmbientBoardShots : BoardShots() {
     override fun draw(name: String, ambient: Boolean, act: () -> Unit, content: @Composable () -> Unit) = shot("ambient/$name", true, act = act, content = content)
+}
+
+class SmallBigTextBoardShots : BoardShots() {
+    override fun draw(name: String, ambient: Boolean, act: () -> Unit, content: @Composable () -> Unit) = shot("text130/192/$name", ambient, Watch.Small, fontScale = 1.3f, act = act, content = content)
+}
+
+/** The same after swiping to the end: everything must be readable at rest or here. */
+class BigTextEndBoardShots : BoardShots() {
+    override fun draw(name: String, ambient: Boolean, act: () -> Unit, content: @Composable () -> Unit) = shot("text130/end/$name", ambient, fontScale = 1.3f, act = ::swipeToEnd, content = content)
+}
+
+class SmallBigTextEndBoardShots : BoardShots() {
+    override fun draw(name: String, ambient: Boolean, act: () -> Unit, content: @Composable () -> Unit) = shot("text130/192/end/$name", ambient, Watch.Small, fontScale = 1.3f, act = ::swipeToEnd, content = content)
 }

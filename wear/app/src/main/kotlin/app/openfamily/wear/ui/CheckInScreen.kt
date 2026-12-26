@@ -29,13 +29,13 @@ fun CheckInContent(status: CommandStatus, onSend: () -> Unit, onRetry: () -> Uni
     when (status) {
         CommandStatus.Idle -> WatchPage {
             ScreenTitle("I'm OK", Modifier.at(26.dp))
-            IconBubble(R.drawable.ic_check, 36.dp, Modifier.at(47.dp), tint = WatchColors.Lime)
+            IconBubble(R.drawable.ic_check, 36.dp, Modifier.at(47.dp, shrinkTo = 28.dp), tint = WatchColors.Lime)
             StatusText("Tell your circle you are\nfine, with where you are.", Modifier.at(89.dp))
             PillButton("Send", Modifier.at(128.dp), style = WatchType.ButtonLarge, onClick = onSend)
         }
         is CommandStatus.Sending -> SendingPage()
         is CommandStatus.Sent -> WatchPage {
-            IconBubble(R.drawable.ic_check, 44.dp, Modifier.at(31.dp), fill = WatchColors.Lime, tint = WatchColors.OnLime)
+            IconBubble(R.drawable.ic_check, 44.dp, Modifier.at(31.dp, shrinkTo = 30.dp), fill = WatchColors.Lime, tint = WatchColors.OnLime)
             ScreenTitle("Sent", Modifier.at(82.dp), style = WatchType.Headline)
             StatusText("Your circle knows\nyou are OK", Modifier.at(104.dp))
             PillButton("Back", Modifier.at(137.dp), colors = PillColors.Button, height = 32.dp, onClick = onDone)

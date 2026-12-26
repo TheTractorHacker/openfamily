@@ -7,15 +7,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -26,6 +25,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -37,65 +37,56 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.wear.compose.material.Text
 import app.openfamily.wear.R
 import app.openfamily.wear.WearViewModel
 import app.openfamily.wear.logic.CommandStatus
 import app.openfamily.wear.logic.CommandTracker.Slot
 import app.openfamily.wear.logic.Commands
-import app.openfamily.wear.logic.Sos
 import app.openfamily.wear.logic.SosState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
 fun SosScreen(vm: WearViewModel, goBack: () -> Unit) {
-    // Opened again while an SOS is on its way, or just after: show how that one went.
-    val resumed = remember { vm.commands.resume(Slot.Sos) }
-    var st by remember { mutableStateOf(if (resumed) SosState(SosState.Phase.Sending, SosState.HOLD_MS, 0) else SosState()) }
-    var sent by remember { mutableStateOf(resumed) }
+    // Not only in the effect below: the first frame must not show an old result either.
+    remember { vm.sos.opened() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.sos.opened() }
+    // A finger cannot still be down on a screen that is gone. A countdown goes on (see SosFlow).
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.sos.release() }
+    val st = vm.sos.state.collectAsState()
     val status by vm.commands.status(Slot.Sos).collectAsState()
     val haptic = LocalHapticFeedback.current
-    // The hold timer rewrites [st] every 50 ms. Only phase and seconds are read while composing,
+    // The hold timer rewrites the state every 50 ms. Only phase and seconds are read while composing,
     // so the screen recomposes when one of those changes; the progress ring reads holdMs while drawing.
-    val phase by remember { derivedStateOf { st.phase } }
-    val secondsLeft by remember { derivedStateOf { st.secondsLeft } }
+    val phase by remember { derivedStateOf { st.value.phase } }
+    val secondsLeft by remember { derivedStateOf { st.value.secondsLeft } }
 
-    LaunchedEffect(phase) {
-        when (phase) {
-            SosState.Phase.Countdown -> {
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                while (true) {
-                    delay(1000)
-                    st = Sos.tick(st)
-                    if (st.phase != SosState.Phase.Countdown) break
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                }
-            }
-            SosState.Phase.Sending -> if (!sent) {
-                sent = true
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                vm.commands.send(Slot.Sos, Commands.Cmd.Sos)
-            }
-            else -> {}
+    val busy = phase == SosState.Phase.Holding || phase == SosState.Phase.Countdown || phase == SosState.Phase.Sending && status is CommandStatus.Sending
+    val view = LocalView.current
+    DisposableEffect(view, busy) {
+        view.keepScreenOn = busy
+        onDispose { view.keepScreenOn = false }
+    }
+    LaunchedEffect(phase, secondsLeft) {
+        when {
+            phase == SosState.Phase.Countdown && secondsLeft < SosState.COUNTDOWN_SECONDS -> haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            phase == SosState.Phase.Countdown || phase == SosState.Phase.Sending && status is CommandStatus.Sending -> haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         }
     }
 
-    fun reset() {
-        st = SosState()
-        sent = false
-        vm.commands.dismiss(Slot.Sos)
-    }
     SosContent(
         phase = phase,
         secondsLeft = secondsLeft,
         status = status,
-        progress = { st.holdMs.toFloat() / SosState.HOLD_MS },
-        onHold = { dt -> st = Sos.hold(st, dt); st },
-        onRelease = { st = Sos.release(st) },
-        onCancel = { st = Sos.cancel(st); haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
-        onRetry = { reset() },
-        onDone = { reset(); goBack() },
+        progress = { st.value.holdMs.toFloat() / SosState.HOLD_MS },
+        onHold = vm.sos::hold,
+        onRelease = vm.sos::release,
+        onCancel = { vm.sos.cancel(); haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
+        onRetry = vm.sos::retry,
+        onDone = { vm.sos.done(); goBack() },
     )
 }
 
@@ -117,20 +108,21 @@ fun SosContent(
 ) {
     when (phase) {
         SosState.Phase.Sending -> SosResult(status, onRetry, onDone)
+        SosState.Phase.Interrupted -> SosResult(CommandStatus.NotSent(Commands.Cmd.Sos, "The countdown was cut off."), onRetry, onDone)
         SosState.Phase.Countdown -> WatchPage {
             ScreenTitle("Sending SOS in", Modifier.at(25.dp), style = watchText(12.sp, FontWeight.SemiBold))
-            RoundButton("$secondsLeft", if (secondsLeft == 1) "1 second left" else "$secondsLeft seconds left", Modifier.at(49.dp), size = 66.dp, textSize = 42.dp, live = true)
-            PillButton("Cancel", Modifier.at(129.dp), style = WatchType.ButtonLarge, onClick = onCancel)
+            RoundButton("$secondsLeft", if (secondsLeft == 1) "1 second left" else "$secondsLeft seconds left", Modifier.at(49.dp, gap = 9.dp, shrinkTo = 56.dp), size = 66.dp, textSize = 42.dp, live = true)
+            PillButton("Cancel", Modifier.at(129.dp, gap = 9.dp), style = WatchType.ButtonLarge, onClick = onCancel)
         }
         else -> WatchPage {
             val holding = phase == SosState.Phase.Holding
             // One item in both looks: the finger that is down stays on the same button while it grows.
-            HoldButton(holding, progress, onHold, onRelease, Modifier.at(if (holding) 31.dp else 34.dp))
+            HoldButton(holding, progress, onHold, onRelease, if (holding) Modifier.at(31.dp, shrinkTo = 80.dp) else Modifier.at(34.dp, gap = 8.dp, shrinkTo = 50.dp))
             if (holding) {
                 StatusText("Keep holding", Modifier.at(143.dp), style = WatchType.Title, color = WatchColors.Text)
                 StatusText("Let go to stop", Modifier.at(160.dp), style = watchText(10.sp))
             } else {
-                ScreenTitle("Hold to alert your circle", Modifier.at(102.dp), style = watchText(12.sp, FontWeight.Bold), sidePadding = 20.dp)
+                ScreenTitle("Hold to alert your circle", Modifier.at(102.dp, gap = 8.dp), style = watchText(12.sp, FontWeight.Bold), sidePadding = 5.dp)
                 StatusText(withBold("Does ", "not", " call\nemergency services"), Modifier.at(118.dp), style = watchText(11.sp, FontWeight.Medium), color = WatchColors.SosText)
                 StatusText("5 seconds to cancel", Modifier.at(148.dp), style = watchText(10.sp))
             }
@@ -144,13 +136,13 @@ private fun SosResult(status: CommandStatus, onRetry: () -> Unit, onDone: () -> 
     val notContacted = withBold("Emergency services were\n", "NOT", " contacted")
     when (status) {
         CommandStatus.Idle, is CommandStatus.Sending -> WatchPage {
-            SendingSpinner(Modifier.at(29.dp))
+            SendingSpinner(Modifier.at(29.dp, shrinkTo = 20.dp, droppable = true))
             ScreenTitle("Sending...", Modifier.at(75.dp), style = watchText(16.sp, FontWeight.Bold))
             StatusText("Waiting for your phone\nto confirm", Modifier.at(98.dp))
             StatusText(notContacted, Modifier.at(131.dp), color = WatchColors.SosText)
         }
         is CommandStatus.Sent -> WatchPage {
-            IconBubble(R.drawable.ic_check, 27.dp, Modifier.at(26.dp), fill = WatchColors.Lime, tint = WatchColors.OnLime)
+            IconBubble(R.drawable.ic_check, 27.dp, Modifier.at(26.dp, droppable = true), fill = WatchColors.Lime, tint = WatchColors.OnLime)
             ScreenTitle("SOS sent", Modifier.at(55.dp), style = WatchType.Headline, sidePadding = 20.dp)
             StatusText("Your circle was alerted", Modifier.at(77.dp), style = watchText(11.sp, FontWeight.Medium), color = WatchColors.Text)
             StatusText(notContacted, Modifier.at(94.dp), color = WatchColors.SosText)
@@ -159,7 +151,7 @@ private fun SosResult(status: CommandStatus, onRetry: () -> Unit, onDone: () -> 
         is CommandStatus.NotSent, is CommandStatus.NoAnswer -> WatchPage {
             val unsure = status is CommandStatus.NoAnswer
             IconBubble(
-                R.drawable.ic_warning, 23.dp, Modifier.at(25.5.dp), iconSize = 12.dp,
+                R.drawable.ic_warning, 23.dp, Modifier.at(25.5.dp, droppable = true), iconSize = 12.dp,
                 fill = if (unsure) WatchColors.AmberTint else WatchColors.SosTint, tint = if (unsure) WatchColors.Amber else WatchColors.SosIcon,
             )
             ScreenTitle(
@@ -167,8 +159,11 @@ private fun SosResult(status: CommandStatus, onRetry: () -> Unit, onDone: () -> 
                 color = if (unsure) WatchColors.AmberText else WatchColors.Text, sidePadding = 20.dp,
             )
             StatusText(
-                if (unsure) "Your phone did not confirm.\nIt may not have been sent."
-                else "${(status as CommandStatus.NotSent).reason ?: "Phone not connected."}\nNobody was alerted.",
+                when (status) {
+                    is CommandStatus.NotSent -> "${status.reason ?: "Phone not connected."}\n" + if (status.earlierSent) "Your earlier SOS was sent." else "Nobody was alerted."
+                    is CommandStatus.NoAnswer if status.tooSoon -> "It may not have been sent.\nWait a minute between tries."
+                    else -> "Your phone did not confirm.\nIt may not have been sent."
+                },
                 Modifier.at(70.dp), sidePadding = 16.dp,
             )
             StatusText("If it is urgent, call\nemergency services", Modifier.at(99.5.dp), style = watchText(11.sp, FontWeight.Bold), color = WatchColors.SosText)

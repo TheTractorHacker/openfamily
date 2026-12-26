@@ -25,7 +25,7 @@ What was changed to make the Orbitly watch app smoother and lighter on the batte
 ## Things checked that were already right
 
 - No polling anywhere. The app is woken only by the Wearable Data Layer when the phone writes the snapshot or connects.
-- No foreground service and no wake lock taken by the app. `WAKE_LOCK` is declared only because `AmbientLifecycleObserver` requires the permission.
+- No foreground service. The app takes one wake lock, only from the start of an SOS countdown until the phone answers (40 s at most, `data/CommandCenter.kt`). `AmbientLifecycleObserver` needs the `WAKE_LOCK` permission as well.
 - The only continuous sensor is the rotation vector on the Direction screen, now bound to the resumed lifecycle.
 - Ambient mode: `AmbientLifecycleObserver` is registered; in ambient the theme switches to black with outlined chips, the home screen shows only the nearest person, the compass sensor stops, and the vignette and scroll indicator are not drawn. The only moving thing in ambient is the system clock.
 - Hardware buttons: no key handler is installed, so the Quick button and the power button keep their system behavior. Rotary and touch-bezel scrolling is handled by `ScalingLazyColumn` itself.

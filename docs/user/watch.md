@@ -32,7 +32,14 @@ is paired with.
   things: **SOS sent** (your phone confirmed it), **SOS not sent** (nobody was
   alerted) or **No answer** (your phone did not confirm, so it may or may not have
   been sent). Unless it says "SOS sent", try again, and if it is urgent call
-  emergency services yourself.
+  emergency services yourself. If your phone did try but failed, it takes the next
+  try only about a minute later; the watch says "Wait a minute between tries".
+  Lowering your wrist or pressing the crown during the 5 seconds does **not** stop
+  the SOS: press **Cancel**, or swipe back. If the watch was asleep during the
+  countdown, nothing is sent later on: it says "SOS not sent" when you open it.
+- "I'm OK", pausing and replies say **Not confirmed** with your phone's own words when
+  the phone answered but could not finish. If it says **Sharing is off**, location
+  sharing is switched off in Orbitly on the phone and can only be turned on there.
 - **Pause or resume sharing**, **quick replies** to your circle's chat (a fixed
   list such as "On my way"), unread count, and **alerts**.
 - A **tile** with the two people nearest to you and your unread messages, and a

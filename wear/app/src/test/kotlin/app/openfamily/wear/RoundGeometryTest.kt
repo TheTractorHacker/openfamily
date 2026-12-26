@@ -47,4 +47,25 @@ class RoundGeometryTest {
         assertEquals(0f, RoundGeometry.rowAlpha(-18f, 76f, 396f), 0f) // the one before, under the clock
         assertEquals(1f, RoundGeometry.rowAlpha(-50f, 500f, 396f), 0f) // taller than the screen: never lost
     }
+
+    @Test fun `a cut row is gone before the clock and the next one shows with large text`() {
+        assertEquals(1f, RoundGeometry.rowAlpha(50f, 76f, 396f), 0f) // rounding
+        assertEquals(0f, RoundGeometry.rowAlpha(30f, 76f, 396f), 0f) // a third of it is behind the clock
+        assertEquals(0f, RoundGeometry.rowAlpha(52f, 76f, 396f, clockGrowth = 22f), 0f)
+        assertEquals(0f, RoundGeometry.rowAlpha(330f, 76f, 396f), 0f)
+        assertTrue(RoundGeometry.rowAlpha(330f, 76f, 396f, textScale = 1.3f) >= 0.5f)
+        assertEquals(1f, RoundGeometry.rowAlpha(330f, 76f, 396f, keepAtBottom = true), 0f)
+        assertEquals(0f, RoundGeometry.rowAlpha(-18f, 76f, 396f, keepAtBottom = true), 0f)
+    }
+
+    @Test fun `text and labels must be clear of the round edge`() {
+        assertTrue(RoundGeometry.lineFits(317f, 220f, 396f, 396f, 6f, round = true)) // Sign in, last line
+        assertEquals(false, RoundGeometry.lineFits(350f, 280f, 396f, 396f, 6f, round = true))
+        assertTrue(RoundGeometry.lineFits(350f, 280f, 396f, 396f, 6f, round = false))
+        fun button(top: Float, content: Float) = RoundGeometry.buttonFits(top, 72f, 36f, content, 396f, 396f, 32f, 10f, round = true)
+        assertTrue(button(256f, 250f))
+        assertEquals(false, button(290f, 100f)) // label fits, corners do not
+        assertEquals(false, button(310f, 270f)) // too narrow there
+        assertEquals(false, button(330f, 100f)) // corners outside
+    }
 }

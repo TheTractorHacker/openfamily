@@ -23,10 +23,11 @@ fun PeopleScreen(vm: WearViewModel, open: (String) -> Unit) {
 fun PeopleContent(s: Snapshot?, here: Presenter.Here?, open: (String) -> Unit) {
     val rows = remember(s, here) { s?.let { Presenter.rows(it, now(), here) }.orEmpty() }
     if (rows.isEmpty()) return EmptyPage("People", R.drawable.ic_people, "No one to show yet")
-    WatchList {
+    // With large text the last row needs a place further up to be wide enough for its words.
+    WatchList(bottom = if (largeText()) 45.dp else 37.dp) {
         item(key = "title") { ScreenTitle("People", Modifier.slot(16.dp)) }
         items(rows, key = { it.id }) { r ->
-            PillRow(r.name, detail = r.detail, leading = { InitialsBubble(r.initials, r.color) }) { open(r.id) }
+            PillRow(r.name, detail = r.detail, detailShort = r.subtitle, leading = { InitialsBubble(r.initials, r.color) }) { open(r.id) }
         }
     }
 }

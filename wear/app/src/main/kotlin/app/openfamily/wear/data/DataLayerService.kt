@@ -22,7 +22,7 @@ class DataLayerService : WearableListenerService() {
                     DataEvent.TYPE_CHANGED -> {
                         val map = DataMapItem.fromDataItem(e.dataItem).dataMap
                         val json = map.getString("json")
-                        if (json != null) SnapshotRepository.accept(this, json, map.getString("session"))
+                        if (json != null) SnapshotRepository.accept(this, json, map.getString("session"), e.dataItem.uri.host.orEmpty())
                     }
                     DataEvent.TYPE_DELETED -> SnapshotRepository.clear(this)
                 }
@@ -41,6 +41,7 @@ class DataLayerService : WearableListenerService() {
             if (id.isNotEmpty()) {
                 SnapshotRepository.postExternalResult(
                     Snapshot.CommandResult(id, "", o.optBoolean("ok", false), System.currentTimeMillis(), o.optString("message")),
+                    source = event.sourceNodeId,
                 )
             }
         }

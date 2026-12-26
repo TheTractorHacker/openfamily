@@ -1,0 +1,143 @@
+package app.openfamily.wear
+
+import app.openfamily.wear.data.Snapshot.CommandResult
+import app.openfamily.wear.logic.AnswerLog
+import app.openfamily.wear.logic.CommandStatus
+import app.openfamily.wear.logic.CommandTracker
+import app.openfamily.wear.logic.CommandTracker.Slot
+import app.openfamily.wear.logic.Commands
+import app.openfamily.wear.logic.Commands.Cmd
+import app.openfamily.wear.logic.SosFlow
+import app.openfamily.wear.logic.SosState
+import app.openfamily.wear.logic.SosState.Phase
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The SOS without any screen: nothing here composes, as when the app has been stopped. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class SosFlowTest {
+    private class Watch(private val test: TestScope) {
+        /** Time the watch slept: the clock goes on, timers do not. */
+        var slept = 0L
+        var awake = false
+        val log = AnswerLog()
+        val sent = mutableListOf<Commands.Built>()
+        private val now = { 1_000_000L + test.testScheduler.currentTime + slept }
+        val tracker = CommandTracker(test.backgroundScope, log.answers, now) { sent += it; 1 }
+        val flow = SosFlow(test.backgroundScope, tracker, now) { awake = it }
+
+        val phase get() = flow.state.value.phase
+        val status get() = tracker.status(Slot.Sos).value
+        fun arm() { flow.hold(SosState.HOLD_MS); assertEquals(Phase.Countdown, phase) }
+        fun pass(ms: Long) = test.advanceTimeBy(ms)
+        fun answer(n: Int, ok: Boolean = true) = log.add(CommandResult(JSONObject(String(sent[n].bytes)).getString("id"), "sos", ok, 0, ""))
+    }
+
+    private fun watch(block: suspend TestScope.(Watch) -> Unit) = runTest(UnconfinedTestDispatcher()) { block(Watch(this)) }
+
+    @Test fun sendsOnTimeWithoutAScreen() = watch { w ->
+        w.arm()
+        assertTrue(w.awake)
+        w.pass(4_900)
+        assertEquals(0, w.sent.size)
+        assertEquals(1, w.flow.state.value.secondsLeft)
+        w.pass(200)
+        assertEquals(1, w.sent.size)
+        assertEquals(CommandStatus.Sending(Cmd.Sos), w.status)
+        assertTrue("awake until the answer", w.awake)
+        w.answer(0)
+        assertFalse(w.awake)
+    }
+
+    @Test fun aCountdownTheWatchSleptThroughIsNeverSent() = watch { w ->
+        w.arm()
+        w.pass(2_500)
+        w.slept = 3_600_000
+        w.pass(60_000)
+        assertEquals(0, w.sent.size)
+        assertEquals(Phase.Interrupted, w.phase)
+        assertFalse(w.awake)
+        w.flow.opened()
+        assertEquals("the screen still says so", Phase.Interrupted, w.phase)
+        w.flow.retry()
+        assertEquals(Phase.Idle, w.phase)
+    }
+
+    @Test fun cancelAndGoingBackStopTheCountdown() = watch { w ->
+        w.arm()
+        w.pass(3_000)
+        w.flow.cancel()
+        w.arm()
+        w.pass(3_000)
+        w.flow.leave()
+        w.pass(60_000)
+        assertEquals(0, w.sent.size)
+        assertEquals(Phase.Idle, w.phase)
+        assertFalse(w.awake)
+    }
+
+    @Test fun goingBackAfterSendingKeepsTheSos() = watch { w ->
+        w.arm()
+        w.pass(5_100)
+        w.flow.leave()
+        w.flow.opened()
+        assertEquals(Phase.Sending, w.phase)
+        w.answer(0)
+        assertEquals(CommandStatus.Sent(Cmd.Sos), w.status)
+    }
+
+    @Test fun anOldResultIsNotShownAgain() = watch { w ->
+        w.arm()
+        w.pass(5_100)
+        w.answer(0)
+        w.flow.opened()
+        assertEquals(Phase.Sending, w.phase)
+        w.slept = 24 * 3_600_000L
+        w.flow.opened()
+        assertEquals(Phase.Idle, w.phase)
+        assertEquals(CommandStatus.Idle, w.status)
+    }
+
+    @Test fun anSosStillOnItsWayIsNotDismissed() = watch { w ->
+        w.arm()
+        w.pass(5_100)
+        w.slept = 3_600_000
+        w.flow.opened()
+        assertEquals(CommandStatus.Sending(Cmd.Sos), w.status)
+    }
+
+    @Test fun aLateYesStopsTheSecondCountdown() = watch { w ->
+        w.arm()
+        w.pass(5_100 + CommandTracker.ANSWER_TIMEOUT_MS)
+        assertEquals(CommandStatus.NoAnswer(Cmd.Sos), w.status)
+        w.flow.retry()
+        w.arm()
+        w.pass(2_000)
+        w.answer(0)
+        assertEquals(Phase.Sending, w.phase)
+        assertEquals(CommandStatus.Sent(Cmd.Sos), w.status)
+        w.pass(30_000)
+        assertEquals("no second SOS", 1, w.sent.size)
+        assertFalse(w.awake)
+        w.flow.done()
+        assertEquals(Phase.Idle, w.phase)
+    }
+
+    @Test fun withoutALateYesTheSecondOneGoesOut() = watch { w ->
+        w.arm()
+        w.pass(5_100 + CommandTracker.ANSWER_TIMEOUT_MS)
+        w.flow.retry()
+        w.arm()
+        w.pass(5_100)
+        assertEquals(2, w.sent.size)
+        assertEquals(CommandStatus.Sending(Cmd.Sos), w.status)
+    }
+}

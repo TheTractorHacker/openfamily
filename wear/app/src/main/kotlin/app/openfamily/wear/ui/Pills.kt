@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -32,9 +33,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -72,14 +76,17 @@ data class PillColors(
  * The rounded row of the lists: a leading [icon] in a circle (or [leading], e.g. an [InitialsBubble]), a [title] with
  * an optional [detail] line, and an optional [badge] count at the end. Its width follows the round screen ([roundRow]).
  *
+ * [detailShort] stands in for [detail] while the row is too narrow for it near the edge.
+ *
  * [height] is a minimum: larger system text makes the row taller. A row without [onClick] is not a button.
- * [onClickLabel] completes the screen reader's "double tap to ...".
+ * [onClickLabel] completes the screen reader's "double tap to ...". [keepAtBottom]: always at full strength at the bottom.
  */
 @Composable
 fun PillRow(
     title: String,
     modifier: Modifier = Modifier,
     detail: String? = null,
+    detailShort: String? = null,
     colors: PillColors = PillColors.Dark,
     @DrawableRes icon: Int? = null,
     iconTint: Color? = null,
@@ -91,6 +98,7 @@ fun PillRow(
     titleStyle: TextStyle = WatchType.RowTitle,
     detailStyle: TextStyle = WatchType.RowDetail,
     detailLines: Int = 2,
+    keepAtBottom: Boolean = false,
     onClickLabel: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
@@ -100,8 +108,8 @@ fun PillRow(
     val edge = if (colors.border != null) 0.5.dp else 0.dp
     val fit = remember { RowFit() }
     Row(
-        modifier = modifier.pill(c, corner, height, onClickLabel, onClick, fit)
-            .padding(start = edge + if (icon != null || leading != null) 7.dp else 12.dp, end = edge + 10.dp, top = 4.dp, bottom = 4.dp),
+        modifier = modifier.pill(c, corner, height, onClickLabel, onClick, fit, keepAtBottom)
+            .padding(start = edge + if (icon != null || leading != null) 7.dp else 12.dp, end = edge + if (badge != null) 10.dp else 6.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -110,9 +118,12 @@ fun PillRow(
             // 28 px icon in the 52 px circle, 25 px in the 48 px one.
             IconBubble(icon, size = bubble, iconSize = if (bubble < 26.dp) 12.5.dp else 14.dp, fill = c.bubble, tint = if (ambient) c.icon else iconTint ?: c.icon)
         }
-        RowTexts(fit, Modifier.weight(1f)) {
+        val short = detailShort?.takeIf { !detail.isNullOrEmpty() && it.isNotEmpty() && it != detail }
+        RowTexts(fit, Modifier.weight(1f), hasShort = short != null) {
             Text(title, style = titleStyle, color = c.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (!detail.isNullOrEmpty()) Text(detail, style = detailStyle, color = c.detail, maxLines = detailLines, overflow = TextOverflow.Ellipsis)
+            // A screen reader still gets all of it.
+            if (short != null) Text(short, Modifier.clearAndSetSemantics { this.text = AnnotatedString(detail.orEmpty()) }, style = detailStyle, color = c.detail, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (badge != null) CountBadge(badge)
     }
@@ -131,20 +142,24 @@ fun PillButton(
     onClick: () -> Unit,
 ) {
     val c = colors.shown(LocalAmbient.current)
+    val fit = remember { RowFit() }
+    val need = remember(height, icon != null) { NeedsRoom(ButtonNeed(height / 2, if (icon != null) 35.dp else 16.dp, fit)) }
     Row(
-        modifier = modifier.pill(c, height / 2, height, onClickLabel, onClick).padding(horizontal = 10.dp, vertical = 4.dp),
+        modifier = modifier.then(need).pill(c, height / 2, height, onClickLabel, onClick, fit).padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
     ) {
         if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(14.dp), tint = c.title)
-        Text(text, Modifier.weight(1f, fill = false), style = style, color = c.title, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        RowTexts(fit, Modifier.weight(1f, fill = false)) {
+            Text(text, style = style, color = c.title, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 
 @Composable
-private fun Modifier.pill(c: PillColors, corner: Dp, height: Dp, onClickLabel: String?, onClick: (() -> Unit)?, fit: RowFit? = null): Modifier {
+private fun Modifier.pill(c: PillColors, corner: Dp, height: Dp, onClickLabel: String?, onClick: (() -> Unit)?, fit: RowFit, keepAtBottom: Boolean = false): Modifier {
     val shape = RoundedCornerShape(corner)
-    var m = this.roundRow(corner, fit).fillMaxWidth().heightIn(min = height).clip(shape).background(c.fill)
+    var m = this.roundRow(corner, fit, keepAtBottom).fillMaxWidth().heightIn(min = height).clip(shape).background(c.fill)
     if (c.border != null) m = m.border(BorderStroke(0.5.dp, c.border), shape)
     return if (onClick == null) m.semantics(mergeDescendants = true) {}
     else m.clickable(onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
@@ -249,7 +264,10 @@ fun StatusText(
     sidePadding: Dp = 20.dp,
 ) = StatusText(AnnotatedString(text), modifier, style, color, sidePadding)
 
-/** The same for text with a word in bold ("Does not call emergency services"). */
+/**
+ * The same for text with a word in bold ("Does not call emergency services"). Line breaks in the text are the boards';
+ * they hold as long as every line fits, otherwise (large system text) the text finds its own, evenly filled, lines.
+ */
 @Composable
 fun StatusText(
     text: AnnotatedString,
@@ -258,11 +276,24 @@ fun StatusText(
     color: Color = WatchColors.TextSoft,
     sidePadding: Dp = 20.dp,
 ) {
+    val need = remember { TextNeed() }
+    val room = LocalConfiguration.current.screenWidthDp.dp - sidePadding * 2
+    val asDrawn = '\n' !in text.text || fitsLineByLine(text, style, room)
     Text(
-        text,
-        modifier = modifier.edgeFade().fillMaxWidth().padding(horizontal = sidePadding),
-        style = style,
+        if (asDrawn) text else remember(text) { AnnotatedString(text.text.replace('\n', ' '), text.spanStyles) },
+        modifier = modifier.then(remember(need) { NeedsRoom(need) }).edgeFade().fillMaxWidth().padding(horizontal = sidePadding),
+        style = if (asDrawn && '\n' in text.text) style else style.copy(lineBreak = LineBreak.Heading),
         color = color,
         textAlign = TextAlign.Center,
+        onTextLayout = { need.lines = it },
     )
+}
+
+@Composable
+private fun fitsLineByLine(text: AnnotatedString, style: TextStyle, room: Dp): Boolean {
+    val measurer = rememberTextMeasurer(cacheSize = 1)
+    val density = LocalDensity.current
+    return remember(text, style, room, density) {
+        measurer.measure(text, style, softWrap = false).size.width <= with(density) { room.toPx() }
+    }
 }
