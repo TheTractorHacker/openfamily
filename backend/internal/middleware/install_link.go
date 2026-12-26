@@ -56,8 +56,8 @@ func SessionSignedOut(ctx context.Context, pool *pgxpool.Pool, userID, sid strin
 // signing out a session can also stop that phone's reporting. The caller names
 // its own device and install and holds a live sign-in, so a suspended reporting
 // key becomes valid again here: this is how a phone resumes after its owner
-// typed the password. The sign-in is re-checked in the statement, so a request
-// racing a revocation cannot undo it.
+// typed the password. The sign-in is re-checked and locked in the statement, so a
+// request racing a revocation cannot undo it.
 func LinkDeviceInstall(ctx context.Context, pool *pgxpool.Pool, userID, deviceID, installID, sid string) error {
 	if deviceID == "" || installID == "" || sid == "" {
 		return nil
@@ -67,7 +67,7 @@ func LinkDeviceInstall(ctx context.Context, pool *pgxpool.Pool, userID, deviceID
 		WHERE id = $2::uuid AND user_id = $1
 		  AND (install_id <> $3 OR ingest_key_suspended_at IS NOT NULL)
 		  AND EXISTS (SELECT 1 FROM refresh_sessions
-		              WHERE family_id = $4 AND user_id = $1 AND revoked_at IS NULL)`,
+		              WHERE family_id = $4 AND user_id = $1 AND revoked_at IS NULL FOR SHARE)`,
 		userID, deviceID, installID, sid)
 	return err
 }

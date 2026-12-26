@@ -223,19 +223,25 @@ func (s *Server) Login(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// A second factor cannot come from a saved password, so somebody is there.
-	if !user.TOTPEnabled {
-		refused, err := s.savedPasswordRefused(r.Context(), user.ID, installIDHeader(r), req.SignIn)
-		if err != nil {
-			writeError(w, http.StatusServiceUnavailable, "temporarily unavailable")
-			return
+	mode := req.SignIn
+	if user.TOTPEnabled {
+		// A second factor cannot come from a saved password, so somebody is there.
+		mode = signInTyped
+	}
+	jti, refused, err := s.openSession(r, user, mode)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "temporarily unavailable")
+		return
+	}
+	if refused {
+		s.logAudit(r.Context(), user.ID, "", "auth.login_refused",
+			"automatic sign-in refused: this phone was signed out and needs the password typed", clientIP(r))
+		msg := signedOutMessage
+		if mode == "" {
+			msg = signedOutUpdateMessage
 		}
-		if refused {
-			s.logAudit(r.Context(), user.ID, "", "auth.login_refused",
-				"automatic sign-in refused: this phone was signed out and needs the password typed", clientIP(r))
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": signedOutMessage, "code": codeSignedOut})
-			return
-		}
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": msg, "code": codeSignedOut})
+		return
 	}
 
 	familyID := ""
@@ -244,17 +250,6 @@ func (s *Server) Login(w http.ResponseWriter, r *http.Request) {
 	}
 	s.loginSucceeded(emailKey)
 	s.logAudit(r.Context(), user.ID, familyID, "auth.login", "login for "+user.Email, clientIP(r))
-	jti, err := newTokenID()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to issue refresh token")
-		return
-	}
-	if err := s.refreshSessions().Create(r.Context(), user.ID, jti, time.Now().Add(s.TM.RefreshTTL())); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to issue refresh token")
-		return
-	}
-	s.tagSession(r, jti)
-	s.tagSessionClient(r, user.ID, jti)
 	// Opportunistic cleanup of long-expired rows; never blocks login.
 	go func() { _ = s.refreshSessions().Purge(context.Background()) }()
 	amr := ""
@@ -279,6 +274,10 @@ func (s *Server) Refresh(w http.ResponseWriter, r *http.Request) {
 	claims, err := s.TM.Parse(req.RefreshToken, auth.RefreshToken)
 	if err != nil {
 		s.logAudit(r.Context(), "", "", "auth.refresh_failed", "invalid refresh token", clientIP(r))
+		if old, err := s.TM.ParseExpired(req.RefreshToken, auth.RefreshToken); err == nil {
+			s.refuseRefresh(w, r, old.UserID, old.ID) // genuine, only too old
+			return
+		}
 		writeError(w, http.StatusUnauthorized, "invalid refresh token")
 		return
 	}
@@ -340,7 +339,7 @@ func (s *Server) Refresh(w http.ResponseWriter, r *http.Request) {
 		s.refuseRefresh(w, r, user.ID, claims.ID)
 		return
 	case refreshRejected:
-		writeError(w, http.StatusUnauthorized, "invalid refresh token")
+		s.refuseRefresh(w, r, user.ID, claims.ID)
 		return
 	default:
 		writeError(w, http.StatusInternalServerError, "failed to rotate refresh token")
@@ -441,8 +440,14 @@ func (s *Server) mintTokens(w http.ResponseWriter, user models.User, refreshJTI,
 		familyID = *user.FamilyID
 	}
 	sid := ""
-	if s.Pool != nil && refreshJTI != "" {
-		_ = s.Pool.QueryRow(context.Background(), `SELECT family_id FROM refresh_sessions WHERE jti = $1`, refreshJTI).Scan(&sid)
+	if s.Pool != nil {
+		// Never a token without its sign-in: signing that out would not stop it.
+		// Asking again is safe, also for a refresh (see refreshIdempotentWindow).
+		if err := s.Pool.QueryRow(context.Background(), `
+			SELECT family_id FROM refresh_sessions WHERE jti = $1`, refreshJTI).Scan(&sid); err != nil || sid == "" {
+			writeError(w, http.StatusServiceUnavailable, "temporarily unavailable")
+			return tokenPair{}, false
+		}
 	}
 	access, err := s.TM.IssueAccessSession(user.ID, familyID, user.TokenVersion, amr, sid)
 	if err != nil {

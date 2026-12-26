@@ -271,7 +271,7 @@ func (s *Server) ChangeMyPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.revokeIngestKeys(r.Context(), claims.UserID); err != nil {
+	if err := s.cutOffPhones(r.Context(), claims.UserID); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to revoke device keys")
 		return
 	}

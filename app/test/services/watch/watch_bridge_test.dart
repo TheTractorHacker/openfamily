@@ -415,6 +415,31 @@ void main() {
       expect(a.calls, <String>['sos', 'sos']);
     });
 
+    test('a failed SOS can be retried at once and never answers "just sent"', () async {
+      await make();
+      a.failWith = Exception('offline');
+      await t.onCommand!(command('sos', id: 's1'));
+      now = now.add(const Duration(seconds: 5));
+      await t.onCommand!(command('sos', id: 's2', at: now));
+      expect(a.calls, <String>['sos', 'sos']);
+      await settle();
+      final Map<String, dynamic> r = lastPublished()['lastCommand'] as Map<String, dynamic>;
+      expect(r['id'], 's2');
+      expect(r['ok'], false);
+    });
+
+    test('a second press while the first SOS is failing reports the failure', () async {
+      await make();
+      a.failWith = Exception('offline');
+      final Future<void> first = t.onCommand!(command('sos', id: 's1'));
+      final Future<void> second = t.onCommand!(command('sos', id: 's2'));
+      await Future.wait(<Future<void>>[first, second]);
+      await settle();
+      expect(a.calls, <String>['sos']);
+      final Map<String, dynamic> r = lastPublished()['lastCommand'] as Map<String, dynamic>;
+      expect(r['ok'], false);
+    });
+
     test('same non-SOS command twice within 2 s is throttled', () async {
       await make();
       await t.onCommand!(command('pause', arg: '15', id: 'p1'));

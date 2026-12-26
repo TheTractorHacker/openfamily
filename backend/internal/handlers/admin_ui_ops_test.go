@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/TheTractorHacker/openfamily/backend/internal/auth"
 	"github.com/TheTractorHacker/openfamily/backend/internal/middleware"
@@ -28,6 +29,15 @@ func callAs(t *testing.T, h http.Handler, method, path, uid, fam string, body an
 	var out map[string]any
 	_ = json.Unmarshal(w.Body.Bytes(), &out)
 	return w.Code, out
+}
+
+func tagClient(t *testing.T, fx *alertFixture, r *http.Request, jti string) {
+	t.Helper()
+	if err := fx.srv.withSignInLock(r.Context(), fx.c, func(tx pgx.Tx) error {
+		return tagSessionClient(r, tx, fx.c, jti, fx.srv.loadSecuritySettings(r.Context()).MaxSessionsPerUser)
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestRegisterDeviceReusesRow(t *testing.T) {
@@ -202,7 +212,7 @@ func TestLoginReplacesSameInstallAndSweepsIdle(t *testing.T) {
 		if install != "" {
 			req.Header.Set("X-Install-Id", install)
 		}
-		fx.srv.tagSessionClient(req, fx.c, jti)
+		tagClient(t, fx, req, jti)
 	}
 	login("hy-1", "install-phone-1")
 	login("hy-2", "install-phone-2")
@@ -281,7 +291,7 @@ func TestRevocationCoversRotatedFamilies(t *testing.T) {
 	_ = store.Create(ctx, fx.c, "rf-D", exp)
 	req := httptest.NewRequest("POST", "/auth/login", nil)
 	req.Header.Set("X-Install-Id", "rotated-install")
-	fx.srv.tagSessionClient(req, fx.c, "rf-D")
+	tagClient(t, fx, req, "rf-D")
 	if n := activeRows("rf-A"); n != 0 {
 		t.Fatalf("family A still has %d live rows after replacement", n)
 	}

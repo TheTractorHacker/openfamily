@@ -83,7 +83,7 @@ func (s *Server) staleWakeCandidates(ctx context.Context, now time.Time) ([]stal
 	var active int
 	if err := s.Pool.QueryRow(ctx, `
 		SELECT count(*) FROM devices d
-		WHERE d.platform = 'android' AND (d.hidden_at IS NULL OR d.last_seen > d.hidden_at)
+		WHERE d.platform = 'android' AND d.ingest_key_suspended_at IS NULL AND (d.hidden_at IS NULL OR d.last_seen > d.hidden_at)
 		  AND d.last_seen > $1 AND (d.push_transport = 'direct' OR COALESCE(d.unifiedpush_endpoint, '') <> '')`,
 		now.Add(-staleWakeGiveUp)).Scan(&active); err != nil {
 		return nil, 0, err
@@ -91,7 +91,7 @@ func (s *Server) staleWakeCandidates(ctx context.Context, now time.Time) ([]stal
 	rows, err := s.Pool.Query(ctx, `
 		SELECT d.id::text, d.user_id::text, d.push_transport, COALESCE(d.unifiedpush_endpoint, '')
 		FROM devices d
-		WHERE d.platform = 'android'
+		WHERE d.platform = 'android' AND d.ingest_key_suspended_at IS NULL
 		  AND (d.hidden_at IS NULL OR d.last_seen > d.hidden_at)
 		  AND d.last_seen < $1 AND d.last_seen > $2
 		  AND (d.push_transport = 'direct' OR COALESCE(d.unifiedpush_endpoint, '') <> '')
@@ -99,7 +99,7 @@ func (s *Server) staleWakeCandidates(ctx context.Context, now time.Time) ([]stal
 		  AND (d.last_stale_wake_at IS NULL OR d.last_seen > d.last_stale_wake_at OR d.stale_wake_count < $4)
 		  AND (d.stale_wake_day_start IS NULL OR d.stale_wake_day_start < $6 OR d.stale_wake_day_count < $7)
 		  AND d.id = (SELECT n.id FROM devices n
-		              WHERE n.user_id = d.user_id AND n.platform = 'android'
+		              WHERE n.user_id = d.user_id AND n.platform = 'android' AND n.ingest_key_suspended_at IS NULL
 		                AND (n.hidden_at IS NULL OR n.last_seen > n.hidden_at)
 		              ORDER BY n.last_seen DESC NULLS LAST, n.created_at DESC LIMIT 1)
 		  AND EXISTS (SELECT 1 FROM live_circle_members m WHERE m.user_id = d.user_id AND m.sharing_enabled)

@@ -6,6 +6,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/TheTractorHacker/openfamily/backend/internal/auth"
+	"github.com/TheTractorHacker/openfamily/backend/internal/middleware"
 	"github.com/coder/websocket"
 )
 
@@ -360,8 +362,10 @@ func (h *hub) disconnectSession(userID, sid string) {
 	}
 }
 
-// dropSessionSockets is the Server-level, nil-hub-safe wrapper.
+// dropSessionSockets closes the live sockets and the direct push streams opened
+// with a token of one sign-in. Safe without a hub or a push broker.
 func (s *Server) dropSessionSockets(userID, sid string) {
+	s.Direct.CloseSession(userID, sid)
 	if s.hub != nil {
 		s.hub.disconnectSession(userID, sid)
 	}
@@ -386,6 +390,14 @@ func (s *Server) wsSessionValid(ctx context.Context, c *wsClient) (bool, error) 
 		return false, err
 	}
 	return alive, nil
+}
+
+// socketStillAllowed looks again, right after a socket was registered, whether its
+// token is still good: a sign-out between authentication and registration found no
+// socket to close. A failed lookup counts as no: the app connects again.
+func (s *Server) socketStillAllowed(ctx context.Context, claims *auth.Claims) bool {
+	out, err := middleware.SessionSignedOut(ctx, s.Pool, claims.UserID, claims.SessionID)
+	return err == nil && !out && s.tokenVersionMatches(ctx, claims.UserID, claims.TokenVersion)
 }
 
 // disconnectUser closes every socket (family-scoped and platform-admin) that

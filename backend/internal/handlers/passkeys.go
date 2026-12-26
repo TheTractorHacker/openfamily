@@ -371,18 +371,12 @@ func (s *Server) PasskeyLoginFinish(w http.ResponseWriter, r *http.Request) {
 	if user.FamilyID != nil {
 		familyID = *user.FamilyID
 	}
-	s.logAudit(r.Context(), user.ID, familyID, "auth.login", "passkey login for "+user.Email, clientIP(r))
-	jti, err := newTokenID()
+	jti, _, err := s.openSession(r, user, signInTyped) // a passkey needs a person
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to issue refresh token")
+		writeError(w, http.StatusServiceUnavailable, "temporarily unavailable")
 		return
 	}
-	if err := s.refreshSessions().Create(r.Context(), user.ID, jti, time.Now().Add(s.TM.RefreshTTL())); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to issue refresh token")
-		return
-	}
-	s.tagSession(r, jti)
-	s.tagSessionClient(r, user.ID, jti)
+	s.logAudit(r.Context(), user.ID, familyID, "auth.login", "passkey login for "+user.Email, clientIP(r))
 	s.issueTokens(w, user, jti, "") // no amr: admin MFA still needs a TOTP session
 }
 

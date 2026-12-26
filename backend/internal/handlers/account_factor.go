@@ -186,7 +186,9 @@ func (s *Server) stepUp(w http.ResponseWriter, r *http.Request, userID, password
 
 // revokeAllSessions revokes every refresh-token family of the user.
 func (s *Server) revokeAllSessions(ctx context.Context, userID string) error {
-	_, err := s.Pool.Exec(ctx,
-		`UPDATE refresh_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, userID)
-	return err
+	return s.withSignInLock(ctx, userID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx,
+			`UPDATE refresh_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, userID)
+		return err
+	})
 }

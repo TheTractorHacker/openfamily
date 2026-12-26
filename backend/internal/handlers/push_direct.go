@@ -94,6 +94,7 @@ func (s *Server) directDeviceIDs(ctx context.Context, userID string) []string {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT id FROM devices
 		WHERE user_id = $1 AND platform = 'android' AND push_transport = 'direct'
+		  AND ingest_key_suspended_at IS NULL
 		ORDER BY last_seen DESC NULLS LAST, created_at DESC`, userID)
 	if err != nil {
 		slog.Warn("direct push: list devices", "err", err)
@@ -172,23 +173,26 @@ func (s *Server) pushDevice(w http.ResponseWriter, r *http.Request, named string
 }
 
 // pushCredentialValid re-checks, mid-stream, that the credentials the stream
-// was opened with are still good: device exists, token version unchanged
-// (bearer) or ingest key still present, matching and unexpired (device key).
-func (s *Server) pushCredentialValid(ctx context.Context, userID, deviceID string, bearerVersion *int, bearerExp *time.Time, presentedKey string) bool {
+// was opened with are still good: device exists, token version unchanged and
+// sign-in not ended by a person (bearer) or ingest key still present, matching and unexpired (device key).
+func (s *Server) pushCredentialValid(ctx context.Context, userID, deviceID, sessionID string, bearerVersion *int, bearerExp *time.Time, presentedKey string) bool {
 	var version int
 	var keyHash *string
 	var keyExp *time.Time
+	var signedOut bool
 	err := s.Pool.QueryRow(ctx, `
-		SELECT u.token_version, CASE WHEN d.ingest_key_suspended_at IS NULL THEN d.ingest_key_hash END, d.ingest_key_expires_at
+		SELECT u.token_version, CASE WHEN d.ingest_key_suspended_at IS NULL THEN d.ingest_key_hash END, d.ingest_key_expires_at,
+		       EXISTS (SELECT 1 FROM refresh_sessions rs
+		               WHERE rs.family_id = $3 AND rs.user_id = d.user_id AND rs.ended_by IS NOT NULL)
 		FROM devices d JOIN users u ON u.id = d.user_id
-		WHERE d.id::text = $1 AND d.user_id::text = $2`, deviceID, userID).Scan(&version, &keyHash, &keyExp)
+		WHERE d.id::text = $1 AND d.user_id::text = $2`, deviceID, userID, sessionID).Scan(&version, &keyHash, &keyExp, &signedOut)
 	if err != nil {
 		// A transient DB error must not drop a healthy stream; "no rows" does.
 		return !errors.Is(err, pgx.ErrNoRows)
 	}
 	now := time.Now()
 	if bearerVersion != nil {
-		if version != *bearerVersion || (bearerExp != nil && !now.Before(*bearerExp)) {
+		if signedOut || version != *bearerVersion || (bearerExp != nil && !now.Before(*bearerExp)) {
 			return false
 		}
 		return true
@@ -230,10 +234,11 @@ func (s *Server) PushStream(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.ClaimsFromContext(r.Context())
 	var bearerVersion *int
 	var bearerExp *time.Time
-	var presentedKey string
+	var presentedKey, sessionID string
 	if middleware.DeviceIDFromContext(r.Context()) == "" {
 		v := claims.TokenVersion
 		bearerVersion = &v
+		sessionID = claims.SessionID
 		if claims.ExpiresAt != nil {
 			t := claims.ExpiresAt.Time
 			bearerExp = &t
@@ -242,13 +247,19 @@ func (s *Server) PushStream(w http.ResponseWriter, r *http.Request) {
 		presentedKey = k
 	}
 
-	conn, err := s.Direct.Connect(userID, deviceID)
+	conn, err := s.Direct.ConnectSession(userID, deviceID, sessionID)
 	if err != nil {
 		w.Header().Set("Retry-After", "60")
 		writeError(w, http.StatusTooManyRequests, "too many direct push connections")
 		return
 	}
 	defer conn.Close()
+	// A sign-out between authentication and the line above found no stream to
+	// close; look again now that it would.
+	if !s.pushCredentialValid(r.Context(), userID, deviceID, sessionID, bearerVersion, bearerExp, presentedKey) {
+		writeError(w, http.StatusUnauthorized, "invalid or expired token")
+		return
+	}
 
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
@@ -336,7 +347,7 @@ func (s *Server) PushStream(w http.ResponseWriter, r *http.Request) {
 			}
 			s.Direct.TouchSeen(ctx, deviceID)
 		case <-rv.C:
-			if !s.pushCredentialValid(ctx, userID, deviceID, bearerVersion, bearerExp, presentedKey) {
+			if !s.pushCredentialValid(ctx, userID, deviceID, sessionID, bearerVersion, bearerExp, presentedKey) {
 				write("event: bye\ndata: {\"reason\":\"revoked\"}\n\n")
 				return
 			}

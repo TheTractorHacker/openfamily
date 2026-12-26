@@ -236,6 +236,9 @@ func (s *Server) Stream(w http.ResponseWriter, r *http.Request) {
 		s.hub.unregister(c.familyID, c)
 		c.close()
 	}()
+	if !s.socketStillAllowed(ctx, claims) {
+		return
+	}
 
 	// Welcome frame confirms the authenticated identity.
 	welcome, err := json.Marshal(map[string]string{"type": "welcome", "user_id": claims.UserID})

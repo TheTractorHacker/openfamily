@@ -239,9 +239,7 @@ func (s *Server) pushUsersRender(ctx context.Context, userIDs []string, render p
 		SELECT d.user_id, d.platform, d.push_token, d.unifiedpush_endpoint, d.id, d.push_transport
 		FROM devices d
 		WHERE d.user_id = ANY($1::uuid[])
-		  AND ((d.platform = 'ios' AND d.push_token IS NOT NULL AND d.push_token <> '')
-		       OR (d.platform = 'android' AND d.unifiedpush_endpoint IS NOT NULL AND d.unifiedpush_endpoint <> '')
-		       OR (d.platform = 'android' AND d.push_transport = 'direct'))`, userIDs)
+		  AND `+pushCapableDeviceSQL, userIDs)
 	if err != nil {
 		slog.Error("checkin: list devices", "err", err)
 		return 0, 0

@@ -208,6 +208,10 @@ func TestAccountFlowsPG(t *testing.T) {
 		if _, err := s.redeemResetCode(ctx, "nobody@example.com", code, "new-password-1"); err != errBadResetCode {
 			t.Fatalf("unknown email: %v", err)
 		}
+		// The old password again would unlock phones that saved it; the code survives.
+		if _, err := s.redeemResetCode(ctx, email, code, "old-password-1"); err != errSamePassword {
+			t.Fatalf("same password: %v", err)
+		}
 		if id, err := s.redeemResetCode(ctx, email, code, "new-password-1"); err != nil || id != uid {
 			t.Fatalf("redeem: %v %q", err, id)
 		}
