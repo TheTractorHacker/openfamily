@@ -6,6 +6,8 @@ import '../services/battery_optimization_service.dart';
 import '../services/onboarding_service.dart';
 import '../services/permission_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/ds/ds.dart';
+import '../widgets/onboarding_ui.dart';
 import 'create_circle_screen.dart';
 import 'invite_screen.dart';
 import 'join_circle_screen.dart';
@@ -96,15 +98,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       (override ?? d)();
 
   List<_PageData> _pages() => <_PageData>[
-        _PageData(
-          icon: Icons.family_restroom,
+        const _PageData(
+          icon: OrbIcons.home,
           title: 'Welcome to Orbitly',
           body: 'Orbitly helps the people in your circles see where everyone is and keep '
               'each other safe.\n\nYour location goes only to your own server '
               'and the circle you choose to share with. No one else sees it.',
         ),
         _PageData(
-          icon: Icons.my_location,
+          icon: OrbIcons.pin,
           title: 'Share your location',
           body: 'Choose precise location, and when asked, "Allow all the '
               'time". That lets Orbitly keep your place up to date in the '
@@ -113,7 +115,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           actions: <_Action>[
             _Action(
               'Allow location',
-              Icons.location_on_outlined,
+              OrbIcons.pin,
               () => _run(
                 widget.requestLocation,
                 () => PermissionService.request(OnboardingPermission.location)
@@ -123,7 +125,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ],
         ),
         _PageData(
-          icon: Icons.notifications_active_outlined,
+          icon: OrbIcons.bell,
           title: 'Alerts and background updates',
           body: 'Turn on notifications to hear about check-ins, arrivals and '
               'emergencies. On Android, also let Orbitly run freely in the '
@@ -132,7 +134,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           actions: <_Action>[
             _Action(
               'Allow notifications',
-              Icons.notifications_outlined,
+              OrbIcons.bell,
               () => _run(
                 widget.requestNotifications,
                 () => PermissionService.request(
@@ -144,7 +146,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 BatteryOptimizationService.isSupported)
               _Action(
                 'Background updates',
-                Icons.battery_alert_outlined,
+                OrbIcons.battery,
                 () => _run(
                   widget.openBatterySettings,
                   () => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => const KeepAliveScreen())),
@@ -153,34 +155,35 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ],
         ),
         _PageData(
-          icon: Icons.groups_outlined,
+          icon: OrbIcons.people,
           title: 'Your circle',
           body: 'A circle is the group of people you share with. Create one, '
               'or join one with an invite code or QR code. Then invite '
               'someone so they can share back.',
+          list: true,
           actions: <_Action>[
             _Action(
               'Create a circle',
-              Icons.add_circle_outline,
+              OrbIcons.plus,
               () async =>
                   (widget.openCreate ?? () => _push(const CreateCircleScreen()))(),
             ),
             _Action(
               'Join with a code',
-              Icons.qr_code_scanner,
+              OrbIcons.qr,
               () async =>
                   (widget.openJoin ?? () => _push(const JoinCircleScreen()))(),
             ),
             _Action(
               'Invite someone',
-              Icons.person_add_alt_1_outlined,
+              OrbIcons.personAdd,
               () async =>
                   (widget.openInvite ?? () => _push(const InviteScreen()))(),
             ),
           ],
         ),
-        _PageData(
-          icon: Icons.health_and_safety_outlined,
+        const _PageData(
+          icon: OrbIcons.shieldCheck,
           title: 'Check in and get help',
           body: 'Tap the + button on the map and choose Check In to let your '
               'circle know you are okay. In an emergency, open the Safety tab '
@@ -193,62 +196,40 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   Widget build(BuildContext context) {
     final List<_PageData> pages = _pages();
     final bool last = _page == _count - 1;
-    final ThemeData theme = Theme.of(context);
-    final BrandTheme brand = BrandTheme.of(context);
     return Scaffold(
       body: SafeArea(
-        child: Column(
-          children: <Widget>[
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: Padding(
-                padding: const EdgeInsets.all(8),
-                child: TextButton(
-                  onPressed: _finish,
-                  child: const Text('Skip'),
-                ),
-              ),
-            ),
-            Expanded(
-              child: PageView.builder(
-                controller: _controller,
-                itemCount: _count,
-                onPageChanged: (int i) => setState(() => _page = i),
-                itemBuilder: (BuildContext c, int i) => _PageView(
-                  data: pages[i],
-                  accent: brand.accentInk,
-                ),
-              ),
-            ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+        top: false,
+        bottom: false,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: kContentMaxWidth),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                for (int i = 0; i < _count; i++)
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    margin: const EdgeInsets.symmetric(horizontal: 4),
-                    width: i == _page ? 20 : 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      color: i == _page
-                          ? brand.accentInk
-                          : theme.colorScheme.outlineVariant,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(AppSpace.gutter, dsPageTop(context), AppSpace.gutter, 0),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: DsButton.text(label: 'Skip', padding: AppSpace.md, onPressed: _finish),
                   ),
+                ),
+                Expanded(
+                  child: PageView.builder(
+                    controller: _controller,
+                    itemCount: _count,
+                    onPageChanged: (int i) => setState(() => _page = i),
+                    itemBuilder: (BuildContext c, int i) => _PageView(data: pages[i]),
+                  ),
+                ),
+                const SizedBox(height: AppSpace.sm),
+                Center(child: DsPageDots(count: _count, index: _page)),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(AppSpace.gutter, AppSpace.xl, AppSpace.gutter, dsPageBottom(context)),
+                  child: DsButton(label: last ? 'Done' : 'Next', onPressed: _next),
+                ),
               ],
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: _next,
-                  child: Text(last ? 'Done' : 'Next'),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -268,46 +249,55 @@ class _PageData {
     required this.title,
     required this.body,
     this.actions = const <_Action>[],
+    this.list = false,
   });
   final IconData icon;
   final String title;
   final String body;
   final List<_Action> actions;
+
+  /// The actions go somewhere: a list card with chevrons instead of buttons.
+  final bool list;
 }
 
 class _PageView extends StatelessWidget {
-  const _PageView({required this.data, required this.accent});
+  const _PageView({required this.data});
   final _PageData data;
-  final Color accent;
 
   @override
   Widget build(BuildContext context) {
-    final TextTheme text = Theme.of(context).textTheme;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Icon(data.icon, size: 56, color: accent),
-          const SizedBox(height: 20),
-          Text(data.title, style: text.headlineSmall),
-          const SizedBox(height: 12),
-          Text(data.body, style: text.bodyLarge),
-          const SizedBox(height: 20),
-          for (final _Action a in data.actions)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: a.onTap,
-                  icon: Icon(a.icon),
-                  label: Text(a.label),
+    final DsColors c = DsColors.of(context);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(AppSpace.gutter, 44, AppSpace.gutter, AppSpace.md),
+      children: dsSpaced(<Widget>[
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: DsHeroIcon(data.icon, size: 98, iconSize: 44, round: false),
+        ),
+        const DsGap(24),
+        DsTitle(data.title, style: AppType.pageTitle.copyWith(height: AppType.normalLine)),
+        DsParagraph(data.body),
+        if (data.list)
+          DsRowGroup(
+            metrics: DsRowMetrics.roomy,
+            children: <Widget>[
+              for (final _Action a in data.actions)
+                DsListRow(
+                  title: a.label,
+                  leading: Icon(a.icon, size: 20, color: c.accentInk),
+                  chevron: true,
+                  onTap: a.onTap,
                 ),
-              ),
-            ),
+            ],
+          )
+        else if (data.actions.isNotEmpty) ...<Widget>[
+          const DsGap(20),
+          for (int i = 0; i < data.actions.length; i++) ...<Widget>[
+            if (i > 0) const DsGap(AppSpace.s10),
+            DsButton.secondary(label: data.actions[i].label, icon: data.actions[i].icon, onPressed: data.actions[i].onTap),
+          ],
         ],
-      ),
+      ], AppSpace.md),
     );
   }
 }

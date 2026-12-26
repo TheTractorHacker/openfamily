@@ -13,7 +13,8 @@ import '../services/location_sharing_service.dart';
 import '../services/permission_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
-import 'diagnostics_screen.dart' show DiagCheckCard, statusColor, statusIcon;
+import '../widgets/onboarding_ui.dart';
+import 'diagnostics_screen.dart' show statusLabel;
 
 /// "Keep tracking alive": the settings that decide whether Android lets Orbitly keep reporting with the screen off,
 /// each with its live state and a one-tap fix. Re-checks every time the app comes back from a settings page.
@@ -144,10 +145,16 @@ class _KeepAliveScreenState extends State<KeepAliveScreen> with WidgetsBindingOb
   Widget build(BuildContext context) {
     final ({int fail, int warn}) n = keepAliveCounts(_checks);
     final bool android = _facts?.isAndroid ?? true;
-    return DsPage(
+    final List<DiagCheck> right = <DiagCheck>[
+      for (final DiagCheck c in _checks)
+        if (c.status == DiagStatus.pass && c.fix == null && c.secondaryFix == null) c,
+    ];
+    return DsScreen(
       title: 'Keep tracking alive',
+      backSize: 46,
+      pinActions: false,
       actions: <Widget>[
-        DsPillButton(label: 'Check again', icon: Icons.refresh, onPressed: _busy ? null : _run),
+        DsButton.secondary(label: 'Check again', onPressed: _busy ? null : _run),
       ],
       children: <Widget>[
         if (_busy && _facts == null)
@@ -156,32 +163,111 @@ class _KeepAliveScreenState extends State<KeepAliveScreen> with WidgetsBindingOb
             child: Center(child: CircularProgressIndicator()),
           )
         else if (_failed && _facts == null)
-          const Padding(
+          const DsNotice(
             key: Key('keep-alive-unreadable'),
-            padding: EdgeInsets.all(AppSpace.lg),
-            child: Text('Could not check this phone. Tap "Check again".'),
+            tone: DsNoticeTone.warning,
+            icon: OrbIcons.warningSlim,
+            message: 'Could not check this phone. Tap "Check again".',
           )
         else if (!android)
-          const Padding(
+          const DsNotice(
             key: Key('keep-alive-not-android'),
-            padding: EdgeInsets.all(AppSpace.lg),
-            child: Text('iPhones have no battery or sleep settings to change here. Allow location "Always" for '
-                'Orbitly in the iPhone settings.'),
+            message: 'iPhones have no battery or sleep settings to change here. Allow location "Always" for '
+                'Orbitly in the iPhone settings.',
           )
         else ...<Widget>[
           _Headline(failures: n.fail, warnings: n.warn, verdict: keepAliveVerdict(_checks, _facts ?? DiagFacts(now: DateTime.now().toUtc())), busy: _busy),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(AppSpace.lg, 0, AppSpace.lg, AppSpace.sm),
-            child: Text(
-              'Android decides whether Orbitly may keep reporting when the app is closed. These are the settings '
-              'you control. Orbitly also tries to restart itself, but Android only allows that when these are right.',
-              style: AppType.secondary,
-            ),
+          const DsParagraph(
+            'Android decides whether Orbitly may keep reporting when the app is closed. These are the settings '
+            'you control. Orbitly also tries to restart itself, but Android only allows that when these are right.',
+            small: true,
           ),
-          for (final DiagCheck c in _checks) DiagCheckCard(check: c, onFix: _fix),
-          const SizedBox(key: Key('keep-alive-bottom-pad'), height: AppSpace.xxl),
+          for (final DiagCheck c in _checks)
+            if (!right.contains(c)) _CheckCard(check: c, onFix: _fix),
+          if (right.isNotEmpty) ...<Widget>[
+            const DsSectionHeader('Already right'),
+            DsRowGroup(
+              metrics: DsRowMetrics.event,
+              children: <Widget>[
+                for (final DiagCheck c in right)
+                  MergeSemantics(
+                    child: TileRow(
+                      icon: OrbIcons.check,
+                      done: true,
+                      title: c.title,
+                      subtitle: c.detail,
+                      trailing: _StatusPill(c.status),
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ],
       ],
+    );
+  }
+}
+
+/// Outline, icon and badge tone of a check that needs the user (or, for info, could not be read).
+({Color line, Color accent, IconData icon, DsBadgeTone badge}) _look(DsColors c, DiagStatus s) => switch (s) {
+      DiagStatus.fail => (line: c.dangerBorder, accent: c.dangerAccent, icon: OrbIcons.warningSlim, badge: DsBadgeTone.danger),
+      DiagStatus.warn => (line: c.warningBorder, accent: c.warningAccent, icon: OrbIcons.warningSlim, badge: DsBadgeTone.warning),
+      DiagStatus.info => (line: c.border, accent: c.infoAccent, icon: OrbIcons.infoDot, badge: DsBadgeTone.info),
+      DiagStatus.pass => (line: c.border, accent: c.accentInk, icon: OrbIcons.check, badge: DsBadgeTone.neutral),
+    };
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill(this.status);
+  final DiagStatus status;
+
+  @override
+  Widget build(BuildContext context) => DsBadge(statusLabel(status), tone: _look(DsColors.of(context), status).badge);
+}
+
+/// A check with something to do: what is wrong, in words, and the buttons that open the right place.
+class _CheckCard extends StatelessWidget {
+  const _CheckCard({required this.check, required this.onFix});
+  final DiagCheck check;
+  final Future<void> Function(DiagFixKind) onFix;
+
+  @override
+  Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
+    final ({Color line, Color accent, IconData icon, DsBadgeTone badge}) look = _look(c, check.status);
+    final DiagFix? first = check.fix;
+    final DiagFix? second = check.secondaryFix;
+    return DsSurface(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.s14),
+        decoration: BoxDecoration(
+          color: c.card,
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          border: Border.all(color: look.line),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Icon(look.icon, color: look.accent, size: 20),
+                const SizedBox(width: AppSpace.s10),
+                Expanded(child: Text(check.title, style: AppType.body.copyWith(height: AppType.normalLine, color: c.text))),
+                const SizedBox(width: AppSpace.s10),
+                _StatusPill(check.status),
+              ],
+            ),
+            const SizedBox(height: AppSpace.sm),
+            DsParagraph(check.detail, small: true, color: c.textSecondary),
+            if (first != null || second != null) const SizedBox(height: AppSpace.md),
+            if (first != null)
+              check.status == DiagStatus.fail
+                  ? DsButton(label: first.label, height: 48, fontSize: 14, onPressed: () => onFix(first.kind))
+                  : DsButton.secondary(label: first.label, height: 48, onPressed: () => onFix(first.kind)),
+            if (first != null && second != null) const SizedBox(height: AppSpace.sm),
+            if (second != null) DsButton.secondary(label: second.label, height: 48, onPressed: () => onFix(second.kind)),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -195,11 +281,11 @@ class _Headline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final DiagStatus status = switch (verdict) {
-      KeepAliveVerdict.fail => DiagStatus.fail,
-      KeepAliveVerdict.warn => DiagStatus.warn,
-      KeepAliveVerdict.unread || KeepAliveVerdict.yourCheck => DiagStatus.info,
-      KeepAliveVerdict.ok => DiagStatus.pass,
+    final (DsNoticeTone tone, IconData icon) = switch (verdict) {
+      KeepAliveVerdict.fail => (DsNoticeTone.danger, OrbIcons.warningSlim),
+      KeepAliveVerdict.warn => (DsNoticeTone.warning, OrbIcons.warningSlim),
+      KeepAliveVerdict.unread || KeepAliveVerdict.yourCheck => (DsNoticeTone.info, OrbIcons.infoDot),
+      KeepAliveVerdict.ok => (DsNoticeTone.success, OrbIcons.checkCircle),
     };
     final String headline = switch (verdict) {
       KeepAliveVerdict.ok => 'Orbitly is set up to keep running',
@@ -217,31 +303,36 @@ class _Headline extends StatelessWidget {
       KeepAliveVerdict.unread => 'Tap "Check again". Nothing is confirmed until every row below could be read.',
       _ => counts,
     };
-    final Color c = statusColor(status);
-    return Semantics(
-      container: true,
-      label: '$headline. $sub',
-      child: Container(
-        key: const Key('keep-alive-headline'),
-        margin: const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.md),
-        padding: const EdgeInsets.all(AppSpace.lg),
-        decoration: BoxDecoration(
-          color: c.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(AppRadius.md),
-        ),
+    final DsColors c = DsColors.of(context);
+    final Color accent = switch (tone) {
+      DsNoticeTone.danger => c.dangerAccent,
+      DsNoticeTone.warning => c.warningAccent,
+      DsNoticeTone.info => c.infoAccent,
+      _ => c.accentInk,
+    };
+    return DsNotice(
+      key: const Key('keep-alive-headline'),
+      tone: tone,
+      showIcon: false,
+      live: true,
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.s14),
+      child: MergeSemantics(
         child: Row(
           children: <Widget>[
-            busy
-                ? const SizedBox(width: 32, height: 32, child: CircularProgressIndicator(strokeWidth: 3))
-                : Icon(statusIcon(status), size: 32, color: c),
+            SizedBox(
+              width: 26,
+              height: 26,
+              child: busy
+                  ? CircularProgressIndicator(strokeWidth: 3, color: accent)
+                  : Icon(icon, size: 26, color: accent),
+            ),
             const SizedBox(width: AppSpace.md),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Text(headline, style: AppType.headline),
-                  const SizedBox(height: 2),
-                  Text(sub),
+                  Text(headline, style: const TextStyle(fontSize: 16, height: 20 / 16, fontWeight: FontWeight.w700)),
+                  Text(sub, style: const TextStyle(height: 16 / 13)),
                 ],
               ),
             ),

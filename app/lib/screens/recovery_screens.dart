@@ -10,6 +10,7 @@ import '../services/e2ee/e2ee_service.dart';
 import '../services/e2ee/e2ee_vault.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/onboarding_ui.dart';
 import 'security_widgets.dart';
 
 /// Shows the 24-word recovery phrase once, with a 3-word confirmation quiz.
@@ -94,109 +95,170 @@ class _RecoverySetupScreenState extends State<RecoverySetupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Recovery phrase')),
-      body: SafeArea(child: ListView(padding: const EdgeInsets.all(AppSpace.xl), children: _content())),
+    return DsScreen(
+      title: 'Recovery phrase',
+      backSize: 46,
+      topGap: _step == _Step.words ? 12 : 20,
+      listKey: ValueKey<_Step>(_step),
+      actions: _actions(),
+      children: _content(),
     );
   }
+
+  List<Widget> _actions() => switch (_step) {
+        _Step.intro => <Widget>[
+            DsButton(
+              label: 'Show my 24 words',
+              onPressed: (_usePass && _pass.text.length < 8 && _pass.text.isNotEmpty) ? null : _show,
+            ),
+          ],
+        _Step.words => <Widget>[
+            DsButton(label: 'I wrote them down', onPressed: () => setState(() => _step = _Step.quiz)),
+          ],
+        _Step.quiz => <Widget>[
+            DsButton(label: 'Confirm and finish', onPressed: _check),
+            DsButton.secondary(label: 'Show the words again', onPressed: () => setState(() => _step = _Step.words)),
+          ],
+        _Step.working => const <Widget>[],
+        _Step.done => <Widget>[DsButton(label: 'Done', onPressed: () => Navigator.of(context).pop())],
+      };
 
   List<Widget> _content() {
     switch (_step) {
       case _Step.intro:
         return <Widget>[
-          const Text('A way back to your encrypted circles', style: AppType.headline),
-          const SizedBox(height: AppSpace.sm),
-          const Text(
+          const DsTitle('A way back to your encrypted circles'),
+          const DsParagraph(
             'If you lose this phone, the 24 words let a new phone read your private circles again. '
             'The words are made on this phone and are shown once. They are never uploaded, never '
             'stored, and the server only receives a public key derived from them.',
           ),
-          const SizedBox(height: AppSpace.md),
-          const Text(
-            'Anyone who finds the words (and your passphrase, if you set one) can take over your '
-            'encrypted identity. Keep them on paper, somewhere private. If you lose every phone AND '
-            'the words, your encrypted data cannot be recovered by anyone, including the server operator.',
+          const DsNotice(
+            tone: DsNoticeTone.warning,
+            icon: OrbIcons.warningSlim,
+            message: 'Anyone who finds the words (and your passphrase, if you set one) can take over your '
+                'encrypted identity. Keep them on paper, somewhere private. If you lose every phone AND '
+                'the words, your encrypted data cannot be recovered by anyone, including the server operator.',
           ),
-          const SizedBox(height: AppSpace.lg),
-          SwitchListTile(
-            title: const Text('Add an optional passphrase'),
-            subtitle: const Text('A second secret you must remember. Slower to unlock on purpose.'),
-            value: _usePass,
-            onChanged: (bool v) => setState(() => _usePass = v),
+          DsCard(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.s14),
+            child: ToggleHead(
+              title: 'Add an optional passphrase',
+              subtitle: 'A second secret you must remember. Slower to unlock on purpose.',
+              titleSize: 14,
+              value: _usePass,
+              onChanged: (bool v) => setState(() => _usePass = v),
+            ),
           ),
           if (_usePass)
-            TextField(
+            DsTextField(
               controller: _pass,
-              obscureText: true,
-              enableSuggestions: false,
-              autocorrect: false,
-              decoration: const InputDecoration(labelText: 'Passphrase', helperText: 'Use letters and digits; you will need it exactly as typed.'),
+              label: 'Passphrase',
+              obscure: true,
+              helper: 'Use letters and digits; you will need it exactly as typed.',
+              onChanged: (_) => setState(() {}),
             ),
-          const SizedBox(height: AppSpace.lg),
-          DsPillButton(
-            label: 'Show my 24 words',
-            icon: Icons.visibility,
-            onPressed: (_usePass && _pass.text.length < 8 && _pass.text.isNotEmpty) ? null : _show,
-          ),
         ];
       case _Step.words:
         return <Widget>[
-          const Text('Write these 24 words down, in order', style: AppType.headline),
-          const SizedBox(height: AppSpace.sm),
-          const Text('Screenshots are blocked on this screen. Do not photograph it or type it into a note app.'),
-          const SizedBox(height: AppSpace.md),
-          Wrap(spacing: AppSpace.sm, runSpacing: AppSpace.sm, children: <Widget>[
-            for (int i = 0; i < _words.length; i++)
-              Container(
-                key: Key('word-$i'),
-                padding: const EdgeInsets.symmetric(horizontal: AppSpace.md, vertical: AppSpace.sm),
-                decoration: BoxDecoration(
-                  border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                ),
-                child: Text('${i + 1}. ${_words[i]}', style: AppType.body.copyWith(fontWeight: FontWeight.w700)),
-              ),
-          ]),
-          const SizedBox(height: AppSpace.lg),
-          DsPillButton(label: 'I wrote them down', icon: Icons.check, onPressed: () => setState(() => _step = _Step.quiz)),
+          DsTitle('Write these 24 words down, in order', style: AppType.title.copyWith(fontSize: 18)),
+          const DsNotice(
+            tone: DsNoticeTone.warning,
+            icon: OrbIcons.warningSlim,
+            message: 'Screenshots are blocked on this screen. Do not photograph it or type it into a note app.',
+          ),
+          _WordGrid(_words),
         ];
       case _Step.quiz:
         return <Widget>[
-          const Text('Check your copy', style: AppType.headline),
-          const SizedBox(height: AppSpace.sm),
-          const Text('Type the words below from your written copy. This proves you can read it back.'),
+          const DsTitle('Check your copy'),
+          const DsParagraph('Type the words below from your written copy. This proves you can read it back.'),
           for (int i = 0; i < 3; i++)
-            Padding(
-              padding: const EdgeInsets.only(top: AppSpace.md),
-              child: TextField(
-                key: Key('quiz-$i'),
-                controller: _answers[i],
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: InputDecoration(labelText: 'Word number ${_quiz[i] + 1}'),
-              ),
+            DsTextField(
+              key: Key('quiz-$i'),
+              controller: _answers[i],
+              label: 'Word number ${_quiz[i] + 1}',
+              autocorrect: false,
+              enableSuggestions: false,
+              textInputAction: i < 2 ? TextInputAction.next : TextInputAction.done,
             ),
-          if (_error != null) ...<Widget>[
-            const SizedBox(height: AppSpace.md),
-            Semantics(liveRegion: true, child: Text(_error!, style: AppType.body.copyWith(color: AppColors.sosRed))),
-          ],
-          const SizedBox(height: AppSpace.lg),
-          DsPillButton(label: 'Confirm and finish', icon: Icons.lock, onPressed: _check),
-          TextButton(onPressed: () => setState(() => _step = _Step.words), child: const Text('Show the words again')),
+          if (_error != null) ErrorMessage(_error!),
         ];
       case _Step.working:
         return const <Widget>[Center(child: Padding(padding: EdgeInsets.all(AppSpace.xxl), child: CircularProgressIndicator()))];
       case _Step.done:
-        return <Widget>[
-          const Icon(Icons.check_circle, size: 48, color: Color(0xFF16A34A)),
-          const SizedBox(height: AppSpace.md),
-          const Text('Recovery phrase set', style: AppType.headline),
-          const SizedBox(height: AppSpace.sm),
-          const Text('Your private circles\' keys are now also sealed to your recovery key. The words were not saved on this phone.'),
-          const SizedBox(height: AppSpace.lg),
-          DsPillButton(label: 'Done', onPressed: () => Navigator.of(context).pop()),
+        return const <Widget>[
+          DoneBlock(
+            title: 'Recovery phrase set',
+            message: 'Your private circles\' keys are now also sealed to your recovery key. The words were not saved on this phone.',
+          ),
         ];
     }
+  }
+}
+
+/// The numbered words in columns, read downwards: three columns, fewer with large text.
+class _WordGrid extends StatelessWidget {
+  const _WordGrid(this.words);
+  final List<String> words;
+
+  @override
+  Widget build(BuildContext context) {
+    final double scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final int columns = scale > 1.8 ? 1 : (scale > 1.2 ? 2 : 3);
+    final int rows = (words.length / columns).ceil();
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        for (int col = 0; col < columns; col++) ...<Widget>[
+          if (col > 0) const SizedBox(width: AppSpace.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                for (int i = col * rows; i < (col + 1) * rows && i < words.length; i++) ...<Widget>[
+                  if (i > col * rows) const SizedBox(height: 6),
+                  _word(context, i, scale),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _word(BuildContext context, int i, double scale) {
+    final DsColors c = DsColors.of(context);
+    return MergeSemantics(
+      child: Container(
+        key: Key('word-$i'),
+        constraints: const BoxConstraints(minHeight: 46),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.s10),
+        decoration: BoxDecoration(
+          color: DsSurface.controlFill(context),
+          border: Border.all(color: c.borderStrong),
+          borderRadius: BorderRadius.circular(AppRadius.md),
+        ),
+        child: Row(
+          children: <Widget>[
+            SizedBox(
+              width: 16 * scale,
+              child: Text('${i + 1}', style: AppType.helper.copyWith(fontSize: 11, height: AppType.normalLine, color: c.muted)),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              // The longest words are 8 letters: shrink those that do not fit, never cut one off.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(words[i], style: AppType.text.copyWith(height: AppType.normalLine, fontWeight: FontWeight.w600, color: c.text)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -260,50 +322,51 @@ class _RestoreScreenState extends State<RestoreScreen> {
   @override
   Widget build(BuildContext context) {
     final RestoreResult? d = _done;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Restore from recovery phrase')),
-      body: SafeArea(
-        child: ListView(padding: const EdgeInsets.all(AppSpace.xl), children: <Widget>[
-          if (d != null) ...<Widget>[
-            const Icon(Icons.check_circle, size: 48, color: Color(0xFF16A34A)),
-            const SizedBox(height: AppSpace.md),
-            Text('Restored ${d.keysRecovered} circle key${d.keysRecovered == 1 ? '' : 's'}', style: AppType.headline),
-            const SizedBox(height: AppSpace.sm),
-            const Text(
-                'This phone is registered and signed by your recovery key. Because the words were typed on a new phone, ask a circle admin to publish a new circle key (epoch) from the circle\'s encryption screen. The old phone, if lost, should be revoked.'),
-            if (d.failedCircles.isNotEmpty) Text('Could not restore ${d.failedCircles.length} circle(s).'),
-            const SizedBox(height: AppSpace.lg),
-            DsPillButton(label: 'Done', onPressed: () => Navigator.of(context).pop()),
-          ] else ...<Widget>[
-            const Text('Type your 24 words separated by spaces. The words stay in this screen\'s memory only and are cleared afterwards.'),
-            const SizedBox(height: AppSpace.md),
-            TextField(
-              key: const Key('restore-phrase'),
-              controller: _phrase,
-              minLines: 4,
-              maxLines: 6,
-              autocorrect: false,
-              enableSuggestions: false,
-              keyboardType: TextInputType.visiblePassword,
-              decoration: const InputDecoration(labelText: 'Recovery phrase'),
-            ),
-            const SizedBox(height: AppSpace.md),
-            TextField(
-              controller: _pass,
-              obscureText: true,
-              autocorrect: false,
-              enableSuggestions: false,
-              decoration: const InputDecoration(labelText: 'Passphrase (only if you set one)'),
-            ),
-            if (_error != null) ...<Widget>[
-              const SizedBox(height: AppSpace.md),
-              Semantics(liveRegion: true, child: Text(_error!, key: const Key('restore-error'), style: AppType.body.copyWith(color: AppColors.sosRed))),
-            ],
-            const SizedBox(height: AppSpace.lg),
-            DsPillButton(label: _busy ? 'Restoring... this can take a few seconds' : 'Restore', icon: Icons.restore, onPressed: _busy ? null : _restore),
-          ],
-        ]),
-      ),
+    if (d != null) {
+      return DsScreen(
+        title: 'Restore',
+        backSize: 46,
+        topGap: 20,
+        actions: <Widget>[DsButton(label: 'Done', onPressed: () => Navigator.of(context).pop())],
+        children: <Widget>[
+          DoneBlock(
+            title: 'Restored ${d.keysRecovered} circle key${d.keysRecovered == 1 ? '' : 's'}',
+            message: 'This phone is registered and signed by your recovery key. Because the words were typed on a new phone, ask a circle admin to publish a new circle key (epoch) from the circle\'s encryption screen. The old phone, if lost, should be revoked.',
+          ),
+          if (d.failedCircles.isNotEmpty)
+            DsNotice(tone: DsNoticeTone.warning, icon: OrbIcons.warningSlim, message: 'Could not restore ${d.failedCircles.length} circle(s).'),
+        ],
+      );
+    }
+    return DsScreen(
+      title: 'Restore',
+      backSize: 46,
+      topGap: 20,
+      actions: <Widget>[
+        DsButton(label: _busy ? 'Restoring... this can take a few seconds' : 'Restore', onPressed: _busy ? null : _restore),
+      ],
+      children: <Widget>[
+        const DsTitle('Restore from recovery phrase'),
+        const DsParagraph('Type your 24 words separated by spaces. The words stay in this screen\'s memory only and are cleared afterwards.'),
+        DsTextField(
+          fieldKey: const Key('restore-phrase'),
+          controller: _phrase,
+          label: 'Recovery phrase',
+          minLines: 6,
+          maxLines: 6,
+          vertical: AppSpace.s14,
+          style: const TextStyle(height: 22 / 15),
+          autocorrect: false,
+          enableSuggestions: false,
+          keyboardType: TextInputType.visiblePassword,
+        ),
+        DsTextField(
+          controller: _pass,
+          label: 'Passphrase (only if you set one)',
+          obscure: true,
+        ),
+        if (_error != null) ErrorMessage(_error!, key: const Key('restore-error')),
+      ],
     );
   }
 }

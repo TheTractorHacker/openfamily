@@ -4,7 +4,8 @@ import '../services/security_api.dart';
 import '../services/security_format.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
-import 'security_widgets.dart';
+import '../widgets/onboarding_ui.dart';
+import 'security_widgets.dart' show errorText;
 
 /// "Have a reset code?" flow from the login screen: email + admin-issued code
 /// + new password. Every failure from the server is intentionally generic.
@@ -78,69 +79,62 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
   @override
   Widget build(BuildContext context) {
     if (_done) {
-      return SecurityPage(
+      return DsScreen(
         title: 'Reset password',
-        children: <Widget>[
-          const SizedBox(height: AppSpace.xxl),
-          Center(
-            child: DsListRow.iconTile(context, Icons.check_circle_outline),
-          ),
-          const SizedBox(height: AppSpace.lg),
-          const DsHeading(
+        backSize: 46,
+        topGap: 52,
+        actions: <Widget>[
+          DsButton(label: 'Back to sign in', onPressed: () => Navigator.of(context).pop(true)),
+        ],
+        children: const <Widget>[
+          Center(child: DsHeroIcon(OrbIcons.check)),
+          DsGap(20),
+          DsHeading(
             'Password updated',
-            subtitle:
-                'All devices were signed out. Sign in with your new password.',
+            subtitle: 'All devices were signed out. Sign in with your new password.',
             center: true,
-          ),
-          BusyButton(
-            label: 'Back to sign in',
-            onPressed: () => Navigator.of(context).pop(true),
+            padding: EdgeInsets.zero,
           ),
         ],
       );
     }
-    return SecurityPage(
+    return DsScreen(
       title: 'Reset password',
+      backSize: 46,
+      topGap: 20,
+      actions: <Widget>[
+        DsBusyButton(label: 'Reset password', onPressed: _submit, busy: _busy),
+      ],
       children: <Widget>[
-        const DsHeading(
-          'Use a reset code',
-          subtitle: 'A family admin can give you a one-time reset code. It '
-              'works once and expires after 30 minutes.',
+        const DsTitle('Use a reset code'),
+        const DsParagraph(
+          'A family admin can give you a one-time reset code. It works once and expires after 30 minutes.',
         ),
-        TextField(
+        DsTextField(
+          label: 'Email',
           controller: _email,
           enabled: !_busy,
           keyboardType: TextInputType.emailAddress,
           autocorrect: false,
-          decoration: const InputDecoration(labelText: 'Email'),
         ),
-        const SizedBox(height: AppSpace.lg),
-        TextField(
+        DsTextField(
+          label: 'Reset code',
           controller: _code,
           enabled: !_busy,
+          hint: 'ABCDE-FGHJK',
+          helper: 'Looks like ABCDE-FGHJK',
           autocorrect: false,
           textCapitalization: TextCapitalization.characters,
-          decoration: const InputDecoration(
-            labelText: 'Reset code',
-            helperText: 'Looks like ABCDE-FGHJK',
-          ),
         ),
-        const SizedBox(height: AppSpace.lg),
-        SecurePasswordField(
-          controller: _next,
-          label: 'New password',
-          enabled: !_busy,
-        ),
-        const SizedBox(height: AppSpace.lg),
-        SecurePasswordField(
-          controller: _confirm,
+        DsTextField(label: 'New password', controller: _next, enabled: !_busy, obscure: true),
+        DsTextField(
           label: 'Confirm new password',
+          controller: _confirm,
           enabled: !_busy,
-          onSubmitted: _submit,
+          obscure: true,
+          onSubmitted: (_) => _submit(),
         ),
-        if (_error != null) ErrorText(_error!),
-        const SizedBox(height: AppSpace.xl),
-        BusyButton(label: 'Reset password', onPressed: _submit, busy: _busy),
+        if (_error != null) ErrorMessage(_error!),
       ],
     );
   }

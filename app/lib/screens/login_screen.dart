@@ -9,7 +9,7 @@ import '../services/diagnostics/diagnostics_reporter.dart';
 import '../services/push_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
-import '../widgets/openfamily_brand.dart';
+import '../widgets/onboarding_ui.dart';
 import 'app_shell.dart';
 import 'reset_password_screen.dart';
 import 'sign_up_screen.dart';
@@ -28,7 +28,6 @@ class _LoginScreenState extends State<LoginScreen> {
   final TextEditingController _identifier = TextEditingController();
   final TextEditingController _password = TextEditingController();
   final TextEditingController _totpCode = TextEditingController();
-  bool _obscure = true;
   bool _totpRequired = false;
   bool _useRecovery = false;
   bool _submitting = false;
@@ -67,8 +66,9 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       setState(() {
         _submitting = false;
+        // The page now asks for the code itself; only a second refusal is an error.
+        _error = _totpRequired ? e.message : null;
         _totpRequired = true;
-        _error = e.message;
       });
       return;
     } on ApiException catch (e) {
@@ -116,17 +116,18 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return DsPage(
+    return DsScreen(
       title: 'Sign in',
+      backSize: 46,
+      topGap: _totpRequired ? 20 : 28,
       actions: <Widget>[
         DsBusyButton(
           label: 'Sign in',
           busy: _submitting,
           onPressed: _submit,
         ),
-        DsPillButton(
+        DsButton.secondary(
           label: 'Have a reset code?',
-          style: DsPillStyle.tonal,
           onPressed: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => ResetPasswordScreen(
@@ -135,44 +136,34 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
         ),
-        Wrap(
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: <Widget>[
-            Text(
-                "Don't have an account?",
-                style: AppType.secondary.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-            TextButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const SignUpScreen()),
-              ),
-              child: const Text('Sign up'),
-            ),
-          ],
+        AuthSwitchLine(
+          question: "Don't have an account?",
+          action: 'Sign up',
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const SignUpScreen()),
+          ),
         ),
       ],
       children: <Widget>[
-        const Align(
-          alignment: Alignment.centerLeft,
-          child: OpenFamilyMark(size: 56),
-        ),
-        const SizedBox(height: AppSpace.lg),
+        if (!_totpRequired)
+          const Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: OrbitlyTile(size: 56, iconSize: 33, radius: AppRadius.lg),
+          ),
         DsHeading(
           _totpRequired ? 'Two-step check' : 'Welcome back',
           subtitle: _totpRequired
-              ? 'Enter the code from your authenticator app to finish '
-                  'signing in.'
+              ? 'Enter the code from your authenticator app to finish signing in.'
               : 'Sign in to see your people.',
+          padding: EdgeInsets.zero,
         ),
-        TextField(
+        const DsGap(20),
+        DsTextField(
+          label: 'Email',
           controller: _identifier,
           keyboardType: TextInputType.emailAddress,
           autocorrect: false,
           autofillHints: const <String>[AutofillHints.username],
-          textCapitalization: TextCapitalization.none,
           onChanged: (_) {
             // A different account may not need 2FA; reset the flag
             // and any stale code/error from the previous attempt.
@@ -185,49 +176,30 @@ class _LoginScreenState extends State<LoginScreen> {
               });
             }
           },
-          decoration: const InputDecoration(
-            labelText: 'Email',
-            prefixIcon: Icon(Icons.person_outline),
-          ),
         ),
-        const SizedBox(height: AppSpace.lg),
-        TextField(
+        DsTextField(
+          label: 'Password',
           controller: _password,
-          obscureText: _obscure,
+          obscure: true,
           autofillHints: const <String>[AutofillHints.password],
-          decoration: InputDecoration(
-            labelText: 'Password',
-            prefixIcon: const Icon(Icons.lock_outline),
-            suffixIcon: IconButton(
-              tooltip: _obscure ? 'Show password' : 'Hide password',
-              constraints: const BoxConstraints(
-                minWidth: kMinTarget,
-                minHeight: kMinTarget,
-              ),
-              icon: Icon(_obscure ? Icons.visibility : Icons.visibility_off),
-              onPressed: () => setState(() => _obscure = !_obscure),
-            ),
-          ),
         ),
         if (_totpRequired) ...<Widget>[
-          const SizedBox(height: AppSpace.lg),
-          TextField(
+          DsTextField(
+            label: _useRecovery ? 'Recovery code' : 'Two-factor code',
             controller: _totpCode,
-            keyboardType:
-                _useRecovery ? TextInputType.text : TextInputType.number,
+            hint: _useRecovery ? 'ABCDE-FGHJK' : '6-digit code',
+            keyboardType: _useRecovery ? TextInputType.text : TextInputType.number,
             textCapitalization: TextCapitalization.characters,
             autocorrect: false,
             enableSuggestions: false,
             autofillHints: const <String>[AutofillHints.oneTimeCode],
-            decoration: InputDecoration(
-              labelText: _useRecovery ? 'Recovery code' : 'Two-factor code',
-              hintText: _useRecovery ? 'ABCDE-FGHJK' : '6-digit code',
-              prefixIcon: const Icon(Icons.pin_outlined),
-            ),
+            style: const TextStyle(letterSpacing: 2),
           ),
           Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
+            alignment: AlignmentDirectional.centerStart,
+            child: DsButton.text(
+              label: _useRecovery ? 'Use an authenticator code instead' : 'Lost your device? Use a recovery code',
+              padding: 0,
               onPressed: _submitting
                   ? null
                   : () => setState(() {
@@ -235,15 +207,10 @@ class _LoginScreenState extends State<LoginScreen> {
                         _totpCode.clear();
                         _error = null;
                       }),
-              child: Text(
-                _useRecovery
-                    ? 'Use an authenticator code instead'
-                    : 'Lost your device? Use a recovery code',
-              ),
             ),
           ),
         ],
-        if (_error != null) DsMessage(_error!),
+        if (_error != null) ErrorMessage(_error!),
       ],
     );
   }

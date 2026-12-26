@@ -6,6 +6,7 @@ import '../services/e2ee/lanes_service.dart' show LanesNotReady;
 import '../services/e2ee/processing_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/onboarding_ui.dart';
 import '../widgets/processing_widgets.dart';
 import 'security_widgets.dart';
 
@@ -101,80 +102,143 @@ class _LegacyUpgradeScreenState extends State<LegacyUpgradeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Upgrade circle')),
-      body: SafeArea(
-        child: _loading
+    final ProcessingSnapshot? s = _s;
+    if (_loading || s == null) {
+      return DsScreen(
+        title: 'Upgrade circle',
+        backSize: 46,
+        body: _loading
             ? const Center(child: CircularProgressIndicator())
-            : _error != null && _s == null
-                ? (_errorCause != null
-                    ? LoadStateView.forError(_errorCause!, onRetry: _load)
-                    : LoadStateView(error: _error, offline: false, onRetry: _load))
-                : _body(_s!),
-      ),
-    );
-  }
-
-  Widget _body(ProcessingSnapshot s) {
-    if (!s.iAmAdmin) {
-      return const Padding(
-        padding: EdgeInsets.all(AppSpace.xl),
-        child: ProcessingNote(
-            noteKey: Key('upgrade-admin-only'),
-            icon: Icons.lock_outline,
-            text: 'Only a circle admin can upgrade this circle. Ask an admin to do it.'),
+            : _errorCause != null
+                ? LoadStateView.forError(_errorCause!, onRetry: _load)
+                : LoadStateView(error: _error, offline: false, onRetry: _load),
       );
     }
     final bool canRun = s.legacy && s.notReady.isEmpty && s.hasServerKey && _understood && !_busy;
-    return ListView(
-      padding: const EdgeInsets.all(AppSpace.xl),
-      children: <Widget>[
-        Text(widget.circle.name, style: AppType.headline),
-        const SizedBox(height: AppSpace.sm),
-        if (!s.legacy)
-          ProcessingNote(
-              noteKey: const Key('upgrade-not-legacy'),
-              icon: Icons.check_circle_outline,
-              text: _done
-                  ? 'This circle now uses per-member choice. Nobody is opted in until they confirm on their own phone.'
-                  : 'This circle is not in the old trusted-server mode.')
-        else ...<Widget>[
-          const ProcessingNote(noteKey: Key('upgrade-warning'), icon: Icons.warning_amber, color: AppColors.statusOrange, text: ProcessingCopy.upgradeBody),
-          if (s.notReady.isNotEmpty) ...<Widget>[
-            const SizedBox(height: AppSpace.md),
-            Text(s.notReady.map((String n) => '$n\'s app is out of date and cannot use this yet.').join(' '),
-                key: const Key('upgrade-not-ready'), style: AppType.secondary.copyWith(color: AppColors.statusRed)),
-          ],
-          if (!s.hasServerKey) ...<Widget>[
-            const SizedBox(height: AppSpace.md),
-            Text('This server has no approved server key for this circle.',
-                key: const Key('upgrade-no-key'), style: AppType.secondary.copyWith(color: AppColors.statusRed)),
-          ],
-          const SizedBox(height: AppSpace.md),
-          CheckboxListTile(
-            key: const Key('upgrade-understood'),
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            value: _understood,
-            onChanged: _busy ? null : (bool? v) => setState(() => _understood = v ?? false),
-            title: const Text('I understand this cannot be undone and the server keeps what it has already read.'),
+    return DsScreen(
+      title: 'Upgrade circle',
+      backSize: 46,
+      topGap: 16,
+      actions: <Widget>[
+        if (s.iAmAdmin && s.legacy)
+          DsButton(key: const Key('upgrade-run'), label: 'Upgrade circle', onPressed: canRun ? _upgrade : null),
+      ],
+      children: s.iAmAdmin
+          ? _body(s)
+          : const <Widget>[
+              DsNotice(
+                key: Key('upgrade-admin-only'),
+                tone: DsNoticeTone.neutral,
+                icon: OrbIcons.lock,
+                message: 'Only a circle admin can upgrade this circle. Ask an admin to do it.',
+              ),
+            ],
+    );
+  }
+
+  List<Widget> _body(ProcessingSnapshot s) {
+    final DsColors c = DsColors.of(context);
+    return <Widget>[
+      DsTitle(widget.circle.name),
+      if (!s.legacy)
+        DsNotice(
+          key: const Key('upgrade-not-legacy'),
+          tone: DsNoticeTone.neutral,
+          live: _done,
+          showIcon: false,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Icon(OrbIcons.checkW24, size: 20, color: c.accentInk),
+              const SizedBox(width: AppSpace.s10),
+              Expanded(
+                child: Text(
+                  _done
+                      ? 'This circle now uses per-member choice. Nobody is opted in until they confirm on their own phone.'
+                      : 'This circle is not in the old trusted-server mode.',
+                  style: TextStyle(color: c.text),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: AppSpace.sm),
-          DsPillButton(key: const Key('upgrade-run'), label: 'Upgrade circle', icon: Icons.upgrade, onPressed: canRun ? _upgrade : null),
-        ],
-        if (!s.legacy && s.iAmAdmin && s.legacyAccessOpen) ...<Widget>[
-          const DsSectionHeader('Old data', padding: EdgeInsets.fromLTRB(0, AppSpace.xl, 0, AppSpace.xs)),
-          const Text(
-              'This circle was upgraded from the old mode, and the server can still open data from before the upgrade. '
-              'You can end that once it has processed what you need.',
-              style: AppType.secondary),
-          const SizedBox(height: AppSpace.sm),
-          DsPillButton(
-              key: const Key('upgrade-end-legacy'),
-              label: 'End the server\'s access to old data',
-              style: DsPillStyle.danger,
-              icon: Icons.block,
-              onPressed: _busy ? null : _endLegacy),
+        )
+      else ...<Widget>[
+        const DsNotice(
+          key: Key('upgrade-warning'),
+          tone: DsNoticeTone.warning,
+          icon: OrbIcons.warningSlim,
+          child: _UpgradeWarning(),
+        ),
+        if (s.notReady.isNotEmpty)
+          DsNotice(
+            key: const Key('upgrade-not-ready'),
+            tone: DsNoticeTone.danger,
+            message: s.notReady.map((String n) => '$n\'s app is out of date and cannot use this yet.').join(' '),
+          ),
+        if (!s.hasServerKey)
+          const DsNotice(
+            key: Key('upgrade-no-key'),
+            tone: DsNoticeTone.danger,
+            message: 'This server has no approved server key for this circle.',
+          ),
+        DsCard(
+          // The row brings 2 dp more of its own than the mockup's.
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: 6),
+          child: DsCheckRow(
+            key: const Key('upgrade-understood'),
+            label: 'I understand this cannot be undone and the server keeps what it has already read.',
+            value: _understood,
+            onChanged: _busy ? null : (bool v) => setState(() => _understood = v),
+          ),
+        ),
+      ],
+      if (!s.legacy && s.legacyAccessOpen) ...<Widget>[
+        const DsSectionHeader('Old data', padding: EdgeInsets.only(top: AppSpace.md)),
+        const DsParagraph(
+          'This circle was upgraded from the old mode, and the server can still open data from before the upgrade. '
+          'You can end that once it has processed what you need.',
+        ),
+        DsButton(
+          key: const Key('upgrade-end-legacy'),
+          label: 'End the server\'s access to old data',
+          style: DsPillStyle.danger,
+          height: 52,
+          onPressed: _busy ? null : _endLegacy,
+        ),
+      ],
+    ];
+  }
+}
+
+/// [ProcessingCopy.upgradeBody] with its lines that start with "- " drawn as a list.
+class _UpgradeWarning extends StatelessWidget {
+  const _UpgradeWarning();
+
+  @override
+  Widget build(BuildContext context) {
+    final List<String> lines =
+        ProcessingCopy.upgradeBody.split('\n').where((String l) => l.isNotEmpty).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        for (int i = 0; i < lines.length; i++) ...<Widget>[
+          if (i > 0) SizedBox(height: lines[i].startsWith('- ') ? 8 : 10),
+          if (lines[i].startsWith('- '))
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const SizedBox(
+                  width: 18,
+                  child: Padding(
+                    padding: EdgeInsetsDirectional.only(start: 3),
+                    child: ExcludeSemantics(child: Text('\u2022')),
+                  ),
+                ),
+                Expanded(child: Text(lines[i].substring(2))),
+              ],
+            )
+          else
+            Text(lines[i]),
         ],
       ],
     );

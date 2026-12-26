@@ -7,7 +7,8 @@ import '../services/security_api.dart';
 import '../services/security_format.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
-import 'security_widgets.dart';
+import '../widgets/onboarding_ui.dart';
+import 'security_widgets.dart' show errorText;
 
 enum _Step { password, verify, recovery, disable }
 
@@ -158,162 +159,246 @@ class _TwoFactorScreenState extends State<TwoFactorScreen> {
         }
       },
       child: switch (_step) {
-        _Step.password => SecurityPage(
-            title: 'Two-factor authentication',
+        _Step.password => _page(
             step: 1,
-            totalSteps: 3,
             heading: 'Add a second step',
             subtitle: 'Sign in with a 6-digit code from an authenticator app '
                 'as well as your password. Confirm your password to begin.',
-            actions: <Widget>[
-              BusyButton(
-                label: 'Continue',
-                onPressed: _startSetup,
-                busy: _busy,
+            action: DsBusyButton(label: 'Continue', onPressed: _startSetup, busy: _busy),
+            children: <Widget>[
+              DsTextField(
+                label: 'Password',
+                controller: _password,
+                obscure: true,
+                enabled: !_busy,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _startSetup(),
               ),
             ],
-            children: <Widget>[..._passwordStep(), ..._errorRow()],
           ),
-        _Step.verify => SecurityPage(
-            title: 'Two-factor authentication',
+        _Step.verify => _page(
             step: 2,
-            totalSteps: 3,
             heading: 'Add it to your app',
             subtitle: 'Add this account to your authenticator app, then enter '
                 'the 6-digit code it shows. Two-factor stays off until you '
                 'confirm.',
-            actions: <Widget>[
-              BusyButton(label: 'Turn on', onPressed: _enable, busy: _busy),
-            ],
-            children: <Widget>[..._verifyStep(), ..._errorRow()],
+            action: DsBusyButton(label: 'Turn on', onPressed: _enable, busy: _busy),
+            children: _verifyStep(),
           ),
-        _Step.recovery => SecurityPage(
-            title: 'Two-factor authentication',
+        _Step.recovery => _page(
             step: 3,
-            totalSteps: 3,
             heading: 'Save your recovery codes',
-            actions: <Widget>[
-              BusyButton(
-                label: 'Done',
-                icon: Icons.check,
-                onPressed:
-                    _saved ? () => Navigator.of(context).pop(_changed) : null,
-              ),
-            ],
-            children: <Widget>[..._recoveryStep(), ..._errorRow()],
+            action: DsBusyButton(
+              label: 'Done',
+              onPressed: _saved ? () => Navigator.of(context).pop(_changed) : null,
+            ),
+            children: _recoveryStep(),
           ),
-        _Step.disable => SecurityPage(
-            title: 'Two-factor authentication',
+        _Step.disable => _page(
             heading: 'Two-factor is on',
             subtitle: 'To turn it off, confirm with your password and a '
                 'current code or an unused recovery code.',
-            actions: <Widget>[
-              BusyButton(
-                label: 'Turn off two-factor',
-                onPressed: _disable,
-                busy: _busy,
-                danger: true,
-              ),
+            action: DsBusyButton(
+              label: 'Turn off two-factor',
+              onPressed: _disable,
+              busy: _busy,
+              style: DsPillStyle.danger,
+            ),
+            children: <Widget>[
+              DsTextField(label: 'Password', controller: _password, obscure: true, enabled: !_busy),
+              _codeField('Authenticator or recovery code', _disable),
             ],
-            children: <Widget>[..._disableStep(), ..._errorRow()],
           ),
       },
     );
   }
 
-  List<Widget> _errorRow() =>
-      _error == null ? const <Widget>[] : <Widget>[ErrorText(_error!)];
+  Widget _page({
+    int? step,
+    required String heading,
+    String? subtitle,
+    required Widget action,
+    required List<Widget> children,
+  }) {
+    final DsColors c = DsColors.of(context);
+    // The back button stays (it says what is missing) but looks quiet until the codes are saved.
+    final bool locked = _step == _Step.recovery && !_saved;
+    const String title = 'Two-factor';
+    return DsScreen(
+      title: title,
+      backSize: 46,
+      header: locked
+          ? DsPageHeader(
+              title: title,
+              showBack: false,
+              leading: DsIconButton(
+                icon: OrbIcons.back,
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                size: 46,
+                color: c.text.withValues(alpha: 0.4),
+                fill: c.card.withValues(alpha: 0.4),
+                borderColor: c.border.withValues(alpha: 0.04),
+                onPressed: () => Navigator.maybePop(context),
+              ),
+            )
+          : null,
+      step: step,
+      totalSteps: step == null ? null : 3,
+      actions: <Widget>[action],
+      children: <Widget>[
+        DsTitle(heading),
+        if (subtitle != null) DsParagraph(subtitle),
+        ...children,
+        if (_error != null) ErrorMessage(_error!),
+      ],
+    );
+  }
 
-  List<Widget> _passwordStep() => <Widget>[
-        SecurePasswordField(
-          controller: _password,
-          label: 'Password',
-          enabled: !_busy,
-          textInputAction: TextInputAction.done,
-          onSubmitted: _startSetup,
-        ),
-      ];
+  Widget _codeField(String label, Future<void> Function() submit, {String? hint}) => DsTextField(
+        label: label,
+        controller: _code,
+        enabled: !_busy,
+        hint: hint,
+        helper: '6-digit code, or a recovery code like ABCDE-FGHJK',
+        autocorrect: false,
+        enableSuggestions: false,
+        textCapitalization: TextCapitalization.characters,
+        autofillHints: const <String>[AutofillHints.oneTimeCode],
+        style: hint == null ? null : const TextStyle(letterSpacing: 4),
+        onSubmitted: (_) => submit(),
+      );
 
   List<Widget> _verifyStep() {
     final TotpSetup s = _setup!;
+    final DsColors c = DsColors.of(context);
     return <Widget>[
-      CopyableValue(
-        value: s.secret,
-        display: formatSecret(s.secret),
+      const DsGap(20),
+      Text('Setup key', style: AppType.label.copyWith(height: AppType.normalLine, color: c.text)),
+      Semantics(
+        container: true,
         label: 'Setup key',
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 58),
+          padding: const EdgeInsetsDirectional.only(start: 14, end: 6),
+          decoration: BoxDecoration(
+            color: c.card,
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            border: Border.all(color: c.borderStrong),
+          ),
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
+                  child: SelectableText(
+                    formatSecret(s.secret),
+                    style: AppType.mono.copyWith(fontSize: 15, height: 1.6, letterSpacing: 1, color: c.text),
+                  ),
+                ),
+              ),
+              DsIconButton(
+                plain: true,
+                icon: OrbIcons.copy,
+                color: c.textSecondary,
+                tooltip: 'Copy Setup key',
+                onPressed: () => copyWithNote(context, s.secret, 'Setup key'),
+              ),
+            ],
+          ),
+        ),
       ),
-      const SizedBox(height: AppSpace.md),
       if (OtpauthLauncher.isSupported || widget.openAuthenticator != null)
-        DsPillButton(
-          style: DsPillStyle.outlined,
+        DsButton.secondary(
           onPressed: _openApp,
-          icon: Icons.open_in_new,
+          icon: OrbIcons.openExternal,
           label: 'Open in authenticator app',
         ),
-      const SizedBox(height: AppSpace.xl),
-      CodeField(
-        controller: _code,
-        label: '6-digit code',
-        enabled: !_busy,
-        onSubmitted: _enable,
-      ),
+      const DsGap(24),
+      _codeField('6-digit code', _enable, hint: '123456'),
     ];
   }
 
   List<Widget> _recoveryStep() => <Widget>[
-        const Callout(
-          icon: Icons.warning_amber_rounded,
-          text: 'Two-factor is on. These one-time recovery codes are shown '
-              'only once. Each works a single time if you lose your '
-              'authenticator. Store them somewhere safe.',
+        const DsNotice(
+          tone: DsNoticeTone.warning,
+          icon: OrbIcons.warningSlim,
+          message: 'Two-factor is on. These one-time recovery codes are shown only once. Each works a single time if '
+              'you lose your authenticator. Store them somewhere safe.',
         ),
-        const SizedBox(height: AppSpace.lg),
         Semantics(
+          container: true,
           label: 'Recovery codes',
-          child: Wrap(
-            spacing: AppSpace.sm,
-            runSpacing: AppSpace.sm,
+          child: _Pairs(<Widget>[for (final String code in _recovery) _RecoveryCode(code)]),
+        ),
+        _Pairs(<Widget>[
+          DsButton.secondary(
+            label: 'Copy all ${_recovery.length}',
+            semanticLabel: 'Copy all ${_recovery.length} recovery codes',
+            icon: OrbIcons.copy,
+            height: 48,
+            onPressed: () => copyWithNote(context, _recovery.join('\n'), 'Recovery codes'),
+          ),
+          DsButton.secondary(label: 'Share or save', icon: OrbIcons.shareBox, height: 48, onPressed: _share),
+        ]),
+        DsCheckRow(
+          label: 'I saved these recovery codes',
+          value: _saved,
+          onChanged: (bool v) => setState(() => _saved = v),
+        ),
+      ];
+}
+
+class _RecoveryCode extends StatelessWidget {
+  const _RecoveryCode(this.code);
+
+  final String code;
+
+  @override
+  Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
+    return Container(
+      constraints: const BoxConstraints(minHeight: 42),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs, vertical: AppSpace.sm),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: c.card,
+        borderRadius: BorderRadius.circular(AppRadius.tile),
+        border: Border.all(color: c.border),
+      ),
+      child: SelectableText(
+        code,
+        textAlign: TextAlign.center,
+        style: AppType.mono.copyWith(fontSize: 14, height: AppType.normalLine, color: c.text),
+      ),
+    );
+  }
+}
+
+/// Two equal columns 8 dp apart; one column at very large text.
+class _Pairs extends StatelessWidget {
+  const _Pairs(this.children);
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool single = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.4;
+    if (single) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: dsSpaced(children, AppSpace.sm));
+    }
+    return Column(
+      children: <Widget>[
+        for (int i = 0; i < children.length; i += 2) ...<Widget>[
+          if (i > 0) const SizedBox(height: AppSpace.sm),
+          Row(
             children: <Widget>[
-              for (final String c in _recovery)
-                Chip(
-                  label: SelectableText(
-                    c,
-                    style: const TextStyle(fontFamily: 'monospace'),
-                  ),
-                ),
+              Expanded(child: children[i]),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(child: i + 1 < children.length ? children[i + 1] : const SizedBox.shrink()),
             ],
           ),
-        ),
-        const SizedBox(height: AppSpace.md),
-        CopyableValue(
-          value: _recovery.join('\n'),
-          display: 'All ${_recovery.length} codes',
-          label: 'Recovery codes',
-        ),
-        const SizedBox(height: AppSpace.sm),
-        DsPillButton(
-          style: DsPillStyle.outlined,
-          onPressed: _share,
-          icon: Icons.ios_share,
-          label: 'Share or save',
-        ),
-        const SizedBox(height: AppSpace.sm),
-        CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          controlAffinity: ListTileControlAffinity.leading,
-          value: _saved,
-          onChanged: (bool? v) => setState(() => _saved = v ?? false),
-          title: const Text('I saved these recovery codes'),
-        ),
-      ];
-
-  List<Widget> _disableStep() => <Widget>[
-        SecurePasswordField(
-          controller: _password,
-          label: 'Password',
-          enabled: !_busy,
-        ),
-        const SizedBox(height: AppSpace.lg),
-        CodeField(controller: _code, enabled: !_busy, onSubmitted: _disable),
-      ];
+        ],
+      ],
+    );
+  }
 }

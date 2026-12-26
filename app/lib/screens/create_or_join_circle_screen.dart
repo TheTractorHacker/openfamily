@@ -13,18 +13,21 @@ class CreateOrJoinCircleScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DsPage(
+    return DsScreen(
       title: 'Your circle',
       showBack: false,
       step: 3,
+      topGap: 36,
       children: <Widget>[
         const DsHeading(
           'Create or join a circle',
+          padding: EdgeInsets.zero,
           subtitle:
               'A circle is the group of people you share your location with.',
         ),
+        const DsGap(28),
         DsOptionCard(
-          icon: Icons.add,
+          icon: OrbIcons.plusW20,
           title: 'Create a new circle',
           subtitle: 'Start a new circle to share locations.',
           onTap: () => Navigator.of(context).push(
@@ -33,9 +36,9 @@ class CreateOrJoinCircleScreen extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: AppSpace.md),
         DsOptionCard(
-          icon: Icons.group_add_outlined,
+          icon: OrbIcons.personAddW20,
+          primary: false,
           title: 'Join a circle',
           subtitle: 'Enter an invite code from a circle member.',
           onTap: () => Navigator.of(context).push(

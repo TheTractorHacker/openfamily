@@ -113,7 +113,7 @@ void main() {
     expect(find.byKey(const Key('server-share')), findsNothing);
     expect(find.text('Has not allowed it'), findsOneWidget);
     expect(find.text('Waiting for 1 member'), findsOneWidget);
-    expect(find.text('1 of 2 members have allowed it'), findsOneWidget);
+    expect(find.text('1 of 2 members has allowed it'), findsOneWidget);
   });
 
   testWidgets('once everyone allowed it there is no key hand-over any more, only a pointer to the upgrade; withdraw is one tap away', (t) async {

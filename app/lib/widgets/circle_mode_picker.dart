@@ -11,6 +11,7 @@ import '../services/e2ee/private_runtime.dart';
 import '../theme/app_theme.dart';
 import 'add_server_sheet.dart';
 import 'ds/ds.dart';
+import 'onboarding_ui.dart';
 
 // "Who can see locations" when a circle is created (docs/design/PRIVACY_PROCESSING.md section 24), shared by the
 // onboarding step and the "New circle" screen. Text and layout here; decisions in [NewCircleSetup].
@@ -34,48 +35,39 @@ class CircleModePicker extends StatelessWidget {
   final ValueChanged<bool> onRequireServer;
   final bool enabled;
 
-  Widget _tile({required Key key, required NewCircleMode value, required String title, required String body}) {
-    final bool selected = mode == value;
-    return Semantics(
-      inMutuallyExclusiveGroup: true,
-      selected: selected,
-      child: ListTile(
+  Widget _tile({required Key key, required NewCircleMode value, required String title, required String body, Widget? child}) => RadioCard(
         key: key,
-        contentPadding: EdgeInsets.zero,
-        leading: Icon(selected ? Icons.radio_button_checked : Icons.radio_button_unchecked),
-        title: Text(title),
-        subtitle: Text(body),
+        title: title,
+        subtitle: body,
+        selected: mode == value,
         onTap: enabled ? () => onMode(value) : null,
-      ),
-    );
-  }
+        child: child,
+      );
 
   @override
   Widget build(BuildContext context) {
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-      const DsSectionHeader('Who can see locations', padding: EdgeInsets.only(bottom: AppSpace.sm)),
-      if (serverAvailable)
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
+      const DsSectionHeader('Who can see locations', padding: EdgeInsets.only(bottom: AppSpace.md)),
+      if (serverAvailable) ...<Widget>[
         _tile(
           key: const Key('mode-private-server'),
           value: NewCircleMode.privateServer,
           title: 'Private, with your server (recommended)',
           body: 'End-to-end encrypted. Your server joins as its own device so maps, history and driving reports just work. '
               'Everyone is on the server by default; below you decide whether members can switch it off.',
+          child: mode != NewCircleMode.privateServer
+              ? null
+              : DsCheckRow(
+                  key: const Key('mode-require-server'),
+                  value: requireServer,
+                  onChanged: enabled ? onRequireServer : null,
+                  label: 'Require server processing',
+                  subtitle: 'Everyone\'s phone sends its location to your Orbitly server for processing. Members cannot turn it off '
+                      'and are not asked; their phones switch over by themselves. You can change this later in the circle settings.',
+                ),
         ),
-      if (serverAvailable && mode == NewCircleMode.privateServer)
-        Padding(
-          padding: const EdgeInsets.only(left: AppSpace.xl),
-          child: CheckboxListTile(
-            key: const Key('mode-require-server'),
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            value: requireServer,
-            onChanged: enabled ? (bool? v) => onRequireServer(v ?? false) : null,
-            title: const Text('Require server processing'),
-            subtitle: const Text('Everyone\'s phone sends its location to your Orbitly server for processing. Members cannot turn it off '
-                'and are not asked; their phones switch over by themselves. You can change this later in the circle settings.'),
-          ),
-        ),
+        const SizedBox(height: AppSpace.sm),
+      ],
       _tile(
         key: const Key('mode-private'),
         value: NewCircleMode.privatePhones,
@@ -83,6 +75,7 @@ class CircleModePicker extends StatelessWidget {
         body: 'Only phones can read locations; the server keeps nothing readable. No driving reports unless you turn on '
             'phone reports (uses more battery)${serverAvailable ? '' : ' or later let the server help'}.',
       ),
+      const SizedBox(height: AppSpace.sm),
       _tile(
         key: const Key('mode-normal'),
         value: NewCircleMode.normal,

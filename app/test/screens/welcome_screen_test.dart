@@ -17,13 +17,12 @@ Widget _app(ThemeData theme, {double textScale = 1}) => MaterialApp(
     );
 
 void main() {
-  testWidgets('shows value-prop pages and swipes between them',
+  testWidgets('shows the three value props at once, without swiping',
       (WidgetTester tester) async {
     await tester.pumpWidget(_app(buildLightTheme()));
     expect(find.text('Know where your people are'), findsOneWidget);
-    await tester.fling(find.byType(PageView), const Offset(-400, 0), 1000);
-    await tester.pumpAndSettle();
     expect(find.text('Gentle heads-ups'), findsOneWidget);
+    expect(find.text('Private by design'), findsOneWidget);
   });
 
   testWidgets('Create account and Sign in open the auth screens',

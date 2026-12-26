@@ -3,6 +3,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../screens/trusted_server_screen.dart' show kTrustedServerWarning;
 import '../theme/app_theme.dart';
+import 'ds/ds.dart';
+import 'onboarding_ui.dart';
 
 /// Remembers, per circle, that this person dismissed the trusted-server prompt.
 class TrustedServerPromptStore {
@@ -26,47 +28,78 @@ class TrustedServerPrompt extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const Color color = Color(0xFFD97706);
+    final DsColors c = DsColors.of(context);
     return Semantics(
       container: true,
       label: 'Notice: your server admin suggests trusting the server',
       child: Container(
         key: const Key('trusted-server-prompt'),
         margin: const EdgeInsets.only(bottom: AppSpace.md),
-        padding: const EdgeInsets.all(AppSpace.md),
+        padding: const EdgeInsets.all(AppSpace.s14),
         decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          border: Border.all(color: color),
+          color: c.warningSoft,
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          border: Border.all(color: c.warningBorder),
         ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-            const Icon(Icons.dns_outlined, color: color),
-            const SizedBox(width: AppSpace.md),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-                Text('Your server admin suggests trusting the server', style: AppType.body.copyWith(fontWeight: FontWeight.w800)),
-                const SizedBox(height: AppSpace.xs),
-                const Text(
-                  'Nothing has changed and nothing is shared: the server cannot read your data unless you allow it. If you want '
-                  'it to, you decide for your own data on the Server processing screen and confirm it there. You can say no and '
-                  'keep your data on your phone.',
-                  style: AppType.secondary,
-                ),
-              ]),
-            ),
-            IconButton(
-              key: const Key('trusted-server-prompt-dismiss'),
-              tooltip: 'Dismiss',
-              icon: const Icon(Icons.close),
-              onPressed: onDismiss,
-            ),
-          ]),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(key: const Key('trusted-server-prompt-open'), onPressed: onOpen, child: const Text('Review')),
+        child: DsSurface(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Icon(OrbIcons.server, size: 20, color: c.warningAccent),
+                  const SizedBox(width: AppSpace.s10),
+                  Expanded(
+                    child: Text(
+                      'Your server admin suggests trusting the server',
+                      style: AppType.text.copyWith(height: 1.4, fontWeight: FontWeight.w700, color: c.warningText),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpace.s10),
+                  // The 44 dp button hangs into the padding, as in the mockup.
+                  SizedBox(
+                    width: 34,
+                    height: 32,
+                    child: OverflowBox(
+                      alignment: AlignmentDirectional.bottomStart,
+                      minWidth: 44,
+                      maxWidth: 44,
+                      minHeight: 44,
+                      maxHeight: 44,
+                      child: DsIconButton(
+                        key: const Key('trusted-server-prompt-dismiss'),
+                        plain: true,
+                        icon: OrbIcons.closeW20,
+                        iconSize: 18,
+                        color: c.warningText,
+                        tooltip: 'Dismiss',
+                        onPressed: onDismiss,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpace.s10),
+              DsParagraph(
+                'Nothing has changed and nothing is shared: the server cannot read your data unless you allow it. If you want '
+                'it to, you decide for your own data on the Server processing screen and confirm it there. You can say no and '
+                'keep your data on your phone.',
+                small: true,
+                color: c.warningText,
+              ),
+              const SizedBox(height: AppSpace.s10),
+              DsButton(
+                key: const Key('trusted-server-prompt-open'),
+                label: 'Review',
+                height: 44,
+                fontSize: 14,
+                radius: AppRadius.button,
+                onPressed: onOpen,
+              ),
+            ],
           ),
-        ]),
+        ),
       ),
     );
   }
@@ -80,8 +113,10 @@ enum PrivateModeChoice { trusted, strict }
 /// Choosing trusted still sends NO consent: the person is taken to the Trusted
 /// server screen afterwards, where each member must allow it explicitly.
 class PrivateModeChoiceDialog extends StatefulWidget {
-  const PrivateModeChoiceDialog({super.key, required this.message});
-  final String message;
+  const PrivateModeChoiceDialog({super.key, this.message});
+
+  /// No longer shown: the dialog has the whole explanation itself, in titled parts. Callers may stop passing it.
+  final String? message;
 
   @override
   State<PrivateModeChoiceDialog> createState() => _PrivateModeChoiceDialogState();
@@ -90,49 +125,75 @@ class PrivateModeChoiceDialog extends StatefulWidget {
 class _PrivateModeChoiceDialogState extends State<PrivateModeChoiceDialog> {
   PrivateModeChoice _choice = PrivateModeChoice.trusted;
 
+  static const List<(String, String)> _parts = <(String, String)>[
+    (
+      'Encrypted on each phone',
+      'Live positions, history, places, arrivals and departures, the position in check-ins and SOS, and chat. The server '
+          'only stores and forwards ciphertext and cannot read where anyone is.',
+    ),
+    ('Still visible to the server', 'Who is in the circle, when phones are online and how often they upload.'),
+    (
+      'What changes',
+      'If you keep data on your phone, it calculates your trips and reports (more battery and data, may arrive late). '
+          'The server\'s admin map, Dawarich export and place alerts only work for members who allow server processing. '
+          'SOS reaches your circle, but the server and any SMS contact cannot be told the position.',
+    ),
+    (
+      'Optional later',
+      'An admin can turn on server processing (Encryption keys > this circle > Server processing). Each member decides '
+          'for themselves; the server operator can read the data of those who allow it. Nobody can opt in another member.',
+    ),
+    (
+      'Existing data',
+      'Existing places are re-encrypted and the server copies deleted. Location history the server already holds stays '
+          'until each person deletes it in their settings. Every member needs the latest app and an approved phone. If '
+          'every phone and the recovery phrase are lost, encrypted data cannot be recovered.',
+    ),
+  ];
+
+  Widget _option(Key key, PrivateModeChoice value, String title, String subtitle) => RadioCard(
+        key: key,
+        title: title,
+        subtitle: subtitle,
+        selected: _choice == value,
+        onTap: () => setState(() => _choice = value),
+      );
+
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Make this a private circle?'),
-      content: SingleChildScrollView(
-        child: RadioGroup<PrivateModeChoice>(
-          groupValue: _choice,
-          onChanged: (PrivateModeChoice? v) => setState(() => _choice = v ?? _choice),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-            Text(widget.message),
-            const SizedBox(height: AppSpace.md),
-            const RadioListTile<PrivateModeChoice>(
-              key: Key('choice-trusted'),
-              value: PrivateModeChoice.trusted,
-              title: Text('Server can read (trusted)'),
-              subtitle: Text('Recommended by your server admin'),
-            ),
-            const RadioListTile<PrivateModeChoice>(
-              key: Key('choice-strict'),
-              value: PrivateModeChoice.strict,
-              title: Text('Strict end-to-end encryption'),
-              subtitle: Text('The server can never read this circle'),
-            ),
-            if (_choice == PrivateModeChoice.trusted) ...<Widget>[
-              const SizedBox(height: AppSpace.sm),
-              const Text(kTrustedServerWarning, key: Key('choice-warning'), style: AppType.secondary),
-              const SizedBox(height: AppSpace.sm),
-              const Text(
-                'Choosing this does not allow anything yet. Next you review it on the Server processing screen, and every member '
-                'decides for their own data there, on their own phone.',
-                style: AppType.secondary,
-              ),
-            ],
-          ]),
-        ),
-      ),
+    final DsColors c = DsColors.of(context);
+    return DsDialog(
+      title: 'Make this a private circle?',
+      padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.xl, AppSpace.lg, AppSpace.md),
+      gap: AppSpace.s10,
       actions: <Widget>[
-        TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-        FilledButton(
-          key: const Key('choice-confirm'),
-          onPressed: () => Navigator.of(context).pop(_choice),
-          child: const Text('Turn on'),
-        ),
+        DsButton(key: const Key('choice-confirm'), label: 'Turn on', onPressed: () => Navigator.of(context).pop(_choice)),
+        DsButton.text(label: 'Cancel', onPressed: () => Navigator.of(context).pop()),
+      ],
+      children: <Widget>[
+        for (final (String title, String text) in _parts)
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              DsTitle(title, style: AppType.label.copyWith(height: AppType.normalLine)),
+              const SizedBox(height: AppSpace.xxs),
+              DsParagraph(text, small: true, color: c.textSecondary),
+            ],
+          ),
+        _option(const Key('choice-trusted'), PrivateModeChoice.trusted, 'Server can read (trusted)', 'Recommended by your server admin'),
+        _option(const Key('choice-strict'), PrivateModeChoice.strict, 'Strict end-to-end encryption', 'The server can never read this circle'),
+        if (_choice == PrivateModeChoice.trusted) ...<Widget>[
+          const DsNotice(
+            tone: DsNoticeTone.warning,
+            icon: OrbIcons.warningSlim,
+            child: Text(kTrustedServerWarning, key: Key('choice-warning')),
+          ),
+          const DsParagraph(
+            'Choosing this does not allow anything yet. Next you review it on the Server processing screen, and every member '
+            'decides for their own data there, on their own phone.',
+            small: true,
+          ),
+        ],
       ],
     );
   }

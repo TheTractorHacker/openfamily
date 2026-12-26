@@ -8,16 +8,16 @@ import '../services/e2ee/lanes_service.dart' show LanesNotReady;
 import '../services/e2ee/processing_controller.dart';
 import '../theme/app_theme.dart';
 import '../services/server_config.dart';
+import 'ds/ds.dart';
+import 'onboarding_ui.dart';
 import 'server_prompts.dart' show updateMessageText;
 
 /// "Add server to this circle": one guided sheet, three steps (add, check the
 /// code, OK). Logic lives in [AddServerFlow]; this file is text and layout.
 /// Resolves to true when the server was added or removed.
 Future<bool?> showAddServerSheet(BuildContext context, {required Circle circle, ProcessingController? controller}) {
-  return showModalBottomSheet<bool>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
+  return showDsSheet<bool>(
+    context,
     builder: (BuildContext ctx) => AddServerSheet(circle: circle, controller: controller),
   );
 }
@@ -103,25 +103,24 @@ class _AddServerSheetState extends State<AddServerSheet> {
 
   Future<void> _remove() async {
     bool del = true;
-    final bool? ok = await showDialog<bool>(
-      context: context,
+    final bool? ok = await showDsDialog<bool>(
+      context,
       builder: (BuildContext ctx) => StatefulBuilder(
-        builder: (BuildContext ctx, StateSetter set) => AlertDialog(
-          title: const Text('Remove the server?'),
-          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-            const Text('Your location will be shared privately, encrypted from phone to phone. The server will no longer keep your history, trips or driving reports; you get no reports unless you turn on phone reports (uses more battery).'),
-            CheckboxListTile(
-              key: const Key('add-server-remove-delete'),
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              value: del,
-              onChanged: (bool? v) => set(() => del = v ?? false),
-              title: const Text('Also delete the copies the server already holds of my data'),
-            ),
-          ]),
+        builder: (BuildContext ctx, StateSetter set) => DsDialog(
+          title: 'Remove the server?',
+          message:
+              'Your location will be shared privately, encrypted from phone to phone. The server will no longer keep your history, trips or driving reports; you get no reports unless you turn on phone reports (uses more battery).',
           actions: <Widget>[
-            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
-            FilledButton(key: const Key('add-server-remove-confirm'), onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Remove server')),
+            DsButton(key: const Key('add-server-remove-confirm'), label: 'Remove server', style: DsPillStyle.danger, onPressed: () => Navigator.of(ctx).pop(true)),
+            DsButton.secondary(label: 'Cancel', onPressed: () => Navigator.of(ctx).pop(false)),
+          ],
+          children: <Widget>[
+            DsCheckRow(
+              key: const Key('add-server-remove-delete'),
+              label: 'Also delete the copies the server already holds of my data',
+              value: del,
+              onChanged: (bool v) => set(() => del = v),
+            ),
           ],
         ),
       ),
@@ -140,14 +139,14 @@ class _AddServerSheetState extends State<AddServerSheet> {
   }
 
   Future<void> _removeEveryone() async {
-    final bool? ok = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('Remove the server for everyone?'),
-        content: const Text('Server processing is switched off for the whole circle and the server deletes the data it holds for this circle. Phones keep what they already have.'),
+    final bool? ok = await showDsDialog<bool>(
+      context,
+      builder: (BuildContext ctx) => DsDialog(
+        title: 'Remove the server for everyone?',
+        message: 'Server processing is switched off for the whole circle and the server deletes the data it holds for this circle. Phones keep what they already have.',
         actions: <Widget>[
-          TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
-          FilledButton(key: const Key('add-server-remove-all-confirm'), onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Remove for everyone')),
+          DsButton(key: const Key('add-server-remove-all-confirm'), label: 'Remove for everyone', style: DsPillStyle.danger, onPressed: () => Navigator.of(ctx).pop(true)),
+          DsButton.secondary(label: 'Cancel', onPressed: () => Navigator.of(ctx).pop(false)),
         ],
       ),
     );
@@ -163,31 +162,28 @@ class _AddServerSheetState extends State<AddServerSheet> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SingleChildScrollView(
-        child: Padding(
-          key: const Key('add-server-sheet'),
-          padding: const EdgeInsets.fromLTRB(AppSpace.xxl, AppSpace.lg, AppSpace.xxl, AppSpace.xxl),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: _content()),
-        ),
-      ),
-    );
-  }
-
-  Widget _title(String t) => Padding(
-        padding: const EdgeInsets.only(bottom: AppSpace.md),
-        child: Text(t, style: Theme.of(context).textTheme.titleLarge, semanticsLabel: t),
+  Widget build(BuildContext context) => DsSheet(
+        key: const Key('add-server-sheet'),
+        gap: AppSpace.s14,
+        // 14 under the handle, which brings 12 of its own.
+        children: <Widget>[const DsGap(AppSpace.xxs), ..._content()],
       );
 
-  Widget _p(String t, {Key? key, Color? color}) => Padding(
-        padding: const EdgeInsets.only(bottom: AppSpace.md),
-        child: Text(t, key: key, style: color == null ? null : TextStyle(color: color)),
+  Widget _title(String t) => DsTitle(t);
+
+  Widget _stepLine(int n) => Text(
+        'Step $n of 3',
+        style: AppType.helper.copyWith(height: AppType.normalLine, fontWeight: FontWeight.w600, color: DsColors.of(context).muted),
       );
+
+  Widget _p(String t, {Key? key}) => DsParagraph(t, key: key);
+
+  Widget _alert(String t, {Key? key}) => DsNotice(key: key, tone: DsNoticeTone.danger, message: t, live: true);
 
   Widget _close([String label = 'Close']) =>
-      TextButton(key: const Key('add-server-close'), onPressed: () => Navigator.of(context).pop(false), child: Text(label));
+      DsButton.text(key: const Key('add-server-close'), label: label, onPressed: () => Navigator.of(context).pop(false));
+
+  Widget _retry() => DsButton(key: const Key('add-server-retry'), label: 'Check again', onPressed: _load);
 
   List<Widget> _content() {
     if (_loading) return const <Widget>[Padding(padding: EdgeInsets.all(AppSpace.xxl), child: Center(child: CircularProgressIndicator()))];
@@ -199,7 +195,7 @@ class _AddServerSheetState extends State<AddServerSheet> {
       ];
     }
     final AddServerPlan p = _plan!;
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     switch (p.state) {
       case AddServerState.notPrivate:
         return <Widget>[
@@ -220,13 +216,14 @@ class _AddServerSheetState extends State<AddServerSheet> {
               ? 'The server makes its own key and asks you to approve it. That can take about a minute, for example after keys were reset. Tap "Check again". If it stays like this, open the admin page (Settings > Server setup) or docs /docs/server-setup.'
               : 'The server has a key, but this circle does not accept it yet. Ask the person who runs the server to finish the steps in docs /docs/server-setup, then try again.',
               key: const Key('add-server-notenrolled')),
-          Row(children: <Widget>[TextButton(key: const Key('add-server-retry'), onPressed: _load, child: const Text('Check again')), _close()]),
+          _retry(),
+          _close(),
         ];
       case AddServerState.keyConflict:
         return <Widget>[
           _title('Stop: the server key does not add up'),
-          _p('The server gave two different answers about its own key. Do not continue. Check that this app points to your own server (Settings > Server), and ask the person who runs it.',
-              key: const Key('add-server-conflict'), color: cs.error),
+          _alert('The server gave two different answers about its own key. Do not continue. Check that this app points to your own server (Settings > Server), and ask the person who runs it.',
+              key: const Key('add-server-conflict')),
           _close(),
         ];
       case AddServerState.needsAdmin:
@@ -240,19 +237,24 @@ class _AddServerSheetState extends State<AddServerSheet> {
           _title('Some people need to update the app'),
           _p('Before the server can be added, these people need the newest Orbitly app: ${p.names.join(', ')}.', key: const Key('add-server-update')),
           _p('Message to send them:'),
-          SelectableText(updateMessageText(ServerConfig.instance.apiBaseUrl), key: const Key('add-server-update-message')),
-          const SizedBox(height: AppSpace.md),
+          DsWell(
+            child: SelectableText(
+              updateMessageText(ServerConfig.instance.apiBaseUrl),
+              key: const Key('add-server-update-message'),
+              style: AppType.secondary.copyWith(height: 1.5, color: c.text),
+            ),
+          ),
           _close(),
         ];
       case AddServerState.alreadyAdded:
         return <Widget>[
           _title('Server added'),
           _p('The server already works with your location in this circle.', key: const Key('add-server-added')),
-          if (_error != null) _p(_error!, color: cs.error),
-          OutlinedButton(key: const Key('add-server-remove'), onPressed: _busy ? null : _remove, child: const Text('Remove server')),
+          if (_error != null) _alert(_error!),
+          DsButton(key: const Key('add-server-remove'), label: 'Remove server', style: DsPillStyle.dangerOutline, onPressed: _busy ? null : _remove),
           if (p.snapshot.iAmAdmin) ...<Widget>[
-            const SizedBox(height: AppSpace.sm),
-            OutlinedButton(key: const Key('add-server-remove-all'), onPressed: _busy ? null : _removeEveryone, child: const Text('Remove server for everyone')),
+            const DsGap(AppSpace.s10),
+            DsButton(key: const Key('add-server-remove-all'), label: 'Remove server for everyone', style: DsPillStyle.softDanger, onPressed: _busy ? null : _removeEveryone),
           ],
           _close(),
         ];
@@ -261,7 +263,8 @@ class _AddServerSheetState extends State<AddServerSheet> {
           _title('Your server wants to join'),
           _p('The server is asking to join and a server administrator has to approve it on their phone (Settings > Server setup, or any circle > Add server). Ask them, then check again.',
               key: const Key('add-server-waiting')),
-          Row(children: <Widget>[TextButton(key: const Key('add-server-retry'), onPressed: _load, child: const Text('Check again')), _close()]),
+          _retry(),
+          _close(),
         ];
       case AddServerState.approveServer:
       case AddServerState.ready:
@@ -273,57 +276,98 @@ class _AddServerSheetState extends State<AddServerSheet> {
         _p(p.adminTurnsOn
             ? 'The server is on for this circle and for you. Everyone else\'s own phone switches it on for them the next time they open the app and shows them a notice; each can switch it off. You cannot switch anyone on yourself.'
             : 'The server now works with your location in this circle.', key: const Key('add-server-success')),
-        FilledButton(key: const Key('add-server-finish'), onPressed: () => Navigator.of(context).pop(true), child: const Text('Done')),
+        DsButton(key: const Key('add-server-finish'), label: 'Done', onPressed: () => Navigator.of(context).pop(true)),
       ];
     }
     if (_mismatch) {
       return <Widget>[
         _title('Stop: the codes are different'),
-        _p('Do not continue. Nothing was changed. The server you are connected to may not be your own, or its key was replaced. Check the server address in the app (Settings > Server), then compare again with the admin page of your own server. If they still differ, ask whoever runs the server to set up the key again.',
-            key: const Key('add-server-mismatch'), color: cs.error),
-        Row(children: <Widget>[
-          TextButton(key: const Key('add-server-compare-again'), onPressed: () => setState(() => _mismatch = false), child: const Text('Compare again')),
-          _close(),
-        ]),
+        _alert('Do not continue. Nothing was changed. The server you are connected to may not be your own, or its key was replaced. Check the server address in the app (Settings > Server), then compare again with the admin page of your own server. If they still differ, ask whoever runs the server to set up the key again.',
+            key: const Key('add-server-mismatch')),
+        DsButton.secondary(key: const Key('add-server-compare-again'), label: 'Compare again', onPressed: () => setState(() => _mismatch = false)),
+        _close(),
       ];
     }
     switch (_step) {
       case 1:
         return <Widget>[
-          _title(p.state == AddServerState.approveServer ? 'Your server wants to join' : 'Step 1 of 3: use the server (recommended)'),
+          _stepLine(1),
+          _title(p.state == AddServerState.approveServer ? 'Your server wants to join' : 'Use the server (recommended)'),
           if (p.state == AddServerState.approveServer) _p('This server is asking to join your circle as its own device, so it can keep maps, history and driving reports for people who choose it. Only you can approve it, and only after you compare its code.', key: const Key('add-server-join-intro')),
-          _p(addServerExplanation(p.profile), key: const Key('add-server-explain')),
-          Row(children: <Widget>[
-            FilledButton(key: const Key('add-server-next'), onPressed: () => setState(() => _step = 2), child: const Text('Next')),
-            const SizedBox(width: AppSpace.sm),
-            _close('Not now'),
-          ]),
+          DsNotice(key: const Key('add-server-explain'), icon: OrbIcons.server, message: addServerExplanation(p.profile)),
+          DsButton(key: const Key('add-server-next'), label: 'Next', onPressed: () => setState(() => _step = 2)),
+          _close('Not now'),
         ];
       case 2:
         return <Widget>[
-          _title('Step 2 of 3: check the code'),
+          _stepLine(2),
+          _title('Check the code'),
           _p('Open the admin page of your server on a computer (Settings > Server setup). It shows four groups like these, and a QR code. Are they the same?'),
-          Wrap(key: const Key('add-server-code-words'), spacing: 12, runSpacing: 4, children: <Widget>[
-            for (final String g in p.words.split(' '))
-              Text(g, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700, fontFeatures: <FontFeature>[FontFeature.tabularFigures()])),
-          ]),
-          TextButton(key: const Key('add-server-full'), onPressed: () => setState(() => _fullCode = !_fullCode), child: Text(_fullCode ? 'Hide the full code' : 'Show the full code')),
-          if (_fullCode) _p(p.digits, key: const Key('add-server-digits')),
-          const SizedBox(height: AppSpace.sm),
-          FilledButton(key: const Key('add-server-same'), onPressed: () => setState(() => _step = 3), child: const Text('Yes, they are the same')),
-          const SizedBox(height: AppSpace.sm),
-          OutlinedButton(key: const Key('add-server-different'), onPressed: () => setState(() => _mismatch = true), child: const Text('No, they are different')),
+          _CodeGrid(p.words.split(' '), key: const Key('add-server-code-words')),
+          DsButton.text(key: const Key('add-server-full'), label: _fullCode ? 'Hide the full code' : 'Show the full code', onPressed: () => setState(() => _fullCode = !_fullCode)),
+          if (_fullCode)
+            DsWell(child: Text(p.digits, key: const Key('add-server-digits'), style: AppType.mono.copyWith(color: c.text))),
+          DsButton(key: const Key('add-server-same'), label: 'Yes, they are the same', onPressed: () => setState(() => _step = 3)),
+          DsButton(key: const Key('add-server-different'), label: 'No, they are different', style: DsPillStyle.softDanger, onPressed: () => setState(() => _mismatch = true)),
         ];
       default:
         return <Widget>[
-          _title('Step 3 of 3: OK'),
+          _stepLine(3),
+          _title(p.adminTurnsOn ? 'Turn the server on' : 'Use the server'),
           _p(p.adminTurnsOn
               ? 'Tapping OK ${p.state == AddServerState.approveServer ? 'approves the server and ' : ''}turns the server on for this circle and for you. Other members are on the server by default: their own phones switch it on, with a notice, and each can switch it off.'
               : 'Tapping OK lets the server work with your location in this circle. You can remove it again at any time.', key: const Key('add-server-confirm-text')),
-          if (_error != null) _p(_error!, key: const Key('add-server-error'), color: cs.error),
-          FilledButton(key: const Key('add-server-ok'), onPressed: _busy ? null : _ok, child: _busy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('OK')),
+          if (_error != null) _alert(_error!, key: const Key('add-server-error')),
+          DsBusyButton(key: const Key('add-server-ok'), label: 'OK', busy: _busy, onPressed: _ok),
           _close('Cancel'),
         ];
     }
+  }
+}
+
+/// The groups of the short code, two in a row, large enough to compare across a room.
+class _CodeGrid extends StatelessWidget {
+  const _CodeGrid(this.groups, {super.key});
+
+  final List<String> groups;
+
+  @override
+  Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
+    Widget cell(String g) => Container(
+          constraints: const BoxConstraints(minHeight: 66),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm, vertical: AppSpace.sm),
+          decoration: BoxDecoration(
+            color: c.raised,
+            borderRadius: BorderRadius.circular(AppRadius.button),
+            border: Border.all(color: c.borderStrong),
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              g,
+              style: AppType.rootTitle.copyWith(
+                color: c.text,
+                letterSpacing: 2,
+                fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        );
+    return Column(
+      children: <Widget>[
+        for (int i = 0; i < groups.length; i += 2) ...<Widget>[
+          if (i > 0) const SizedBox(height: AppSpace.sm),
+          Row(
+            children: <Widget>[
+              Expanded(child: cell(groups[i])),
+              const SizedBox(width: AppSpace.sm),
+              Expanded(child: i + 1 < groups.length ? cell(groups[i + 1]) : const SizedBox.shrink()),
+            ],
+          ),
+        ],
+      ],
+    );
   }
 }

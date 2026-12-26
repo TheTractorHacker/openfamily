@@ -7,6 +7,7 @@ import '../services/family_service.dart';
 import '../services/permission_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/onboarding_ui.dart';
 import 'create_or_join_circle_screen.dart';
 import 'app_shell.dart';
 
@@ -31,6 +32,7 @@ class _PermissionStep {
     required this.buttonLabel,
     this.optional = false,
     this.battery = false,
+    this.hint,
   });
 
   /// Null for the battery step, which is not a runtime permission.
@@ -45,6 +47,9 @@ class _PermissionStep {
   /// on devices that support it, and is clearly marked optional).
   final bool optional;
 
+  /// What to pick in the system question, in a blue box under the words.
+  final String? hint;
+
   /// The Android battery-optimization exemption step.
   final bool battery;
 }
@@ -53,7 +58,6 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
   final List<_PermissionStep> _steps = <_PermissionStep>[];
   final List<PermissionState?> _states = <PermissionState?>[];
 
-  final PageController _controller = PageController();
   int _index = 0;
   bool _requesting = false;
 
@@ -68,31 +72,25 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
     _loadMotionStep();
   }
 
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
   static List<_PermissionStep> _baseSteps() => <_PermissionStep>[
         const _PermissionStep(
           permission: OnboardingPermission.location,
-          icon: Icons.location_on,
+          icon: OrbIcons.pin,
           title: 'Location access',
           why: 'Orbitly collects and sends your precise location to your '
               'configured server to enable family location sharing, location '
               'history, and arrival and departure alerts, even when the app '
               'is closed or not in use. Your family members and server '
-              'administrator can view shared locations. Choose "Always Allow" '
-              'to enable background location sharing.',
+              'administrator can view shared locations.',
+          hint: 'Choose "Always Allow" to enable background location sharing.',
           consequence:
-              'Without "Always Allow", background tracking won\'t work '
-              '— your family won\'t see your location when the app is closed.',
+              'Without "Always Allow", background tracking won\'t work. '
+              'Your family won\'t see your location when the app is closed.',
           buttonLabel: 'Allow Location',
         ),
         const _PermissionStep(
           permission: OnboardingPermission.notifications,
-          icon: Icons.notifications,
+          icon: OrbIcons.bell,
           title: 'Notifications',
           why: 'Get gentle alerts when family members arrive at or leave saved '
               'places, and critical alerts in an emergency. We only send what '
@@ -105,7 +103,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
 
   static const _PermissionStep _motionStep = _PermissionStep(
     permission: OnboardingPermission.motion,
-    icon: Icons.directions_walk,
+    icon: OrbIcons.walk,
     title: 'Motion & Fitness',
     why: 'Detects when you\'re driving, biking, or walking so your '
         'family sees how you\'re moving — without draining your battery '
@@ -117,7 +115,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
   );
 
   static const _PermissionStep _batteryStep = _PermissionStep(
-    icon: Icons.battery_charging_full,
+    icon: OrbIcons.batteryCharging,
     title: 'Keep updates flowing',
     why: 'Phones put apps to sleep to save battery, which can pause your '
         'location updates when the app is closed. Allowing Orbitly to run in '
@@ -172,23 +170,18 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
 
   Future<void> _notNow() async {
     final _PermissionStep step = _steps[_index];
-    final bool skip = await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: Text('Skip ${step.title}?'),
-            content: Text(
-              '${step.consequence}\n\nYou can enable it later in Settings.',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(false),
-                child: const Text('Enable'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(context).pop(true),
-                child: const Text('Skip anyway'),
-              ),
+    final bool skip = await showDsDialog<bool>(
+          context,
+          builder: (BuildContext context) => DsDialog(
+            title: 'Skip ${step.title}?',
+            message: step.consequence,
+            insetPadding: const EdgeInsets.all(AppSpace.xxl),
+            padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.xl, AppSpace.lg, AppSpace.lg),
+            actions: <Widget>[
+              DsButton(label: 'Enable', onPressed: () => Navigator.of(context).pop(false)),
+              DsButton.secondary(label: 'Skip anyway', onPressed: () => Navigator.of(context).pop(true)),
             ],
+            children: const <Widget>[DsParagraph('You can enable it later in Settings.', small: true)],
           ),
         ) ??
         false;
@@ -205,10 +198,7 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
       _finish();
       return;
     }
-    _controller.nextPage(
-      duration: AppMotion.of(context, const Duration(milliseconds: 300)),
-      curve: Curves.easeOut,
-    );
+    setState(() => _index++);
   }
 
   Future<void> _finish() async {
@@ -266,207 +256,68 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final BrandTheme brand = BrandTheme.of(context);
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Permissions'),
-        bottom: const OnboardingStepIndicator(currentStep: 2, totalSteps: 6),
-      ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: Column(
-              children: <Widget>[
-                Semantics(
-                  label: 'Permission ${_index + 1} of ${_steps.length}',
-                  excludeSemantics: true,
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: AppSpace.sm),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: <Widget>[
-                        for (int i = 0; i < _steps.length; i++)
-                          AnimatedContainer(
-                            duration: AppMotion.of(context, AppMotion.fast),
-                            margin: const EdgeInsets.symmetric(
-                              horizontal: AppSpace.xs,
-                            ),
-                            width: i == _index ? 24 : 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color: i == _index
-                                  ? brand.accent
-                                  : cs.onSurface.withValues(alpha: 0.2),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: PageView(
-                    controller: _controller,
-                    physics: const NeverScrollableScrollPhysics(),
-                    onPageChanged: (i) => setState(() => _index = i),
-                    children: <Widget>[
-                      for (int i = 0; i < _steps.length; i++)
-                        _PermissionStepView(
-                          step: _steps[i],
-                          state: _states[i],
-                          needsManualSettings: _needsManualSettingsFor(i),
-                        ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpace.xxl,
-                    AppSpace.sm,
-                    AppSpace.xxl,
-                    AppSpace.lg,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      DsBusyButton(
-                        label: _steps[_index].buttonLabel,
-                        busy: _requesting,
-                        onPressed: _allow,
-                      ),
-                      // When the OS won't prompt again, offer a direct path
-                      // to system settings.
-                      if (_needsManualSettingsFor(_index)) ...<Widget>[
-                        const SizedBox(height: AppSpace.sm),
-                        DsPillButton(
-                          label: 'Open Settings',
-                          icon: Icons.settings_outlined,
-                          style: DsPillStyle.tonal,
-                          onPressed: _requesting
-                              ? null
-                              : () => PermissionService.openSettings(),
-                        ),
-                      ],
-                      const SizedBox(height: AppSpace.sm),
-                      DsPillButton(
-                        label: _steps[_index].optional
-                            ? 'Skip (optional)'
-                            : 'Not now',
-                        style: DsPillStyle.outlined,
-                        onPressed: _requesting ? null : _notNow,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A single permission step: icon, title, the "why" explanation, and a
-/// granted/denied state indicator.
-class _PermissionStepView extends StatelessWidget {
-  const _PermissionStepView({
-    required this.step,
-    required this.state,
-    required this.needsManualSettings,
-  });
-
-  final _PermissionStep step;
-  final PermissionState? state;
-
-  /// Whether the user must open system Settings to grant this permission
-  /// (permanently denied, or the iOS "Always" request returning `denied`).
-  final bool needsManualSettings;
-
-  @override
-  Widget build(BuildContext context) {
+    final _PermissionStep step = _steps[_index];
+    final PermissionState? state = _states[_index];
+    final bool manual = _needsManualSettingsFor(_index);
     final bool granted = state == PermissionState.granted;
     final bool denied = state != null && !granted;
-    final bool permanentlyDenied = state == PermissionState.permanentlyDenied;
-
-    final BrandTheme brand = BrandTheme.of(context);
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpace.xxl,
-        vertical: AppSpace.xl,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: <Widget>[
-          ExcludeSemantics(
-            child: Container(
-              width: 96,
-              height: 96,
-              decoration: BoxDecoration(
-                color: brand.accent,
-                borderRadius: BorderRadius.circular(AppRadius.xl),
-              ),
-              child: Icon(
-                granted ? Icons.check : step.icon,
-                size: 48,
-                color: brand.onAccent,
-              ),
-            ),
+    return DsScreen(
+      title: 'Permissions',
+      backSize: 46,
+      step: 2,
+      totalSteps: 6,
+      topGap: 20,
+      // A new list per step, so each one starts at the top.
+      listKey: ValueKey<int>(_index),
+      actions: <Widget>[
+        DsBusyButton(label: step.buttonLabel, busy: _requesting, onPressed: _allow),
+        // When the OS won't prompt again, offer a direct path to system settings.
+        if (manual)
+          DsButton.secondary(
+            label: 'Open Settings',
+            icon: OrbIcons.gear,
+            onPressed: _requesting ? null : () => PermissionService.openSettings(),
           ),
-          const SizedBox(height: AppSpace.xl),
-          Semantics(
-            header: true,
-            child: Text(
-              step.title,
-              textAlign: TextAlign.center,
-              style: AppType.title.copyWith(fontSize: 26),
-            ),
+        DsButton.secondary(
+          label: step.optional ? 'Skip (optional)' : 'Not now',
+          onPressed: _requesting ? null : _notNow,
+        ),
+      ],
+      children: <Widget>[
+        Semantics(
+          label: 'Permission ${_index + 1} of ${_steps.length}',
+          excludeSemantics: true,
+          child: DsPageDots(count: _steps.length, index: _index),
+        ),
+        const DsGap(24),
+        Center(
+          child: DsHeroIcon(granted ? OrbIcons.checkW24 : step.icon, size: 98, iconSize: 44, round: false),
+        ),
+        const DsGap(20),
+        DsTitle(step.title, style: AppType.pageTitle, center: true),
+        if (step.optional || granted || denied)
+          DsChipRow(
+            alignment: WrapAlignment.center,
+            children: <Widget>[
+              if (step.optional) const DsBadge('Optional'),
+              if (granted) const DsBadge('Allowed', icon: OrbIcons.check, tone: DsBadgeTone.accent),
+              if (denied) const DsBadge('Not allowed yet', icon: OrbIcons.warningSlim, tone: DsBadgeTone.warning),
+            ],
           ),
-          if (step.optional || granted || denied) ...<Widget>[
-            const SizedBox(height: AppSpace.sm),
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: AppSpace.sm,
-              runSpacing: AppSpace.xs,
-              children: <Widget>[
-                if (step.optional)
-                  const DsStatusChip(label: 'Optional', icon: Icons.tune),
-                if (granted)
-                  const DsStatusChip(label: 'Allowed', icon: Icons.check),
-                if (denied)
-                  const DsStatusChip(
-                    label: 'Not allowed yet',
-                    icon: Icons.error_outline,
-                  ),
-              ],
-            ),
-          ],
-          const SizedBox(height: AppSpace.md),
-          Text(
-            step.why,
-            textAlign: TextAlign.center,
-            style: AppType.body.copyWith(
-              fontWeight: FontWeight.w500,
-              height: 1.4,
-              color: cs.onSurfaceVariant,
-            ),
-          ),
-          if (denied) DsMessage(
-            permanentlyDenied
-                ? 'This permission is blocked. Tap "Open Settings" below to '
-                    'enable it.'
-                : needsManualSettings
+        DsParagraph(step.why, center: true),
+        if (step.hint != null) DsNotice(message: step.hint!),
+        if (denied)
+          DsMessage(
+            state == PermissionState.permanentlyDenied
+                ? 'This permission is blocked. Tap "Open Settings" below to enable it.'
+                : manual
                     ? 'On iOS, choose "Always Allow" in Settings to enable '
                         'background tracking. Tap "Open Settings" below.'
                     : 'You can enable this later in Settings.',
             tone: DsTone.info,
+            topGap: 0,
           ),
-        ],
-      ),
+      ],
     );
   }
 }
