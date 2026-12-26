@@ -22,6 +22,10 @@ const (
 	// rotateReused: the token was already used or revoked. If it was merely
 	// used (not yet revoked), the whole family has now been revoked.
 	rotateReused
+	// rotateRevoked: the token was never used, but its session had already been
+	// ended (idle, replaced, signed out). Refused like reuse, but nobody replayed
+	// anything: the phone simply came back after its session was over.
+	rotateRevoked
 )
 
 // refreshStore persists refresh-token families for rotation and reuse
@@ -117,6 +121,9 @@ func (p pgRefreshStore) Rotate(ctx context.Context, userID, oldJTI, newJTI strin
 	}
 	if used == nil && revoked == nil {
 		return rotateUnknown, "", nil // simply expired
+	}
+	if used == nil {
+		return rotateRevoked, "", nil
 	}
 	// Several parts of one app refreshing at the same moment: hand every one of them the same
 	// successor (it has not been used yet), so nobody is treated as a thief.

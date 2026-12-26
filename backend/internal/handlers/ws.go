@@ -11,6 +11,7 @@ import (
 
 	"github.com/TheTractorHacker/openfamily/backend/internal/auth"
 	"github.com/TheTractorHacker/openfamily/backend/internal/circles"
+	"github.com/TheTractorHacker/openfamily/backend/internal/middleware"
 	"github.com/TheTractorHacker/openfamily/backend/internal/models"
 	"github.com/coder/websocket"
 	"github.com/jackc/pgx/v5"
@@ -184,6 +185,14 @@ func (s *Server) Stream(w http.ResponseWriter, r *http.Request) {
 			}
 			filter = strings.ToLower(q)
 		}
+	}
+
+	if out, err := middleware.SessionSignedOut(r.Context(), s.Pool, claims.UserID, claims.SessionID); err != nil {
+		http.Error(w, "failed to verify session", http.StatusInternalServerError)
+		return
+	} else if out {
+		http.Error(w, "invalid or expired token", http.StatusUnauthorized)
+		return
 	}
 
 	opts := &websocket.AcceptOptions{

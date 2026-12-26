@@ -82,6 +82,14 @@ func (s *Server) AdminStream(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if out, err := middleware.SessionSignedOut(r.Context(), s.Pool, claims.UserID, claims.SessionID); err != nil {
+		http.Error(w, "failed to verify session", http.StatusInternalServerError)
+		return
+	} else if out {
+		http.Error(w, "invalid or expired token", http.StatusUnauthorized)
+		return
+	}
+
 	opts := &websocket.AcceptOptions{OriginPatterns: s.wsOriginPatterns()}
 	if subprotocol != "" {
 		// Echo the subprotocol back so the client's handshake succeeds.

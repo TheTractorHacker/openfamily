@@ -99,19 +99,28 @@ class DeviceService {
   /// Ensures the background reporter holds a device ingest key.
   ///
   /// Called on app foreground entry so installs whose device was registered
-  /// before ingest keys existed receive one through the rotation endpoint.
+  /// before ingest keys existed receive one through the rotation endpoint, and
+  /// so does a phone whose key the server refused: without that, tracking would
+  /// stay silently off after a password change or a remote sign-out.
   /// Fire-and-forget by design: any failure (old server without the route,
   /// offline, expired session mid-flight) leaves the access-token fallback in
   /// place, and the next foreground entry retries.
-  static Future<void> ensureIngestKey() async {
+  /// Single flight: each new key invalidates the previous one, so two callers
+  /// fetching at once could leave the phone holding the dead one.
+  static Future<void> ensureIngestKey() =>
+      _pendingKey ??= _ensureIngestKey().whenComplete(() => _pendingKey = null);
+
+  static Future<void>? _pendingKey;
+
+  static Future<void> _ensureIngestKey() async {
     try {
       final String? existing = await BackgroundCredentialStore.readIngestKey();
-      if (existing != null && existing.isNotEmpty) return;
+      if (existing != null && existing.isNotEmpty && !await BackgroundCredentialStore.ingestKeyDoubtful()) return;
       final String deviceId = await ensureRegistered();
       // A fresh registration may already have delivered a key.
       final String? afterRegister =
           await BackgroundCredentialStore.readIngestKey();
-      if (afterRegister != null && afterRegister.isNotEmpty) return;
+      if (afterRegister != null && afterRegister.isNotEmpty && !await BackgroundCredentialStore.ingestKeyDoubtful()) return;
       final String key = await ApiClient.rotateDeviceIngestKey(deviceId);
       if (key.isNotEmpty) {
         await BackgroundCredentialStore.saveIngestKey(key);

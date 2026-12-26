@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/TheTractorHacker/openfamily/backend/internal/middleware"
@@ -18,7 +17,6 @@ const (
 	defaultSessionIdleDays = 14
 	defaultMaxSessions     = 20
 	sessionSweepInterval   = time.Hour
-	HeaderInstallID        = "X-Install-Id"
 )
 
 type securitySettings struct {
@@ -37,13 +35,18 @@ func (s *Server) loadSecuritySettings(ctx context.Context) securitySettings {
 }
 
 // installIDHeader returns X-Install-Id when well formed, else "".
-func installIDHeader(r *http.Request) string {
-	v := strings.TrimSpace(r.Header.Get(HeaderInstallID))
-	if !validInstallID(v) {
-		return ""
-	}
-	return v
-}
+func installIDHeader(r *http.Request) string { return middleware.InstallIDHeader(r) }
+
+// sessionActiveAt is when a sign-in was last active: its newest refresh token
+// or, for a phone, the last report of the device of the same app install. A
+// phone that lies unopened refreshes nothing but keeps reporting with its own
+// key. Only that install's sign-in profits, and only while the key is good.
+// Use in a query over refresh_sessions rs grouped by rs.family_id, rs.user_id.
+const sessionActiveAt = `GREATEST(max(rs.created_at), (
+	SELECT max(d.last_seen) FROM devices d
+	WHERE d.user_id = rs.user_id AND d.install_id <> '' AND d.install_id = max(rs.client_key)
+	  AND d.ingest_key_hash IS NOT NULL AND d.ingest_key_suspended_at IS NULL
+	  AND (d.ingest_key_expires_at IS NULL OR d.ingest_key_expires_at > now())))`
 
 // tagSessionClient stores the client key on a fresh sign-in, revokes the
 // user's older sign-ins from the same install, and trims the oldest ones when
@@ -63,26 +66,31 @@ func (s *Server) tagSessionClient(r *http.Request, userID, jti string) {
 			WHERE user_id = $1 AND revoked_at IS NULL
 			  AND family_id IN (SELECT family_id FROM refresh_sessions WHERE user_id = $1 AND client_key = $2)
 			  AND family_id <> (SELECT family_id FROM refresh_sessions WHERE jti = $3)`, userID, key, jti)
+		// Somebody proved who they are on this install: the lock is served.
+		_, _ = s.Pool.Exec(ctx, `DELETE FROM sign_in_locks WHERE user_id = $1 AND install_id = $2`, userID, key)
 	}
 	max := s.loadSecuritySettings(ctx).MaxSessionsPerUser
 	_, _ = s.Pool.Exec(ctx, `
 		UPDATE refresh_sessions SET revoked_at = now()
 		WHERE revoked_at IS NULL AND user_id = $1 AND family_id IN (
-		  SELECT family_id FROM refresh_sessions
-		  WHERE user_id = $1
-		  GROUP BY family_id
-		  HAVING bool_or(used_at IS NULL AND revoked_at IS NULL AND expires_at > now())
-		  ORDER BY max(created_at) DESC OFFSET $2)`, userID, max)
+		  SELECT rs.family_id FROM refresh_sessions rs
+		  WHERE rs.user_id = $1
+		  GROUP BY rs.family_id, rs.user_id
+		  HAVING bool_or(rs.used_at IS NULL AND rs.revoked_at IS NULL AND rs.expires_at > now())
+		  ORDER BY `+sessionActiveAt+` DESC OFFSET $2)`, userID, max)
 }
 
-// SweepIdleSessions revokes sign-ins with no token rotation for idle days.
+// SweepIdleSessions revokes sign-ins with no activity (sessionActiveAt) for
+// idle days.
 func (s *Server) SweepIdleSessions(ctx context.Context) (int64, error) {
 	days := s.loadSecuritySettings(ctx).SessionIdleDays
 	tag, err := s.Pool.Exec(ctx, `
 		UPDATE refresh_sessions SET revoked_at = now()
 		WHERE revoked_at IS NULL AND family_id IN (
-		  SELECT family_id FROM refresh_sessions GROUP BY family_id
-		  HAVING max(created_at) < now() - make_interval(days => $1))`, days)
+		  SELECT rs.family_id FROM refresh_sessions rs
+		  GROUP BY rs.family_id, rs.user_id
+		  HAVING max(rs.created_at) < now() - make_interval(days => $1)
+		     AND `+sessionActiveAt+` < now() - make_interval(days => $1))`, days)
 	if err != nil {
 		return 0, err
 	}

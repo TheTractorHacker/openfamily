@@ -41,8 +41,8 @@ enum SilentLoginOutcome {
   /// No saved credentials (or the feature is off).
   unavailable,
 
-  /// The server definitively refused (bad credentials, or a TOTP code is
-  /// needed). The saved credentials have been dropped.
+  /// The server definitively refused (bad credentials, a TOTP code is needed,
+  /// or this phone was signed out remotely). The saved credentials have been dropped.
   failed,
 
   /// Network/5xx/429: nothing learned, keep everything.

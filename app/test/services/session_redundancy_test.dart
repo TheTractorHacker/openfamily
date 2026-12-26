@@ -61,6 +61,8 @@ void main() {
     int refreshStatus = 401,
     int loginStatus = 200,
     String loginError = 'invalid credentials',
+    bool signedOut = false,
+    List<String>? signIns,
     List<String>? calls,
     bool offline = false,
   }) {
@@ -77,10 +79,11 @@ void main() {
             'refresh_token': jwt(iat: 3000, exp: 9999999999, tag: 'rot'),
           }, 200);
         }
-        return _json(<String, String>{'error': 'x'}, refreshStatus);
+        return _json(<String, String>{'error': 'x', if (signedOut) 'code': 'signed_out'}, refreshStatus);
       }
       if (r.url.path == '/auth/login') {
         calls?.add('login');
+        signIns?.add('${(jsonDecode(r.body) as Map<String, dynamic>)['sign_in']}');
         if (loginStatus == 200) {
           return _json(<String, String>{
             'access_token': 'login.access.token',
@@ -173,6 +176,38 @@ void main() {
     expect(await TokenStorage.readAccessToken(), 'login.access.token');
     expect(jwtIssuedAtOf((await TokenStorage.readRefreshToken())!)!
         .millisecondsSinceEpoch, 4000000);
+  });
+
+  test('signed out remotely: the saved password is deleted and never tried', () async {
+    await seed(bothStores(a: staleRefresh));
+    await TokenStorage.saveCredentials(email: 'a@b.test', password: pw);
+    final List<String> calls = <String>[];
+    final SessionGateResult r = await http.runWithClient(
+        ApiClient.checkSession, () => server(calls: calls, signedOut: true));
+    expect(r, SessionGateResult.expired);
+    expect(calls, isNot(contains('login')));
+    expect(await TokenStorage.readCredentials(), isNull);
+
+    // The same through a normal API call.
+    await seed(bothStores(a: staleRefresh));
+    await TokenStorage.saveCredentials(email: 'a@b.test', password: pw);
+    calls.clear();
+    await http.runWithClient(() async {
+      await expectLater(ApiClient.get('/family'), throwsA(isA<SessionExpiredException>()));
+    }, () => server(calls: calls, signedOut: true));
+    expect(calls, isNot(contains('login')));
+    expect(await TokenStorage.readCredentials(), isNull);
+  });
+
+  test('the server is told whether the password was typed or saved', () async {
+    await seed(bothStores(a: staleRefresh));
+    await TokenStorage.saveCredentials(email: 'a@b.test', password: pw);
+    final List<String> signIns = <String>[];
+    await http.runWithClient(() async {
+      await ApiClient.silentRelogin();
+      await ApiClient.login(email: 'a@b.test', password: pw);
+    }, () => server(signIns: signIns));
+    expect(signIns, <String>['silent', 'typed']);
   });
 
   test('silent re-login also works through a normal API call', () async {

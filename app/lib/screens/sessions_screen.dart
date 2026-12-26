@@ -134,7 +134,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
       leading: DsListRow.iconTile(context, _isBrowser(s.userAgent) ? Icons.desktop_windows_outlined : Icons.smartphone),
       title: describeUserAgent(s.userAgent),
       subtitle: 'Last used ${relativeTime(s.lastUsedAt)}',
-      info: 'Signed in ${relativeTime(s.createdAt)}. Signing a device out ends its access within about 15 minutes at most.',
+      info: 'Signed in ${relativeTime(s.createdAt)}. Signing a device out ends its access and its location reports at once; it needs the password typed in to come back. If a phone was stolen, change your password too.',
       infoTitle: describeUserAgent(s.userAgent),
       trailing: me
           ? const DsStatusChip(label: 'This device', icon: Icons.check_circle_outline, color: AppColors.accentInk)

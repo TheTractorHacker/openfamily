@@ -871,13 +871,21 @@ Future<bool> _sendLocationBatch(
 /// ingest key (401/403) is a credential failure.
 void _noteStatus(int code, String where, {bool upload = true}) {
   if (code >= 200 && code < 300) {
+    _keyRefusalNoted = false;
     if (!upload) return;
     _stats.noteUploadOk();
   } else if (code == 401 || code == 403) {
     _stats.count(TrackCounter.credFail);
     _stats.noteError('$where:$code', const _HttpStatus());
+    if (code == 401 && !_keyRefusalNoted) {
+      _keyRefusalNoted = true;
+      unawaited(BackgroundCredentialStore.markIngestKeyDoubtful());
+    }
   }
 }
+
+/// The refusal of the current key was already written down (once is enough until a request works again).
+bool _keyRefusalNoted = false;
 
 /// The "type" recorded for a refused request (the status code is in the tag).
 class _HttpStatus implements Exception {

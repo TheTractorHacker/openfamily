@@ -106,12 +106,21 @@ func (v *versionRecorder) due(key string, now time.Time) bool {
 }
 
 // RecordAppVersion remembers which app version each authenticated user runs.
-// Place it after RequireAuth. Failures are ignored: it is observability, not
+// Place it after RequireAuth. It also ties the device to its app install (see
+// LinkDeviceInstall). Failures are ignored: it is observability, not
 // part of the request.
 func RecordAppVersion(pool *pgxpool.Pool) func(http.Handler) http.Handler {
 	rec := &versionRecorder{pool: pool, seen: map[string]time.Time{}}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if c := ClaimsFromContext(r.Context()); c != nil && c.SessionID != "" && pool != nil {
+				if dev, inst := DeviceIDHeader(r), InstallIDHeader(r); dev != "" && inst != "" &&
+					rec.due("link|"+c.SessionID+"|"+dev+"|"+inst, time.Now()) {
+					ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Second)
+					_ = LinkDeviceInstall(ctx, pool, c.UserID, dev, inst, c.SessionID)
+					cancel()
+				}
+			}
 			if info := AppInfoFromContext(r.Context()); info.Known && pool != nil {
 				if c := ClaimsFromContext(r.Context()); c != nil && c.UserID != "" {
 					ver := info.Version.String()

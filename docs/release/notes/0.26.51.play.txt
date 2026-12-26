@@ -1,0 +1,1 @@
+Security fixes: signing out a lost phone now works at once, logging out ends only that phone, and phones that are still reporting are no longer signed out for being unopened.

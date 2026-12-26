@@ -103,7 +103,7 @@ func (s *Server) RegisterDevice(w http.ResponseWriter, r *http.Request) {
 			  push_transport = CASE WHEN $6 <> '' THEN $6 ELSE push_transport END,
 			  app_version = COALESCE(NULLIF($7, ''), app_version),
 			  install_id = CASE WHEN $8 <> '' THEN $8 ELSE install_id END,
-			  ingest_key_hash = $9, ingest_key_expires_at = $10,
+			  ingest_key_hash = $9, ingest_key_expires_at = $10, ingest_key_suspended_at = NULL,
 			  hidden_at = NULL, last_seen = now()
 			WHERE id = $1 AND user_id = $2
 			RETURNING id, user_id, platform, COALESCE(name,''), COALESCE(app_version,'')`,
@@ -158,7 +158,7 @@ func (s *Server) RotateDeviceIngestKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tag, err := s.Pool.Exec(r.Context(), `
-		UPDATE devices SET ingest_key_hash = $1, ingest_key_expires_at = $4 WHERE id = $2 AND user_id = $3`,
+		UPDATE devices SET ingest_key_hash = $1, ingest_key_expires_at = $4, ingest_key_suspended_at = NULL WHERE id = $2 AND user_id = $3`,
 		middleware.EncodeIngestKeyHash(middleware.HashDeviceIngestKey(ingestKey)), id, claims.UserID, newIngestKeyExpiry())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to rotate device key")
@@ -174,7 +174,9 @@ func (s *Server) RotateDeviceIngestKey(w http.ResponseWriter, r *http.Request) {
 // DeleteDevice removes one of the caller's devices (`DELETE /devices/{id}`).
 // Deleting the row revokes its ingest key immediately and, via ON DELETE
 // CASCADE, also removes the device's stored location history and push-tracking
-// rows. Only the owner can delete; another user's device id is a 404.
+// rows. Only the owner can delete; another user's device id is a 404. The app
+// install the device belonged to is signed out as well (it would otherwise just
+// register again), unless it is the caller's own.
 func (s *Server) DeleteDevice(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.ClaimsFromContext(r.Context())
 	if claims == nil {
@@ -186,14 +188,19 @@ func (s *Server) DeleteDevice(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "device id required")
 		return
 	}
-	tag, err := s.Pool.Exec(r.Context(),
-		`DELETE FROM devices WHERE id = $1 AND user_id = $2`, id, claims.UserID)
+	var install string
+	err := s.Pool.QueryRow(r.Context(),
+		`DELETE FROM devices WHERE id = $1 AND user_id = $2 RETURNING install_id`, id, claims.UserID).Scan(&install)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, http.StatusNotFound, "device not found")
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to delete device")
 		return
 	}
-	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "device not found")
+	if err := s.signOutInstall(r.Context(), claims.UserID, install, claims.SessionID, installIDHeader(r)); err != nil {
+		writeError(w, http.StatusInternalServerError, "device deleted, but its sign-in could not be ended")
 		return
 	}
 	s.Direct.CloseDevice(id)
@@ -406,21 +413,5 @@ func derefOrEmpty(s *string) string {
 	return *s
 }
 
-// validInstallID accepts an empty id (older apps) or 8-64 chars of
-// letters, digits and dashes (the app sends a random UUID).
-func validInstallID(v string) bool {
-	if v == "" {
-		return true
-	}
-	if len(v) < 8 || len(v) > 64 {
-		return false
-	}
-	for _, ch := range v {
-		switch {
-		case ch >= '0' && ch <= '9', ch >= 'a' && ch <= 'z', ch >= 'A' && ch <= 'Z', ch == '-':
-		default:
-			return false
-		}
-	}
-	return true
-}
+// validInstallID accepts an empty id (older apps) or a well-formed one.
+func validInstallID(v string) bool { return v == "" || middleware.ValidInstallID(v) }

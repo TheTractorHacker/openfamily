@@ -20,8 +20,8 @@ type sessionOut struct {
 	UserAgent  string    `json:"user_agent"`
 }
 
-// tagSession records the client's User-Agent on a freshly created refresh
-// family. Best effort: a failure never blocks login.
+// tagSession records the client's User-Agent and app install on a freshly
+// created refresh family. Best effort: a failure never blocks login.
 func (s *Server) tagSession(r *http.Request, jti string) {
 	if s.Pool == nil {
 		return
@@ -30,13 +30,16 @@ func (s *Server) tagSession(r *http.Request, jti string) {
 	if len(ua) > maxUserAgentLen {
 		ua = ua[:maxUserAgentLen]
 	}
-	_, _ = s.Pool.Exec(r.Context(), `UPDATE refresh_sessions SET user_agent = $2 WHERE jti = $1`, jti, ua)
+	_, _ = s.Pool.Exec(r.Context(), `
+		UPDATE refresh_sessions SET user_agent = $2, client_key = COALESCE(client_key, NULLIF($3, ''))
+		WHERE jti = $1`, jti, ua, installIDHeader(r))
 }
 
 // ListSessions returns the caller's active refresh-token families (one per
 // signed-in device/login). The id is the family id and is what
 // DELETE /auth/sessions/{id} takes. "last_used_at" is the latest token
-// rotation (the client refreshes about every access-token lifetime).
+// rotation (the client refreshes about every access-token lifetime) or, for a
+// phone, its latest report if that is newer.
 func (s *Server) ListSessions(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.ClaimsFromContext(r.Context())
 	if claims == nil {
@@ -44,12 +47,12 @@ func (s *Server) ListSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := s.Pool.Query(r.Context(), `
-		SELECT family_id, min(created_at), max(created_at), max(expires_at), COALESCE(max(user_agent), '')
-		FROM refresh_sessions
-		WHERE user_id = $1
-		GROUP BY family_id
-		HAVING bool_or(used_at IS NULL AND revoked_at IS NULL AND expires_at > now())
-		ORDER BY max(created_at) DESC
+		SELECT rs.family_id, min(rs.created_at), `+sessionActiveAt+`, max(rs.expires_at), COALESCE(max(rs.user_agent), '')
+		FROM refresh_sessions rs
+		WHERE rs.user_id = $1
+		GROUP BY rs.family_id, rs.user_id
+		HAVING bool_or(rs.used_at IS NULL AND rs.revoked_at IS NULL AND rs.expires_at > now())
+		ORDER BY 3 DESC
 		LIMIT 100`, claims.UserID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list sessions")
@@ -105,9 +108,10 @@ func (s *Server) CurrentSession(w http.ResponseWriter, r *http.Request) {
 }
 
 // RevokeSession revokes one refresh family owned by the caller. Its refresh
-// token stops working immediately; an access token already issued from it
-// stays valid until it expires (at most the access TTL, 15 minutes by
-// default). Use logout-all to cut access tokens off too.
+// and access tokens stop working immediately, the reporting key of its phone is
+// suspended, and that phone cannot sign in again with a saved password until
+// somebody types it (see signOutSessions). Revoking one's own session is a plain
+// sign-out of this device.
 func (s *Server) RevokeSession(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.ClaimsFromContext(r.Context())
 	if claims == nil {
@@ -119,25 +123,38 @@ func (s *Server) RevokeSession(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "session not found")
 		return
 	}
-	tag, err := s.Pool.Exec(r.Context(), `
-		UPDATE refresh_sessions SET revoked_at = now()
-		WHERE family_id = $1 AND user_id = $2 AND revoked_at IS NULL`, id, claims.UserID)
+	var owned bool
+	if err := s.Pool.QueryRow(r.Context(), `
+		SELECT EXISTS (SELECT 1 FROM refresh_sessions WHERE family_id = $1 AND user_id = $2)`,
+		id, claims.UserID).Scan(&owned); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to revoke session")
+		return
+	}
+	n := 0
+	var err error
+	switch {
+	case !owned:
+	case id == claims.SessionID:
+		n, err = s.signOutOwnSession(r, claims.UserID, id)
+	default:
+		n, err = s.signOutSessions(r.Context(), []string{id}, endedByUser)
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to revoke session")
 		return
 	}
-	if tag.RowsAffected() == 0 {
+	if n == 0 {
 		writeError(w, http.StatusNotFound, "session not found")
 		return
 	}
-	s.dropSessionSockets(claims.UserID, id)
 	s.logAudit(r.Context(), claims.UserID, "", "auth.session_revoked", "revoked a session", clientIP(r))
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // LogoutAll ends every session of the caller, this one included: all refresh
 // families are revoked, token_version is bumped (access tokens die at once),
-// device ingest keys are revoked and live sockets are dropped.
+// device ingest keys are suspended, live sockets are dropped, and no other phone
+// can sign in again with a saved password until somebody types it.
 func (s *Server) LogoutAll(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.ClaimsFromContext(r.Context())
 	if claims == nil {
@@ -154,13 +171,12 @@ func (s *Server) LogoutAll(w http.ResponseWriter, r *http.Request) {
 
 // endAllSessions is the shared "kill everything" step.
 func (s *Server) endAllSessions(r *http.Request, userID string) error {
+	// The locks first: a phone refused because of the new token version must
+	// already find itself locked when it tries its saved password.
+	if err := s.signOutEverywhere(r.Context(), userID, installIDHeader(r)); err != nil {
+		return err
+	}
 	if err := s.bumpTokenVersion(r.Context(), userID); err != nil {
-		return err
-	}
-	if err := s.revokeAllSessions(r.Context(), userID); err != nil {
-		return err
-	}
-	if err := s.revokeIngestKeys(r.Context(), userID); err != nil {
 		return err
 	}
 	if err := s.revokeShareLinks(r.Context(), userID); err != nil {

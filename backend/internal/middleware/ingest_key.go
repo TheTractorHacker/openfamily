@@ -29,7 +29,8 @@ import (
 // reporting as soon as the 15-minute access token expires. The key carries no
 // absolute expiry but a sliding server-side one (see IngestKeyTTL): it ages out
 // after IngestKeyTTL without use. It is revoked server-side on logout, password
-// change/reset and device deletion, and can be rotated via
+// change/reset and device deletion, suspended while its phone is signed out
+// remotely (devices.ingest_key_suspended_at), and can be rotated via
 // POST /devices/{id}/ingest-key. The key is bound to its device: a request
 // whose body names a different device_id is rejected. Server-side only its
 // SHA-256 hash is persisted, so a database read does not leak usable
@@ -119,6 +120,7 @@ type deviceKeyRecord struct {
 // ingestStore is the persistence the ingest middleware needs.
 type ingestStore interface {
 	TokenVersion(ctx context.Context, userID string) (int, error)
+	SessionSignedOut(ctx context.Context, userID, sid string) (bool, error)
 	DeviceKey(ctx context.Context, deviceID string) (deviceKeyRecord, error)
 	ExtendDeviceKey(ctx context.Context, deviceID string, expires time.Time) error
 }
@@ -131,10 +133,15 @@ func (p pgIngestStore) TokenVersion(ctx context.Context, userID string) (int, er
 	return v, err
 }
 
+func (p pgIngestStore) SessionSignedOut(ctx context.Context, userID, sid string) (bool, error) {
+	return SessionSignedOut(ctx, p.pool, userID, sid)
+}
+
 func (p pgIngestStore) DeviceKey(ctx context.Context, deviceID string) (deviceKeyRecord, error) {
 	var rec deviceKeyRecord
 	err := p.pool.QueryRow(ctx,
-		`SELECT user_id, ingest_key_hash, ingest_key_expires_at FROM devices WHERE id = $1`, deviceID,
+		`SELECT user_id, CASE WHEN ingest_key_suspended_at IS NULL THEN ingest_key_hash END, ingest_key_expires_at
+		 FROM devices WHERE id = $1`, deviceID,
 	).Scan(&rec.OwnerID, &rec.Hash, &rec.ExpiresAt)
 	return rec, err
 }
@@ -218,6 +225,13 @@ func requireAuthOrDeviceIngestKey(tm *auth.TokenManager, store ingestStore) func
 					return
 				}
 				if version, err := store.TokenVersion(r.Context(), claims.UserID); err != nil || version != claims.TokenVersion {
+					http.Error(w, `{"error":"invalid or expired token"}`, http.StatusUnauthorized)
+					return
+				}
+				if out, err := store.SessionSignedOut(r.Context(), claims.UserID, claims.SessionID); err != nil {
+					http.Error(w, `{"error":"temporarily unavailable"}`, http.StatusServiceUnavailable)
+					return
+				} else if out {
 					http.Error(w, `{"error":"invalid or expired token"}`, http.StatusUnauthorized)
 					return
 				}

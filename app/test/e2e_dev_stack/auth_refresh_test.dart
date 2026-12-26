@@ -161,7 +161,7 @@ void main() {
       expect(await db.count("SELECT count(*) FROM refresh_sessions WHERE user_id = '${p.userId}'"), 2, reason: 'no second live successor was ever issued');
     });
 
-    test('an access token stays valid after its refresh family was revoked (only logout bumps the token version)', () async {
+    test('an access token stays valid after its refresh family was revoked after reuse, and logout ends it', () async {
       final Phone p = await account('Access');
       final String access = p.token!;
       final String r1 = p.refreshToken!;
@@ -169,7 +169,7 @@ void main() {
       await db.exec("UPDATE refresh_sessions SET used_at = now() - interval '4 minutes' WHERE jti = '${jtiOf(r1)}' RETURNING 1");
       expect((await refresh(p, r1)).status, 401);
       expect((await call(env, 'GET', '/me', token: access, ip: p.ip)).status, 200);
-      // Logout, on the other hand, ends every outstanding token.
+      // Logout, on the other hand, ends this sign-in's access token at once.
       expect((await call(env, 'POST', '/auth/logout', token: access, ip: p.ip)).status, lessThan(300));
       expect((await call(env, 'GET', '/me', token: access, ip: p.ip)).status, 401);
     });

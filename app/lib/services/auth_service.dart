@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'map_start_camera.dart';
 import 'api_client.dart';
+import 'background_credential_store.dart';
 import 'background_location_service.dart';
 import 'biometric_service.dart';
 import 'offline/offline_sync.dart';
@@ -107,7 +108,7 @@ class AuthService {
 
   /// Clears stored tokens and the device id to log the user out.
   static Future<void> logout({bool notifyServer = true}) async {
-    // Ask the server to kill outstanding JWTs when the route exists. A missing
+    // Ask the server to end this phone's sign-in when the route exists. A missing
     // endpoint (older server) must not block local sign-out. Skip after
     // account deletion — the user row is already gone.
     if (notifyServer) {
@@ -171,6 +172,8 @@ class AuthService {
         await TokenStorage.clearSavedCredentials();
       } catch (_) {}
     }
+    // A kept reporting key may have died while this phone was signed out (password change): fetch a new one.
+    await BackgroundCredentialStore.markIngestKeyDoubtful();
     // A fresh session is now active: re-arm the session-expired redirect so a
     // later expiry fires it again.
     ApiClient.markSessionActive();

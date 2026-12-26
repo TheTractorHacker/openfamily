@@ -179,7 +179,7 @@ func (s *Server) pushCredentialValid(ctx context.Context, userID, deviceID strin
 	var keyHash *string
 	var keyExp *time.Time
 	err := s.Pool.QueryRow(ctx, `
-		SELECT u.token_version, d.ingest_key_hash, d.ingest_key_expires_at
+		SELECT u.token_version, CASE WHEN d.ingest_key_suspended_at IS NULL THEN d.ingest_key_hash END, d.ingest_key_expires_at
 		FROM devices d JOIN users u ON u.id = d.user_id
 		WHERE d.id::text = $1 AND d.user_id::text = $2`, deviceID, userID).Scan(&version, &keyHash, &keyExp)
 	if err != nil {

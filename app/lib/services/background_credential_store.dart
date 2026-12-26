@@ -39,6 +39,7 @@ class BackgroundCredentialStore {
   static const String _apiBaseUrlKey = 'api_base_url';
   static const String _deviceIdKey = 'device_id';
   static const String _ingestKeyKey = 'ingest_key';
+  static const String _ingestKeyDoubtfulKey = 'ingest_key_doubtful';
 
   // Legacy SharedPreferences keys written by older builds. The access-token,
   // device-id and ingest-key entries are plaintext leftovers that
@@ -111,6 +112,7 @@ class BackgroundCredentialStore {
     await _storage.delete(key: _apiBaseUrlKey);
     await _storage.delete(key: _deviceIdKey);
     await _storage.delete(key: _ingestKeyKey);
+    await _storage.delete(key: _ingestKeyDoubtfulKey);
     // Also purge any plaintext leftovers from older builds.
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     await prefs.remove(_legacyAccessTokenKey);
@@ -128,8 +130,20 @@ class BackgroundCredentialStore {
 
   /// Persists the device ingest key (returned once at registration or after a
   /// rotation).
-  static Future<void> saveIngestKey(String key) =>
-      _storage.write(key: _ingestKeyKey, value: key);
+  static Future<void> saveIngestKey(String key) async {
+    await _storage.write(key: _ingestKeyKey, value: key);
+    await _storage.delete(key: _ingestKeyDoubtfulKey);
+  }
+
+  /// Remembers that the server refused the stored ingest key or may have dropped it. The key stays in use until
+  /// the open app has fetched a new one (`DeviceService.ensureIngestKey`). Works from either isolate; never throws.
+  static Future<void> markIngestKeyDoubtful() async {
+    try {
+      await _storage.write(key: _ingestKeyDoubtfulKey, value: '1');
+    } catch (_) {}
+  }
+
+  static Future<bool> ingestKeyDoubtful() async => await _storage.read(key: _ingestKeyDoubtfulKey) != null;
 
   /// Forgets the device id (the server no longer knows this device).
   static Future<void> deleteDeviceId() => _storage.delete(key: _deviceIdKey);

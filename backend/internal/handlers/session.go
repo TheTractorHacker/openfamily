@@ -24,8 +24,8 @@ func (s *Server) tokenVersionMatches(ctx context.Context, userID string, version
 }
 
 // revokeIngestKeys invalidates every device ingest key the user holds. Called
-// on logout, password change/reset: a key must not outlive the credential
-// event that is supposed to cut a device off (BSEC-004 / MOB-003). The device
+// on password change/reset: a key must not outlive the credential event that is
+// supposed to cut a device off (BSEC-004 / MOB-003). The device
 // rows are kept; the app obtains a new key via POST /devices/{id}/ingest-key
 // after it signs in again.
 func (s *Server) revokeIngestKeys(ctx context.Context, userID string) error {

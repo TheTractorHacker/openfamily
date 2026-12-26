@@ -27,6 +27,10 @@ func (f *fakeIngestStore) TokenVersion(_ context.Context, userID string) (int, e
 	return v, nil
 }
 
+func (f *fakeIngestStore) SessionSignedOut(context.Context, string, string) (bool, error) {
+	return false, nil
+}
+
 func (f *fakeIngestStore) DeviceKey(_ context.Context, id string) (deviceKeyRecord, error) {
 	r, ok := f.devices[id]
 	if !ok {

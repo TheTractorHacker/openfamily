@@ -28,6 +28,10 @@ type loginRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
 	TOTPCode string `json:"totp_code,omitempty"`
+	// SignIn says where the password came from: "typed" by a person, or
+	// "silent" when the app used the one it had saved. Apps up to 0.26.50 send
+	// nothing.
+	SignIn string `json:"sign_in,omitempty"`
 }
 
 type tokenPair struct {
@@ -219,6 +223,21 @@ func (s *Server) Login(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// A second factor cannot come from a saved password, so somebody is there.
+	if !user.TOTPEnabled {
+		refused, err := s.savedPasswordRefused(r.Context(), user.ID, installIDHeader(r), req.SignIn)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "temporarily unavailable")
+			return
+		}
+		if refused {
+			s.logAudit(r.Context(), user.ID, "", "auth.login_refused",
+				"automatic sign-in refused: this phone was signed out and needs the password typed", clientIP(r))
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": signedOutMessage, "code": codeSignedOut})
+			return
+		}
+	}
+
 	familyID := ""
 	if user.FamilyID != nil {
 		familyID = *user.FamilyID
@@ -279,13 +298,17 @@ func (s *Server) Refresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if claims.TokenVersion != user.TokenVersion {
-		writeError(w, http.StatusUnauthorized, "invalid refresh token")
+		s.refuseRefresh(w, r, user.ID, claims.ID)
 		return
 	}
 
 	newJTI, status := s.rotateRefreshToken(r.Context(), user.ID, claims.ID)
 	switch status {
 	case refreshRotated:
+		if key := installIDHeader(r); key != "" && s.Pool != nil {
+			// Sign-ins older than the install header, or made without it.
+			_, _ = s.Pool.Exec(r.Context(), `UPDATE refresh_sessions SET client_key = $2 WHERE jti = $1 AND client_key IS NULL`, newJTI, key)
+		}
 	case refreshRetried:
 		s.logAudit(r.Context(), user.ID, "", "auth.refresh_retry",
 			fmt.Sprintf("refresh token answered again with the same successor (jti %s, ua %q)", shortJTI(claims.ID), truncateUA(r.UserAgent())), clientIP(r))
@@ -309,7 +332,12 @@ func (s *Server) Refresh(w http.ResponseWriter, r *http.Request) {
 		s.logAudit(r.Context(), user.ID, "", "auth.refresh_reuse",
 			fmt.Sprintf("refresh token reuse detected; session family revoked (token age %s, jti %s, ua %q)",
 				age, jti, truncateUA(r.UserAgent())), clientIP(r))
-		writeError(w, http.StatusUnauthorized, "invalid refresh token")
+		s.refuseRefresh(w, r, user.ID, claims.ID)
+		return
+	case refreshRevoked:
+		s.logAudit(r.Context(), user.ID, "", "auth.refresh_revoked",
+			fmt.Sprintf("refresh token of an already ended session refused (jti %s, ua %q)", shortJTI(claims.ID), truncateUA(r.UserAgent())), clientIP(r))
+		s.refuseRefresh(w, r, user.ID, claims.ID)
 		return
 	case refreshRejected:
 		writeError(w, http.StatusUnauthorized, "invalid refresh token")
@@ -321,27 +349,27 @@ func (s *Server) Refresh(w http.ResponseWriter, r *http.Request) {
 	s.issueTokens(w, user, newJTI, claims.AMR)
 }
 
-// Logout bumps token_version so every outstanding access and refresh token
-// for this user is rejected. The client still clears local storage.
+// Logout ends the caller's own sign-in: its access and refresh tokens and the
+// reporting key of this phone. Other devices stay signed in and keep reporting;
+// LogoutAll ends those too. The client still clears local storage.
 func (s *Server) Logout(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.ClaimsFromContext(r.Context())
 	if claims == nil {
 		writeError(w, http.StatusUnauthorized, "unauthenticated")
 		return
 	}
-	if err := s.bumpTokenVersion(r.Context(), claims.UserID); err != nil {
+	var err error
+	if claims.SessionID != "" {
+		_, err = s.signOutOwnSession(r, claims.UserID, claims.SessionID)
+	} else {
+		// A token that does not say which sign-in it belongs to (none are issued
+		// to apps any more): ending everything is the only safe answer.
+		err = s.endAllSessions(r, claims.UserID)
+	}
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to log out")
 		return
 	}
-	if err := s.revokeAllSessions(r.Context(), claims.UserID); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to log out")
-		return
-	}
-	if err := s.revokeIngestKeys(r.Context(), claims.UserID); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to revoke device keys")
-		return
-	}
-	s.dropUserSockets(claims.UserID)
 	s.logAudit(r.Context(), claims.UserID, "", "auth.logout", "logged out", clientIP(r))
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
@@ -357,6 +385,8 @@ const (
 	refreshRetried
 	refreshRejected
 	refreshReuse
+	// refreshRevoked: a never-used token of a session that was already over.
+	refreshRevoked
 	refreshError
 )
 
@@ -389,6 +419,8 @@ func (s *Server) rotateRefreshToken(ctx context.Context, userID, oldJTI string) 
 		return issued, refreshRotated
 	case rotateReused:
 		return "", refreshReuse
+	case rotateRevoked:
+		return "", refreshRevoked
 	}
 	return "", refreshRejected
 }

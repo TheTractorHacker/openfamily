@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import '../models/user_profile.dart';
 import 'api_wire.dart';
 import 'app_compat.dart';
+import 'background_credential_store.dart';
 import 'device_service.dart';
 import 'offline/offline_cache.dart';
 import 'offline/offline_errors.dart';
@@ -212,7 +213,8 @@ class ApiClient {
     );
   }
 
-  /// POST /auth/login → the token pair.
+  /// POST /auth/login → the token pair. For a password a person just typed; the saved one goes through
+  /// [silentRelogin]. The server lets only a typed password back in after this phone was signed out remotely.
   static Future<Map<String, dynamic>> login({
     required String email,
     required String password,
@@ -221,6 +223,7 @@ class ApiClient {
     final Map<String, dynamic> body = <String, dynamic>{
       'email': email,
       'password': password,
+      'sign_in': 'typed',
     };
     if (totpCode != null && totpCode.isNotEmpty) {
       body['totp_code'] = totpCode;
@@ -338,7 +341,8 @@ class ApiClient {
     }
   }
 
-  /// POST /auth/logout → invalidates server-side sessions when supported.
+  /// POST /auth/logout → ends this phone's sign-in and its reporting key; other devices stay signed in
+  /// (servers up to 0.26.50 ended all of them).
   /// Older servers without the route return 404; that is treated as success.
   static Future<void> logout() async {
     try {
@@ -383,6 +387,8 @@ class ApiClient {
     try {
       await TokenStorage.clearSavedCredentials();
     } catch (_) {}
+    // The server also dropped every reporting key, this phone's included.
+    await BackgroundCredentialStore.markIngestKeyDoubtful();
   }
 
   /// DELETE /me with step-up `{password, totp_code?}`. 409 means last admin
@@ -1019,6 +1025,15 @@ class ApiClient {
       timeout: _lateRefreshLimit,
     );
     final Future<http.Response> saved = wire.then((http.Response r) async {
+      if (r.statusCode == 401 && _saysSignedOut(r)) {
+        // The owner or an admin signed this phone out: the saved password must not bring it back.
+        SessionDiary.instance.record('refresh', 'signed out remotely');
+        try {
+          await TokenStorage.clearSavedCredentials();
+        } catch (_) {
+          // The server refuses the saved password as well.
+        }
+      }
       if (r.statusCode != 200) return r;
       // Already spent: another attempt saved the successor (and may have moved past it), or this phone signed out.
       if (await TokenStorage.isSpent(refreshToken)) return r;
@@ -1037,6 +1052,16 @@ class ApiClient {
       throw const ApiException(0, 'The request timed out. Please try again.');
     });
     return saved;
+  }
+
+  /// The server's `code: signed_out`: a person ended this sign-in (not an idle or replaced one).
+  static bool _saysSignedOut(http.Response r) {
+    try {
+      final dynamic data = jsonDecode(r.body);
+      return data is Map && data['code'] == 'signed_out';
+    } catch (_) {
+      return false;
+    }
   }
 
   static Future<_RefreshResult> _performRefresh() async {
@@ -1157,6 +1182,7 @@ class ApiClient {
         body: <String, dynamic>{
           'email': creds.email,
           'password': creds.password,
+          'sign_in': 'silent',
         },
         auth: false,
       );

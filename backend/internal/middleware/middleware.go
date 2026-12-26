@@ -49,8 +49,9 @@ func RequireAuth(tm *auth.TokenManager) func(http.Handler) http.Handler {
 }
 
 // RequireTokenVersion rejects JWTs whose ver claim does not match users.token_version.
-// Run after RequireAuth. Logout, password change, and admin reset bump the column
-// so outstanding access and refresh tokens die immediately.
+// Run after RequireAuth. Log out everywhere, password change, and admin reset bump
+// the column so outstanding access and refresh tokens die immediately. Tokens of a
+// single sign-in that a person ended (see SessionSignedOut) are rejected too.
 func RequireTokenVersion(pool *pgxpool.Pool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -72,6 +73,13 @@ func RequireTokenVersion(pool *pgxpool.Pool) func(http.Handler) http.Handler {
 			}
 			if err != nil {
 				http.Error(w, `{"error":"temporarily unavailable"}`, http.StatusServiceUnavailable)
+				return
+			}
+			if out, err := SessionSignedOut(r.Context(), pool, claims.UserID, claims.SessionID); err != nil {
+				http.Error(w, `{"error":"temporarily unavailable"}`, http.StatusServiceUnavailable)
+				return
+			} else if out {
+				http.Error(w, `{"error":"invalid or expired token"}`, http.StatusUnauthorized)
 				return
 			}
 			next.ServeHTTP(w, r)

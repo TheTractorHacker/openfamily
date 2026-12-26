@@ -558,7 +558,7 @@ For a fully private map, host your own tiles. The simplest option is
 | `TLS_BEHIND_PROXY` | `false` | `true` when a reverse proxy terminates TLS |
 | `INSECURE_HTTP` | `false` | Opt-out of TLS (trusted private networks only) |
 | `TRUSTED_PROXIES` | *(empty)* | Comma-separated CIDRs/IPs of reverse proxies whose `X-Forwarded-For` is believed (client IP for rate limits and the audit log). Empty: with `TLS_BEHIND_PROXY=true` loopback and private ranges (the Compose Caddy setup) are trusted, otherwise nobody; `none` trusts nobody. `X-Real-IP` and `True-Client-IP` are never trusted. Compose must pass the variable through to the `api` service to override |
-| `INGEST_KEY_TTL` | `2160h` | Sliding lifetime of a device ingest key (renewed by use); `0` disables expiry. Keys are also revoked on logout, password change and password reset |
+| `INGEST_KEY_TTL` | `2160h` | Sliding lifetime of a device ingest key (renewed by use); `0` disables expiry. A key is also revoked when its phone logs out, on password change and password reset, and suspended while its phone is signed out remotely |
 | `VERBOSE_PUSH` | `false` | Include the user's name in push payloads |
 | `NTFY_BASE_URL` | *(empty)* | Public ntfy origin advertised on `GET /config` |
 | `TILE_URL` | OSM public tiles | Street `{z}/{x}/{y}` template on `GET /config` |
@@ -659,8 +659,8 @@ documented in [docs/integrations/home-assistant.md](docs/integrations/home-assis
 | POST | `/auth/totp/enable` | Confirm with a code `{code}` → 10 one-time recovery codes, shown once, stored as HMACs |
 | POST | `/auth/totp/disable` | `{password, code}` (TOTP or recovery code) |
 | GET | `/auth/sessions` | Active sign-ins (id, created, last used, expiry, user agent) |
-| DELETE | `/auth/sessions/{id}` | Revoke one sign-in. Its refresh token dies now; an access token already issued lives until it expires (15 min default) |
-| POST | `/auth/logout-all` | End every session, revoke device keys, drop sockets |
+| DELETE | `/auth/sessions/{id}` | Revoke one sign-in. Its tokens and the reporting key of its phone stop at once, and that phone needs the password typed again |
+| POST | `/auth/logout-all` | End every session, suspend device keys, drop sockets; other phones need the password typed again |
 | GET | `/me` | Signed-in profile |
 | PATCH | `/me` | Update display name and/or phone |
 | PATCH | `/me/password` | Change password (requires current password; throttled; revokes all sessions) |

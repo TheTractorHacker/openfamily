@@ -783,6 +783,8 @@ class _MapScreenState extends State<MapScreen>
     // needs it.
     await _familyService.refreshMembers();
     await _refreshServerFeatures();
+    // Fetches a new reporting key when the server refused the old one meanwhile.
+    unawaited(DeviceService.ensureIngestKey());
     unawaited(DiagnosticsAutoReport.maybeReport());
   }
 

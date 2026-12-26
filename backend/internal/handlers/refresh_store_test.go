@@ -44,6 +44,9 @@ func (m *memRefreshStore) Rotate(_ context.Context, userID, oldJTI, newJTI strin
 		m.rows[newJTI] = &memRefreshRow{family: r.family, user: userID, expires: exp}
 		return rotateOK, newJTI, nil
 	}
+	if !r.used {
+		return rotateRevoked, "", nil
+	}
 	for _, o := range m.rows {
 		if o.family == r.family {
 			o.revoked = true
@@ -82,8 +85,8 @@ func TestRefreshRotationSingleUseAndReuseRevokesFamily(t *testing.T) {
 		t.Fatalf("replay: status=%v, want reuse", status)
 	}
 	// ...and revokes the whole family, including the newest legitimate token.
-	if _, status := s.rotateRefreshToken(ctx, "u1", third); status != refreshReuse {
-		t.Fatalf("family member after reuse: status=%v, want reuse/revoked", status)
+	if _, status := s.rotateRefreshToken(ctx, "u1", third); status != refreshRevoked {
+		t.Fatalf("family member after reuse: status=%v, want revoked", status)
 	}
 }
 
@@ -190,7 +193,7 @@ func TestPGRefreshStore(t *testing.T) {
 	if out, _, err := st.Rotate(ctx, uid, "pg-a", "pg-c2", exp); err != nil || out != rotateReused {
 		t.Fatalf("second replay within grace: %v %v", out, err)
 	}
-	if out, _, err := st.Rotate(ctx, uid, "pg-c", "pg-c3", exp); err != nil || out != rotateReused {
+	if out, _, err := st.Rotate(ctx, uid, "pg-c", "pg-c3", exp); err != nil || out != rotateRevoked {
 		t.Fatalf("sibling after revoke: %v %v", out, err)
 	}
 
@@ -229,7 +232,7 @@ func TestPGRefreshStore(t *testing.T) {
 	if out, _, _ := st.Rotate(ctx, uid, "pg-x", "pg-y", exp); out != rotateOK {
 		t.Fatal("rotate pg-x")
 	}
-	if out, _, err := st.Rotate(ctx, uid, "pg-b", "pg-d", exp); err != nil || out != rotateReused {
+	if out, _, err := st.Rotate(ctx, uid, "pg-b", "pg-d", exp); err != nil || out != rotateRevoked {
 		t.Fatalf("family revoked: %v %v", out, err)
 	}
 	if out, _, err := st.Rotate(ctx, uid, "pg-y", "pg-z", exp); err != nil || out != rotateOK {
@@ -313,7 +316,7 @@ func TestPGRefreshConcurrentPresentations(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM refresh_sessions WHERE parent_jti = 'cap-a'`).Scan(&live); err != nil || live != 1 {
 		t.Fatalf("children of cap-a after exhausting the cap (no fork): %d %v", live, err)
 	}
-	if out, _, err := st.Rotate(ctx, uid, "cap-b", "cap-c", exp); err != nil || out != rotateReused {
+	if out, _, err := st.Rotate(ctx, uid, "cap-b", "cap-c", exp); err != nil || out != rotateRevoked {
 		t.Fatalf("the successor is revoked with its family: %v %v", out, err)
 	}
 	// A replay after the window (and no strict grace left) is theft.
