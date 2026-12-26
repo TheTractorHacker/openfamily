@@ -161,4 +161,22 @@ void main() {
     expect(sel.effectiveId, 'b');
     expect(store.value, 'b');
   });
+
+  test('an invite from the map names the shown circle unless it is the primary one', () async {
+    final sel = CircleSelection(store: _MemStore());
+    expect(sel.inviteCircleId, isNull);
+    sel.update(<Circle>[_c('a', primary: true), _c('b')]);
+    expect(sel.inviteCircleId, isNull); // the primary one is on the map
+    sel.select('b');
+    expect(sel.inviteCircleId, 'b');
+    sel.select(kAllCircles);
+    expect(sel.inviteCircleId, isNull); // no single circle is chosen
+    sel.update(<Circle>[_c('solo')]);
+    expect(sel.inviteCircleId, 'solo');
+
+    // The remembered circle is still the chosen one while its list has not loaded.
+    final restored = CircleSelection(store: _MemStore('b'));
+    await restored.restore();
+    expect(restored.inviteCircleId, 'b');
+  });
 }

@@ -1186,16 +1186,22 @@ class _MapScreenState extends State<MapScreen>
   }
 
   void _openAddPerson() {
-    Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => const InviteScreen()));
+    final String? circleId = _selection.inviteCircleId;
+    final String? circleName = _selection.selectedCircle?.name;
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => InviteScreen(circleId: circleId, circleName: circleName),
+    ));
   }
 
   /// One tap: make an invite and open the share sheet with the join link. Any
   /// failure drops back to the invite screen, which explains the problem and
   /// still offers the code.
   Future<void> _quickInvite() async {
+    final String? circleId = _selection.inviteCircleId;
     try {
-      final String code = await InviteService.createCode();
+      final String code = circleId == null
+          ? await InviteService.createCode()
+          : (await (widget.circleService ?? CircleService.instance).createInvite(circleId)).code;
       await Share.share(
         InviteService.shareMessage(code),
         subject: InviteService.shareSubject,

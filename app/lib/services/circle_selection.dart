@@ -95,6 +95,15 @@ class CircleSelection extends ChangeNotifier {
 
   bool get isAll => effectiveId == kAllCircles;
 
+  /// The circle an invite made from the map is for; null is the primary circle. The invite call without a circle
+  /// always means the primary one, so any other circle on the map has to be named, or the code would let people into
+  /// the wrong circle. That includes a remembered circle whose list has not loaded yet.
+  String? get inviteCircleId {
+    final String? id = _circles.isEmpty ? _selected : effectiveId;
+    if (id == null || id == kAllCircles) return null;
+    return selectedCircle?.isPrimary == true ? null : id;
+  }
+
   /// The selected circle, or null for "all" / when unscoped.
   Circle? get selectedCircle {
     final String? id = effectiveId;
