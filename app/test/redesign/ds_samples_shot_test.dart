@@ -38,7 +38,7 @@ void main() {
         ],
       );
 
-  shotTest('Permissions', (WidgetTester t) => shoot(t, 'Permissions', permissions()));
+  shotTest('Permissions', (WidgetTester t) => shoot(t, 'SamplePermissions', permissions()));
 
   shotTest(
     'Permissions2',
@@ -132,9 +132,9 @@ void main() {
         ],
       );
 
-  shotTest('Settings', (WidgetTester t) => shoot(t, 'Settings', settings()));
-  shotTest('Settings light', (WidgetTester t) => shoot(t, 'Settings_light', settings(), dark: false));
-  shotTest('Settings big text', (WidgetTester t) => shoot(t, 'Settings_big', settings(), textScale: 2));
+  shotTest('Settings', (WidgetTester t) => shoot(t, 'SampleSettings', settings()));
+  shotTest('Settings light', (WidgetTester t) => shoot(t, 'SampleSettings_light', settings(), dark: false));
+  shotTest('Settings big text', (WidgetTester t) => shoot(t, 'SampleSettings_big', settings(), textScale: 2));
 
   Widget action(IconData icon, String label) => Expanded(
         child: DsCard(
@@ -226,7 +226,7 @@ void main() {
           ),
         ],
       );
-  shotTest('Circle', (WidgetTester t) => shoot(t, 'Circle', circle(), pushed: false));
+  shotTest('Circle', (WidgetTester t) => shoot(t, 'SampleCircle', circle(), pushed: false));
 
   shotTest(
     'CircleSheet',
