@@ -6,6 +6,7 @@ import 'package:openfamily/models/circle.dart';
 import 'package:openfamily/screens/circle_detail_screen.dart';
 import 'package:openfamily/screens/encryption_keys_screen.dart';
 import 'package:openfamily/services/e2ee/e2ee_app.dart';
+import 'package:openfamily/widgets/circle_ds.dart';
 import 'package:openfamily/widgets/ds/ds.dart';
 import 'package:openfamily/screens/key_log_screen.dart';
 import 'package:openfamily/screens/member_safety_screen.dart';
@@ -390,14 +391,14 @@ void main() {
       expect(
           find.descendant(of: find.byKey(const Key('log-verdict')), matching: find.text('Everything checks out')), findsOneWidget);
       final String token = textOfKey(t, 'head-token');
-      await t.enterText(find.widgetWithText(DsTextField, 'Their token (number:hash)'), token);
+      await t.enterText(find.widgetWithText(CircleTextField, 'Their token (number:hash)'), token);
       await t.tap(find.text('Compare'));
       await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
       await t.pump();
       expect(textOfKey(t, 'compare-result'), startsWith('SAME HISTORY'));
 
       final String bad = '${token.split(':').first}:${'00' * 32}';
-      await t.enterText(find.widgetWithText(DsTextField, 'Their token (number:hash)'), bad);
+      await t.enterText(find.widgetWithText(CircleTextField, 'Their token (number:hash)'), bad);
       await t.tap(find.text('Compare'));
       await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
       await t.pump();

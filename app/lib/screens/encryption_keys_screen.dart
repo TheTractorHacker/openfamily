@@ -642,7 +642,7 @@ class _EncryptionKeysScreenState extends State<EncryptionKeysScreen> {
     final CircleE2eeState? st = r.state;
     final bool private = st?.isPrivate ?? false;
     final bool action = private && st!.rekeyRequired;
-    final bool narrow = DsListRow.compactFor(context);
+    final bool narrow = circleTight(context);
     return DsListRow(
       leading: circleTile(context, private || st == null ? OrbIcons.lock : OrbIcons.globe),
       title: r.circle.name,

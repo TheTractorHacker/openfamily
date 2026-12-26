@@ -18,6 +18,7 @@ import 'package:openfamily/screens/circle_tab_screen.dart';
 import 'package:openfamily/screens/circles_screen.dart';
 import 'package:openfamily/screens/encryption_circle_screen.dart';
 import 'package:openfamily/screens/encryption_keys_screen.dart';
+import 'package:openfamily/screens/encryption_widgets.dart';
 import 'package:openfamily/screens/families_screen.dart';
 import 'package:openfamily/screens/invite_screen.dart';
 import 'package:openfamily/screens/issue_reset_code_screen.dart';
@@ -49,7 +50,8 @@ import '../support/viewer_fixture.dart';
 import 'harness.dart';
 
 /// Pictures of the circle, encryption and processing pages next to the mockups
-/// (docs/ux/DESIGN_SYSTEM.md). Skipped unless OF_SHOTS names an output directory.
+/// (docs/ux/DESIGN_SYSTEM.md). The pictures are skipped unless OF_SHOTS names an output directory;
+/// the small-phone layout checks always run.
 
 // Ids whose colours are the mockups' sky and pink.
 const String sam = 'sam7';
@@ -86,6 +88,51 @@ class _Circles extends FakeCircleService {
       ];
 }
 
+/// The phone the layout checks draw every page on instead of the mockup's frame.
+({Size size, double textScale})? _phone;
+
+Future<void> draw(
+  WidgetTester t,
+  String name,
+  Widget screen, {
+  double height = 844,
+  bool dark = true,
+  double textScale = 1,
+  bool pushed = true,
+  void Function(BuildContext context)? open,
+  Future<void> Function(WidgetTester t)? before,
+}) =>
+    shoot(
+      t,
+      name,
+      screen,
+      width: _phone?.size.width ?? 390,
+      height: _phone?.size.height ?? height,
+      dark: dark,
+      textScale: _phone?.textScale ?? textScale,
+      // The layout checks also leave room for the system bars.
+      padding: _phone == null ? EdgeInsets.zero : const EdgeInsets.only(top: 24, bottom: 24),
+      pushed: pushed,
+      open: open,
+      before: before,
+    );
+
+/// Always runs (no pictures needed): [body] draws a page on a small phone with larger text, once as
+/// tall as the phone (dialogs, pinned buttons) and once tall enough to build every row. An overflow
+/// fails the test.
+void fits(String name, Future<void> Function(WidgetTester t, String file) body) {
+  for (final double h in <double>[740, 4000]) {
+    for (final double scale in <double>[1, 1.3]) {
+      testWidgets('$name fits 360x${h.toInt()} at text scale $scale', (WidgetTester t) async {
+        _phone = (size: Size(360, h), textScale: scale);
+        addTearDown(() => _phone = null);
+        await body(t, 'fit_${name.replaceAll(' ', '_')}_${h.toInt()}_${scale == 1 ? '100' : '130'}');
+        expect(t.takeException(), isNull);
+      });
+    }
+  }
+}
+
 /// Runs [body] with every HTTP call answered from [routes] (path suffix to JSON), else 404.
 Future<T> _http<T>(Map<String, Object> routes, Future<T> Function() body) => http.runWithClient(
       body,
@@ -99,7 +146,6 @@ Future<T> _http<T>(Map<String, Object> routes, Future<T> Function() body) => htt
 
 void main() {
   setUp(() async {
-    if (shotDir == null) return;
     SharedPreferences.setMockInitialValues(<String, Object>{});
     FlutterSecureStorage.setMockInitialValues(<String, String>{});
     ServerConfig.instance.debugReset();
@@ -125,11 +171,12 @@ void main() {
     shotTest(name, (WidgetTester t) => body(t, name, true, 1));
     shotTest('$name light', (WidgetTester t) => body(t, '${name}_light', false, 1));
     shotTest('$name x2', (WidgetTester t) => body(t, '${name}_x2', true, 2));
+    fits(name, (WidgetTester t, String f) => body(t, f, true, 1));
   }
 
   looks('Circle', (WidgetTester t, String f, bool dark, double scale) {
     final _Circles svc = _Circles(_family);
-    return shoot(t, f, tabs(CircleTabScreen(
+    return draw(t, f, tabs(CircleTabScreen(
       members: ValueNotifier<List<Member>>(const <Member>[
         Member(id: 'me', name: 'Alex', position: null, status: MemberStatus.normal, batteryPercent: 80, address: '', isSelf: true),
       ]),
@@ -139,7 +186,7 @@ void main() {
     )), pushed: false, dark: dark, textScale: scale);
   });
 
-  looks('Invite', (WidgetTester t, String f, bool dark, double scale) => shoot(
+  looks('Invite', (WidgetTester t, String f, bool dark, double scale) => draw(
         t,
         f,
         InviteScreen(circleName: 'Family', createCode: () async => 'K7M4QX'),
@@ -147,10 +194,10 @@ void main() {
         textScale: scale,
         before: (WidgetTester t) => t.tap(find.text('Create invite code')),
       ));
-  shotTest('Invite before', (WidgetTester t) => shoot(t, 'Invite_before', const InviteScreen(circleName: 'Family')));
+  shotTest('Invite before', (WidgetTester t) => draw(t, 'Invite_before', const InviteScreen(circleName: 'Family')));
 
   looks('Circles', (WidgetTester t, String f, bool dark, double scale) =>
-      shoot(t, f, CirclesScreen(service: _Circles(_family)), dark: dark, textScale: scale));
+      draw(t, f, CirclesScreen(service: _Circles(_family)), dark: dark, textScale: scale));
 
   Widget detail() => CircleDetailScreen(
         circle: _Circles(_family).circles.first.copyWith(e2eeMode: 'private', serverAssist: true, myLaneServer: true),
@@ -159,9 +206,9 @@ void main() {
         e2ee: const CircleE2eeState(circleId: 'c1', mode: 'private', epoch: 1, rekeyRequired: false, members: <CircleE2eeMember>[]),
       );
   looks('CircleDetail', (WidgetTester t, String f, bool dark, double scale) =>
-      shoot(t, f, detail(), height: scale > 1 ? 2600 : 1204, dark: dark, textScale: scale));
+      draw(t, f, detail(), height: scale > 1 ? 2600 : 1204, dark: dark, textScale: scale));
 
-  looks('CircleDetail2', (WidgetTester t, String f, bool dark, double scale) => shoot(
+  looks('CircleDetail2', (WidgetTester t, String f, bool dark, double scale) => draw(
         t,
         f,
         CircleDetailScreen(circle: _Circles(_family).circles.first.copyWith(role: 'admin'), service: _Circles(_family)),
@@ -173,7 +220,7 @@ void main() {
 
   looks('CircleSheet', (WidgetTester t, String f, bool dark, double scale) {
     final _Circles svc = _Circles(_family.sublist(0, 2));
-    return shoot(t, f, CircleDetailScreen(circle: svc.circles[1], service: svc),
+    return draw(t, f, CircleDetailScreen(circle: svc.circles[1], service: svc),
         dark: dark, textScale: scale, before: (WidgetTester t) => t.tap(find.text('Change')));
   });
 
@@ -186,9 +233,9 @@ void main() {
     ],
   };
   looks('Families', (WidgetTester t, String f, bool dark, double scale) =>
-      _http(family, () => shoot(t, f, const FamiliesScreen(), dark: dark, textScale: scale)));
+      _http(family, () => draw(t, f, const FamiliesScreen(), dark: dark, textScale: scale)));
   looks('Families2', (WidgetTester t, String f, bool dark, double scale) =>
-      _http(const <String, Object>{}, () => shoot(t, f, const FamiliesScreen(), dark: dark, textScale: scale)));
+      _http(const <String, Object>{}, () => draw(t, f, const FamiliesScreen(), dark: dark, textScale: scale)));
 
   // ------------------------------------------------------------- bubbles
 
@@ -201,7 +248,7 @@ void main() {
     batteryPercent: 80,
     address: '',
   );
-  looks('Bubbles', (WidgetTester t, String f, bool dark, double scale) => shoot(
+  looks('Bubbles', (WidgetTester t, String f, bool dark, double scale) => draw(
         t,
         f,
         BubblesScreen(
@@ -229,8 +276,8 @@ void main() {
       ));
   Widget create() => BubbleCreateScreen(member: samHere, service: FakeBubbleService(), now: () => afternoon);
   looks('BubbleCreate', (WidgetTester t, String f, bool dark, double scale) =>
-      shoot(t, f, create(), dark: dark, textScale: scale));
-  looks('BubbleCreate2', (WidgetTester t, String f, bool dark, double scale) => shoot(t, f, create(),
+      draw(t, f, create(), dark: dark, textScale: scale));
+  looks('BubbleCreate2', (WidgetTester t, String f, bool dark, double scale) => draw(t, f, create(),
       dark: dark, textScale: scale, before: (WidgetTester t) => t.tap(find.text('Continue'))));
 
   // ---------------------------------------------------------- encryption
@@ -264,11 +311,11 @@ void main() {
       );
   looks('EncryptionCircle', (WidgetTester t, String f, bool dark, double scale) async {
     final _Keys k = await keys(t, samNewPhone: true);
-    await shoot(t, f, encryptionCircle(k), height: scale > 1 ? 2900 : 1308, dark: dark, textScale: scale, before: _turns);
+    await draw(t, f, encryptionCircle(k), height: scale > 1 ? 2900 : 1308, dark: dark, textScale: scale, before: _turns);
   });
   looks('EncryptionCircle2', (WidgetTester t, String f, bool dark, double scale) async {
     final _Keys k = await keys(t, samNewPhone: true);
-    await shoot(t, f, encryptionCircle(k), height: scale > 1 ? 1500 : 844, dark: dark, textScale: scale,
+    await draw(t, f, encryptionCircle(k), height: scale > 1 ? 1500 : 844, dark: dark, textScale: scale,
         before: (WidgetTester t) async {
       await _turns(t);
       await t.tap(find.text('Compare and approve'));
@@ -278,9 +325,10 @@ void main() {
 
   looks('EncryptionKeys', (WidgetTester t, String f, bool dark, double scale) async {
     final _Keys k = await keys(t);
-    await shoot(t, f, EncryptionKeysScreen(service: k.alex, circles: _PrivateCircles()),
+    await draw(t, f, EncryptionKeysScreen(service: k.alex, circles: _PrivateCircles()),
         height: scale > 1 ? 3400 : 1592, dark: dark, textScale: scale, before: (WidgetTester t) async {
       await _turns(t);
+      await t.scrollUntilVisible(find.byKey(const Key('keys-advanced')), 200, scrollable: find.byType(Scrollable).first);
       await t.tap(find.byKey(const Key('keys-advanced')));
     });
   });
@@ -288,12 +336,12 @@ void main() {
     final _Keys k = await keys(t);
     k.vault.data['identity_user'] = Uint8List.fromList(<int>[0xff, 0xfe, 0xfd]);
     k.server.keys.clear();
-    await shoot(t, f, EncryptionKeysScreen(service: k.again(), circles: _PrivateCircles()),
+    await draw(t, f, EncryptionKeysScreen(service: k.again(), circles: _PrivateCircles()),
         height: scale > 1 ? 1900 : 904, dark: dark, textScale: scale, before: _turns);
   });
   looks('KeyLog', (WidgetTester t, String f, bool dark, double scale) async {
     final _Keys k = await keys(t);
-    await shoot(t, f, KeyLogScreen(service: k.alex), height: scale > 1 ? 2300 : 1068, dark: dark, textScale: scale,
+    await draw(t, f, KeyLogScreen(service: k.alex), height: scale > 1 ? 2300 : 1068, dark: dark, textScale: scale,
         before: (WidgetTester t) async {
       await _turns(t);
       await t.tap(find.text("Check the server's log now"));
@@ -303,13 +351,13 @@ void main() {
 
   looks('LinkDevice', (WidgetTester t, String f, bool dark, double scale) async {
     final _Keys k = _Keys();
-    await shoot(t, f, LinkDeviceScreen(service: k.alex), height: scale > 1 ? 1500 : 844, dark: dark, textScale: scale,
+    await draw(t, f, LinkDeviceScreen(service: k.alex), height: scale > 1 ? 1500 : 844, dark: dark, textScale: scale,
         before: (WidgetTester t) => t.tap(find.text('No other phone?')));
   });
   looks('LinkDevice2', (WidgetTester t, String f, bool dark, double scale) async {
     final _Keys k = await keys(t);
     final String request = (await t.runAsync(() => k.phone(uAlex).createLinkRequest()))!;
-    await shoot(t, f, LinkDeviceScreen(service: k.alex, role: LinkRole.existingPhone),
+    await draw(t, f, LinkDeviceScreen(service: k.alex, role: LinkRole.existingPhone),
         height: scale > 1 ? 1500 : 844, dark: dark, textScale: scale, before: (WidgetTester t) async {
       await t.enterText(find.byKey(const Key('link-request-in')), request);
       await t.pump();
@@ -319,7 +367,7 @@ void main() {
   });
   shotTest('LinkDevice waiting', (WidgetTester t) async {
     final _Keys k = _Keys();
-    await shoot(t, 'LinkDevice_waiting', LinkDeviceScreen(service: k.alex, role: LinkRole.newPhone), height: 1000,
+    await draw(t, 'LinkDevice_waiting', LinkDeviceScreen(service: k.alex, role: LinkRole.newPhone), height: 1000,
         before: (WidgetTester t) async {
       await t.tap(find.byKey(const Key('link-make-code')));
       await _turns(t);
@@ -328,7 +376,6 @@ void main() {
 
   Future<(_Keys, String)> viewers(WidgetTester t) async {
     final _Keys k = await keys(t);
-    k.alex.lanes = true;
     final E2eeService s = k.phones[uSam]!;
     final String request = (await t.runAsync(() async {
       Future<void> pair(String owner, E2eeService phone, String kind, String name) async {
@@ -339,7 +386,9 @@ void main() {
 
       await pair(uAlex, k.alex, 'service', 'Dawarich at home');
       await k.alex.processPending(kFamily);
+      // The bridge got its key before the circle had server processing; the browser waits for one.
       k.alex.skipAuto = true;
+      k.alex.lanes = true;
       await pair(uAlex, k.alex, 'web', 'Kitchen browser');
       await pair(uSam, s, 'web', 'Office browser');
       return (await ViewerFixture.create(uAlex)).request(name: 'Kitchen browser');
@@ -353,11 +402,11 @@ void main() {
       );
   looks('ViewerApproval', (WidgetTester t, String f, bool dark, double scale) async {
     final (_Keys k, _) = await viewers(t);
-    await shoot(t, f, viewerScreen(k), height: scale > 1 ? 2600 : 1240, dark: dark, textScale: scale, before: _turns);
+    await draw(t, f, viewerScreen(k), height: scale > 1 ? 2600 : 1024, dark: dark, textScale: scale, before: _turns);
   });
   looks('ViewerApproval2', (WidgetTester t, String f, bool dark, double scale) async {
     final (_Keys k, String request) = await viewers(t);
-    await shoot(t, f, viewerScreen(k), height: scale > 1 ? 2300 : 1016, dark: dark, textScale: scale,
+    await draw(t, f, viewerScreen(k), height: scale > 1 ? 2300 : 1016, dark: dark, textScale: scale,
         before: (WidgetTester t) async {
       await _turns(t);
       await t.enterText(find.byKey(const Key('viewer-code')), request);
@@ -366,7 +415,7 @@ void main() {
     });
   });
 
-  looks('ResetCode', (WidgetTester t, String f, bool dark, double scale) => shoot(
+  looks('ResetCode', (WidgetTester t, String f, bool dark, double scale) => draw(
         t,
         f,
         IssueResetCodeScreen(selfId: 'me', api: _Security()),
@@ -401,30 +450,133 @@ void main() {
           const ProcessingMember(userId: jordan, name: 'Jordan', lane: E2ee.linePhone, verified: false, isMe: false, isAdmin: false),
         ],
       );
-  looks('Processing', (WidgetTester t, String f, bool dark, double scale) => shoot(
+  looks('Processing', (WidgetTester t, String f, bool dark, double scale) => draw(
       t, f, ProcessingScreen(circle: private, controller: FakeProcessingController(snap())),
       height: scale > 1 ? 3000 : 1364, dark: dark, textScale: scale));
-  looks('Processing2', (WidgetTester t, String f, bool dark, double scale) => shoot(
+  looks('Processing2', (WidgetTester t, String f, bool dark, double scale) => draw(
       t, f, ProcessingScreen(circle: private, controller: FakeProcessingController(snap(me: false))),
       height: scale > 1 ? 1500 : 844,
       dark: dark,
       textScale: scale,
       before: (WidgetTester t) => t.tap(find.text('Let the server process my data'))));
-  shotTest('Processing opt out', (WidgetTester t) => shoot(
+  shotTest('Processing opt out', (WidgetTester t) => draw(
       t, 'Processing_optout', ProcessingScreen(circle: private, controller: FakeProcessingController(snap())),
       before: (WidgetTester t) => t.tap(find.text('Let the server process my data'))));
-  looks('ProcessingPolicy', (WidgetTester t, String f, bool dark, double scale) => shoot(
+  looks('ProcessingPolicy', (WidgetTester t, String f, bool dark, double scale) => draw(
       t, f, ProcessingPolicyScreen(circle: private, controller: FakeProcessingController(snap())),
       height: scale > 1 ? 1900 : 900, dark: dark, textScale: scale));
-  looks('ProcessingPolicy2', (WidgetTester t, String f, bool dark, double scale) => shoot(
+  looks('ProcessingPolicy2', (WidgetTester t, String f, bool dark, double scale) => draw(
       t, f, ProcessingPolicyScreen(circle: private, controller: FakeProcessingController(snap())),
       height: scale > 1 ? 1500 : 844,
       dark: dark,
       textScale: scale,
       before: (WidgetTester t) => t.tap(find.text('No, server processing is required'))));
-  looks('MyProcessing', (WidgetTester t, String f, bool dark, double scale) => shoot(
+  looks('MyProcessing', (WidgetTester t, String f, bool dark, double scale) => draw(
       t, f, MyProcessingScreen(controller: _PerCircle(snap()), circles: _PrivateCircles()),
       height: scale > 1 ? 1500 : 844, dark: dark, textScale: scale));
+
+  for (final (double width, double scale) in <(double, double)>[(320, 1), (360, 1), (360, 1.15), (360, 1.3), (390, 1.3), (390, 2)]) {
+    testWidgets('digit groups never touch at $width dp and text scale $scale', (WidgetTester t) async {
+      const String digits = '30715 88246 54093 17628 90351 42786 06519 73840 25964 81307 69472 13058';
+      _phone = (size: Size(width, 900), textScale: scale);
+      addTearDown(() => _phone = null);
+      await draw(t, 'digits_${width.toInt()}_$scale', const SizedBox(), open: (BuildContext context) {
+        showDsDialog<void>(context,
+            builder: (_) => const DsDialog(title: 'Compare', children: <Widget>[DigitBlock(digits: digits, copyLabel: null)]));
+      });
+      final List<String> groups = digits.split(' ');
+      final List<Rect> at = <Rect>[for (final String g in groups) t.getRect(find.text(g))];
+      for (int i = 1; i < at.length; i++) {
+        if ((at[i].top - at[i - 1].top).abs() < 1) {
+          expect(at[i].left - at[i - 1].right, greaterThan(6), reason: '${groups[i - 1]} and ${groups[i]}');
+        }
+      }
+    });
+  }
+
+  // ------------------------------------------ states the mockups do not draw
+
+  void state(String name, Future<void> Function(WidgetTester t, String file) body) {
+    shotTest(name, (WidgetTester t) => body(t, name.replaceAll(' ', '_')));
+    fits(name, body);
+  }
+
+  state('Invite before code', (WidgetTester t, String f) =>
+      draw(t, f, InviteScreen(circleName: 'Family', step: 5, onDone: () {}, createCode: () async => throw Exception('x')),
+          before: (WidgetTester t) => t.tap(find.text('Create invite code'))));
+  state('Circles empty', (WidgetTester t, String f) => draw(t, f, CirclesScreen(service: _Circles(_family)..circles = <Circle>[])));
+  state('Circles join', (WidgetTester t, String f) => draw(t, f, CirclesScreen(service: _Circles(_family)),
+      before: (WidgetTester t) => t.tap(find.text('Join with a code'))));
+  state('CircleTab switch', (WidgetTester t, String f) => draw(
+      t,
+      f,
+      tabs(CircleTabScreen(
+        members: ValueNotifier<List<Member>>(const <Member>[]),
+        userId: ValueNotifier<String?>('me'),
+        circleId: ValueNotifier<String?>('c1'),
+        service: _Circles(_family),
+      )),
+      pushed: false,
+      before: (WidgetTester t) => t.tap(find.text('Switch'))));
+  state('CircleTab sharing', (WidgetTester t, String f) => draw(
+      t,
+      f,
+      tabs(CircleTabScreen(
+        members: ValueNotifier<List<Member>>(const <Member>[]),
+        userId: ValueNotifier<String?>('me'),
+        circleId: ValueNotifier<String?>('c1'),
+        service: _Circles(_family),
+      )),
+      pushed: false,
+      before: (WidgetTester t) => t.tap(find.text('Location sharing'))));
+  state('CircleDetail manage', (WidgetTester t, String f) => draw(t, f, detail(),
+      before: (WidgetTester t) => t.tap(find.byTooltip('Manage Sam'))));
+  state('CircleDetail edit', (WidgetTester t, String f) => draw(t, f, detail(),
+      before: (WidgetTester t) => t.tap(find.byTooltip('Edit circle name and icon'))));
+  state('CircleDetail normal', (WidgetTester t, String f) => draw(
+      t,
+      f,
+      CircleDetailScreen(
+        circle: _Circles(_family).circles.first,
+        service: _Circles(_family),
+        e2ee: const CircleE2eeState(
+            circleId: 'c1', mode: 'none', epoch: 0, rekeyRequired: false, members: <CircleE2eeMember>[]),
+      )));
+  state('Bubbles empty', (WidgetTester t, String f) => draw(t, f, BubblesScreen(service: FakeBubbleService())));
+  state('EncryptionCircle normal', (WidgetTester t, String f) async {
+    final _Keys k = await keys(t);
+    await draw(t, f, EncryptionCircleScreen(circle: const Circle(id: kSchool, name: 'School run', role: 'member', sharingEnabled: true, memberCount: 2), service: k.alex),
+        before: _turns);
+  });
+  state('EncryptionKeys setup', (WidgetTester t, String f) =>
+      draw(t, f, EncryptionKeysScreen(service: _Keys().alex, circles: _PrivateCircles()), before: _turns));
+  state('LinkDevice code', (WidgetTester t, String f) =>
+      draw(t, f, LinkDeviceScreen(service: _Keys().alex, role: LinkRole.newPhone), before: (WidgetTester t) async {
+        await t.tap(find.byKey(const Key('link-make-code')));
+        await _turns(t);
+      }));
+  state('LinkDevice paste', (WidgetTester t, String f) =>
+      draw(t, f, LinkDeviceScreen(service: _Keys().alex, role: LinkRole.existingPhone)));
+  state('ViewerApproval code', (WidgetTester t, String f) async {
+    final (_Keys k, String request) = await viewers(t);
+    await draw(t, f, viewerScreen(k), before: (WidgetTester t) async {
+      await _turns(t);
+      await t.enterText(find.byKey(const Key('viewer-code')), request);
+      await t.tap(find.text('Check this code'));
+      await _turns(t);
+      await t.tap(find.text('It matches: approve'));
+      await _turns(t);
+    });
+  });
+  state('Processing required', (WidgetTester t, String f) =>
+      draw(t, f, ProcessingScreen(circle: private, controller: FakeProcessingController(snap(me: false, optOut: E2ee.optOutRequiredServer)))));
+  state('Processing keep on phone', (WidgetTester t, String f) => draw(
+      t, f, ProcessingScreen(circle: private, controller: FakeProcessingController(snap())),
+      before: (WidgetTester t) async {
+        await t.ensureVisible(find.text('Let the server process my data'));
+        await t.pump();
+        await t.tap(find.text('Let the server process my data'));
+      }));
 }
 
 const String uAlex = '11111111-1111-4111-8111-111111111111';

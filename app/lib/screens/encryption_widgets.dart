@@ -35,7 +35,9 @@ class DigitBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final DsColors c = DsColors.of(context);
     final List<String> g = digits.split(' ');
-    final int perLine = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.3 ? 2 : 4;
+    // Groups that touch cannot be compared, so there are two per line when four would.
+    final double scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    final int perLine = scale > 1.3 || MediaQuery.sizeOf(context).width / scale < 330 ? 2 : 4;
     final TextStyle style =
         AppType.mono.copyWith(fontSize: 17, height: 26 / 17, fontWeight: FontWeight.w700, letterSpacing: 0, color: c.text);
     return DsWell(
@@ -81,7 +83,7 @@ class DigitBlock extends StatelessWidget {
             const SizedBox(height: AppSpace.s10),
             Align(
               alignment: AlignmentDirectional.centerEnd,
-              child: DsButton.small(label: copyLabel!, onPressed: () => _copy(context)),
+              child: DsButton.small(padding: kCircleSmallPadding, label: copyLabel!, onPressed: () => _copy(context)),
             ),
           ],
         ],

@@ -382,6 +382,7 @@ class _CircleTabScreenState extends State<CircleTabScreen> {
               ),
               const SizedBox(width: AppSpace.md),
               DsButton.small(
+                padding: 13,
                 label: none ? 'Add' : 'Switch',
                 semanticLabel: none ? 'Create or join a circle' : 'Switch circle',
                 height: 36,

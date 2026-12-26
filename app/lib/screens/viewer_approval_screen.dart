@@ -281,7 +281,8 @@ class _ViewerApprovalScreenState extends State<ViewerApprovalScreen> {
       for (final DeviceKey d in m.devices) {
         if (!_isViewerKind(d.kind) || !d.isActive) continue;
         if (m.userId == _me) {
-          mineViewers.add(d);
+          // One that still waits for its key is in the list above, where it can be denied (which revokes it).
+          if (!_waiting.any((DeviceKey w) => w.deviceId == d.deviceId)) mineViewers.add(d);
         } else {
           others.add((m.name, d));
         }
@@ -298,13 +299,11 @@ class _ViewerApprovalScreenState extends State<ViewerApprovalScreen> {
           lineHeight: 19 / 13,
           message: 'This circle is not a private circle, so there is no key to share.',
         ),
-      DsTextField(
+      CircleTextField(
         fieldKey: const Key('viewer-code'),
         label: 'Request code from the viewer or bridge',
         hint: 'Paste the whole code',
         controller: _codeIn,
-        autocorrect: false,
-        enableSuggestions: false,
       ),
       DsButton(label: 'Check this code', icon: OrbIcons.shieldCheck, height: 52, onPressed: _busy ? null : _inspect),
       if (_messageBox != null) _messageBox!,
@@ -450,11 +449,13 @@ class _ViewerApprovalScreenState extends State<ViewerApprovalScreen> {
             <Widget>[
               if (k.kind != 'server')
                 DsButton.small(
+                  padding: kCircleSmallPadding,
                   key: Key('share-${k.deviceId}'),
                   label: 'Share key',
                   onPressed: _busy || k.approved == false || (_lanes && k.kind == 'service') ? null : () => _share(k),
                 ),
               DsButton.small(
+                padding: kCircleSmallPadding,
                 key: Key('deny-${k.deviceId}'),
                 label: 'Deny',
                 style: DsPillStyle.softDanger,
@@ -476,6 +477,7 @@ class _ViewerApprovalScreenState extends State<ViewerApprovalScreen> {
             ],
             <Widget>[
               DsButton.small(
+                padding: kCircleSmallPadding,
                 key: Key('revoke-${k.deviceId}'),
                 label: 'Revoke',
                 style: DsPillStyle.softDanger,

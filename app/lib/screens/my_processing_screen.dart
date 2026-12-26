@@ -115,12 +115,12 @@ class _MyProcessingScreenState extends State<MyProcessingScreen> {
 
   /// The lane chip on the right; none on a narrow screen or at large text (it would be cut off; the second line says it).
   Widget? _chipFor(ProcessingSnapshot? s) {
-    if (DsListRow.compactFor(context) || s?.me == null || s!.legacy) return null;
+    if (circleTight(context) || s?.me == null || s!.legacy) return null;
     return LaneChip(server: s.me!.serverAssisted);
   }
 
   String? _subtitleFor(ProcessingSnapshot? s) {
-    final String? lane = DsListRow.compactFor(context) && s?.me != null && !s!.legacy ? laneLabel(s.me!.serverAssisted) : null;
+    final String? lane = circleTight(context) && s?.me != null && !s!.legacy ? laneLabel(s.me!.serverAssisted) : null;
     final String joined = dsMeta(<String?>[lane, _subtitle(s)]);
     return joined.isEmpty ? null : joined;
   }

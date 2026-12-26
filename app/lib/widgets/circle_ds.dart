@@ -56,6 +56,12 @@ class CircleNote extends StatelessWidget {
 Widget? circleTile(BuildContext context, IconData icon, {DsTileTone tone = DsTileTone.neutral, Color? color}) =>
     DsListRow.compactFor(context) ? null : DsIconTile(icon, tone: tone, color: color);
 
+/// Whether a badge at the end of a row (or four digit groups on one line) no longer fits: a narrow
+/// screen, or somewhat larger text on a normal phone. The badge's words then go under the title.
+bool circleTight(BuildContext context) =>
+    DsListRow.compactFor(context) ||
+    MediaQuery.sizeOf(context).width / (MediaQuery.textScalerOf(context).scale(16) / 16) < 330;
+
 /// The small raised square button at the end of a page header or a row (#222224, 18 dp icon).
 class CircleSquareButton extends StatelessWidget {
   const CircleSquareButton({super.key, required this.icon, required this.tooltip, required this.onPressed, this.color});
@@ -284,6 +290,54 @@ class _CircleFoldCardState extends State<CircleFoldCard> {
       ),
     );
   }
+}
+
+/// Side padding of a small outlined button: the mockups' 14 dp inside a 1 dp outline.
+const double kCircleSmallPadding = 15;
+
+/// A text field with the label of these pages: 13 / 600 on an 18 dp line, 8 dp over the box.
+class CircleTextField extends StatelessWidget {
+  const CircleTextField({
+    super.key,
+    required this.label,
+    required this.controller,
+    this.fieldKey,
+    this.hint,
+    this.minLines,
+    this.maxLines = 1,
+    this.suffix,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final Key? fieldKey;
+  final String? hint;
+  final int? minLines;
+  final int? maxLines;
+  final Widget? suffix;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          // The field itself carries the name for screen readers.
+          ExcludeSemantics(
+            child: Text(label, style: AppType.label.copyWith(height: 18 / 13, color: DsColors.of(context).text)),
+          ),
+          const SizedBox(height: AppSpace.sm),
+          DsTextField(
+            semanticLabel: label,
+            fieldKey: fieldKey,
+            controller: controller,
+            hint: hint,
+            autocorrect: false,
+            enableSuggestions: false,
+            minLines: minLines,
+            maxLines: maxLines,
+            suffix: suffix,
+          ),
+        ],
+      );
 }
 
 /// Buttons side by side in a card (44 dp), under each other when they do not fit.

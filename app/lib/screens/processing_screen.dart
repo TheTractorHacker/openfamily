@@ -366,7 +366,7 @@ class _ProcessingScreenState extends State<ProcessingScreen> {
     final bool catchingUp = s.required && !m.serverAssisted;
     // The lane is a badge on the right; on a narrow screen or at large text a badge would be cut off, so it becomes the
     // first part of the second line instead.
-    final bool asText = DsListRow.compactFor(context);
+    final bool asText = circleTight(context);
     final String? lane = s.unconfirmed || s.legacy
         ? null
         : (catchingUp ? ProcessingCopy.catchingUp : laneLabel(m.serverAssisted));

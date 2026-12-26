@@ -188,12 +188,10 @@ class _KeyLogScreenState extends State<KeyLogScreen> {
               ],
             ),
           ),
-        DsTextField(
+        CircleTextField(
           label: 'Their token (number:hash)',
           hint: '128:...',
           controller: _peer,
-          autocorrect: false,
-          enableSuggestions: false,
         ),
         DsButton.secondary(label: 'Compare', height: 48, onPressed: _busy ? null : _compare),
         if (_compareResult != null)

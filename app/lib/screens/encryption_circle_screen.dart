@@ -308,7 +308,7 @@ class _EncryptionCircleScreenState extends State<EncryptionCircleScreen> {
       context,
       builder: (BuildContext ctx) => DsDialog(
         title: 'Is this really $name?',
-        message: '${known ?? 'A member'} is asking for the key to this circle with a new phone.',
+        message: '${known ?? 'A member'} is asking for the key to this circle${newPhone ? ' with a new phone' : ''}.',
         actionsGap: AppSpace.s10,
         actions: <Widget>[
           DsButton(
@@ -579,7 +579,7 @@ class _EncryptionCircleScreenState extends State<EncryptionCircleScreen> {
   Widget _memberRow(CircleE2eeMember m) {
     final bool me = m.userId == _me;
     final TrustLevel level = _trust[m.userId]?.level ?? TrustLevel.unseen;
-    final bool narrow = DsListRow.compactFor(context);
+    final bool narrow = circleTight(context);
     // A phone that still waits for approval has a key, only not one this phone has accepted yet.
     final Widget? badge = me
         ? null

@@ -120,6 +120,7 @@ class _BubblesScreenState extends State<BubblesScreen> {
       trailing: _cancelling == b.id
           ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
           : DsButton.small(
+              padding: kCircleSmallPadding,
               label: 'Cancel',
               semanticLabel: 'Cancel the Bubble around ${b.subjectName}',
               onPressed: _cancelling == null ? () => _cancel(b) : null,

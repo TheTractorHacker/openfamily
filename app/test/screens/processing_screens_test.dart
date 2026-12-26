@@ -519,7 +519,7 @@ void main() {
           optOut: E2ee.optOutRequiredServer, lanes: const <String, int>{pA: E2ee.lineServer, pB: E2ee.linePhone, pC: E2ee.linePhone}, unverified: const <String>{pC}));
       await pumpScreen(t, ProcessingScreen(circle: adminCircle, controller: c), size: const Size(390, 6000));
       expect(find.byKey(const Key('proc-status-card')), findsOneWidget);
-      expect(find.descendant(of: find.byKey(const Key('proc-status-card')), matching: txt('1 of 3')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const Key('proc-status-card')), matching: find.text('Required by the admin (1 of 3 on the server)')), findsOneWidget);
       // The chip says it (the row has no second line that repeats it).
       expect(find.descendant(of: find.byKey(Key('member-$pA')), matching: find.text('Processed by server')), findsOneWidget);
       expect(find.descendant(of: find.byKey(Key('member-$pB')), matching: find.text('Catching up')), findsWidgets);

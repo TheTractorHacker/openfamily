@@ -138,6 +138,7 @@ class _IssueResetCodeScreenState extends State<IssueResetCodeScreen> {
                   trailing: _issuingFor == m.id
                       ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
                       : DsButton.small(
+                          padding: kCircleSmallPadding,
                           label: 'New code',
                           semanticLabel: 'New code for ${m.name}',
                           onPressed: _issuingFor == null ? () => _issue(m) : null,

@@ -57,8 +57,8 @@ class _BubbleCreateScreenState extends State<BubbleCreateScreen> {
     // in the middle of the part of the map that the panel leaves free.
     _map.move(
       _center,
-      bubbleZoomFor(_radius.toDouble(), _center.latitude, w, fraction: _durationStep ? 0.5 : 0.61),
-      offset: Offset(0, _durationStep ? -14 : -21),
+      bubbleZoomFor(_radius.toDouble(), _center.latitude, w, fraction: _durationStep ? 0.49 : 0.6),
+      offset: Offset(0, _durationStep ? -13 : -19),
     );
   }
 

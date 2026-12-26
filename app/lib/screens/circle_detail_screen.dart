@@ -768,6 +768,7 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
           subtitleColor: ends.difference(now) < const Duration(days: 1) ? c.warningText : null,
           trailing: _circle.isAdmin
               ? DsButton.small(
+                  padding: kCircleSmallPadding,
                   label: 'Change',
                   semanticLabel: 'Change when this circle ends',
                   onPressed: _busy ? null : _manageLifetime,

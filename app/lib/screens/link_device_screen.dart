@@ -592,9 +592,10 @@ class _CodeCardState extends State<_CodeCard> {
             ),
           CircleButtonRow(
             children: <Widget>[
-              DsButton.small(key: const Key('link-copy'), label: 'Copy', icon: OrbIcons.copySquare, onPressed: widget.onCopy),
-              DsButton.small(key: const Key('link-share'), label: 'Share', icon: OrbIcons.share, onPressed: widget.onShare),
+              DsButton.small(padding: kCircleSmallPadding, key: const Key('link-copy'), label: 'Copy', icon: OrbIcons.copySquare, onPressed: widget.onCopy),
+              DsButton.small(padding: kCircleSmallPadding, key: const Key('link-share'), label: 'Share', icon: OrbIcons.share, onPressed: widget.onShare),
               DsButton.small(
+                padding: kCircleSmallPadding,
                 key: const Key('link-qr-toggle'),
                 label: _qr ? 'Hide QR code' : 'QR code',
                 icon: OrbIcons.qr,
@@ -662,13 +663,11 @@ class _CodeField extends StatelessWidget {
   final VoidCallback onPaste;
 
   @override
-  Widget build(BuildContext context) => DsTextField(
+  Widget build(BuildContext context) => CircleTextField(
         label: label,
         hint: 'Paste the whole code',
         fieldKey: fieldKey,
         controller: controller,
-        autocorrect: false,
-        enableSuggestions: false,
         minLines: 1,
         maxLines: 3,
         suffix: DsIconButton(plain: true, icon: OrbIcons.paste, tooltip: 'Paste', onPressed: onPaste),

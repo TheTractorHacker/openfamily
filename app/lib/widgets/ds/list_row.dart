@@ -371,15 +371,18 @@ class DsRowGroup extends StatelessWidget {
             side: BorderSide(color: danger ? c.dangerBorder : c.border),
           ),
           child: Padding(
-            // The mockups count the hairline into their other rows, so their last row (which
-            // has none) is 1 dp taller; settings rows are 56 plus the hairline.
-            padding: EdgeInsets.only(top: 1, bottom: metrics == DsRowMetrics.settings || children.length < 2 ? 1 : 2),
+            padding: const EdgeInsets.symmetric(vertical: 1),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 for (int i = 0; i < children.length; i++) ...<Widget>[
                   if (i > 0 && dividers) Divider(height: 1, indent: side, endIndent: side, color: c.divider),
-                  children[i],
+                  // The mockups count the hairline into the minimum height of a row, so the last row
+                  // (which has none) starts 1 dp taller; settings rows are 56 plus the hairline.
+                  if (i == children.length - 1 && metrics != DsRowMetrics.settings)
+                    ConstrainedBox(constraints: BoxConstraints(minHeight: metrics.minHeight + 1), child: children[i])
+                  else
+                    children[i],
                 ],
               ],
             ),
