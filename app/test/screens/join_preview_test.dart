@@ -12,7 +12,11 @@ Future<void> pumpJoin(WidgetTester t, Future<InvitePreview?> Function(String) lo
   await t.pumpAndSettle();
 }
 
-String note(WidgetTester t) => t.widget<Text>(find.descendant(of: find.byKey(const Key('join-processing-note')), matching: find.byType(Text))).data!;
+/// The bold first line and the text of the note, together.
+String note(WidgetTester t) => t
+    .widgetList<Text>(find.descendant(of: find.byKey(const Key('join-processing-note')), matching: find.byType(Text)))
+    .map((Text x) => x.data!)
+    .join(' ');
 
 void main() {
   testWidgets('assistance on, members choose: says so and names the suggestion without opting anyone in', (t) async {

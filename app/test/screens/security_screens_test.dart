@@ -20,6 +20,9 @@ Widget _wrap(Widget child) => MaterialApp(home: child);
 
 Finder _field(String label) => find.widgetWithText(TextField, label);
 
+/// The same on the redesigned screens, where the label sits above the box.
+Finder _dsField(String label) => find.widgetWithText(DsTextField, label);
+
 const AccountInfo _off = AccountInfo(
     id: 'me', email: 'a@b.c', role: 'member', totpEnabled: false);
 const AccountInfo _on =
@@ -56,20 +59,20 @@ void main() {
       await tester.tap(find.text('go'));
       await tester.pumpAndSettle();
 
-      await tester.enterText(_field('Password'), 'pw123456');
+      await tester.enterText(_dsField('Password'), 'pw123456');
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
       expect(api.lastArgs['password'], 'pw123456');
       expect(find.text('JBSW Y3DP EHPK 3PXP'), findsOneWidget);
 
       // Bad code shape is rejected locally.
-      await tester.enterText(_field('6-digit code'), '12');
+      await tester.enterText(_dsField('6-digit code'), '12');
       await tester.tap(find.text('Turn on'));
       await tester.pump();
       expect(find.textContaining('6-digit code from your app'), findsOneWidget);
       expect(api.calls, isNot(contains('totpEnable')));
 
-      await tester.enterText(_field('6-digit code'), '123 456');
+      await tester.enterText(_dsField('6-digit code'), '123 456');
       await tester.tap(find.text('Turn on'));
       await tester.pumpAndSettle();
       expect(api.lastArgs['code'], '123456');
@@ -77,7 +80,7 @@ void main() {
 
       // Done is disabled until the box is ticked.
       expect(_pillEnabled(tester, 'Done'), isFalse);
-      await tester.tap(find.byType(CheckboxListTile));
+      await tester.tap(find.byType(DsCheckRow));
       await tester.pump();
       expect(_pillEnabled(tester, 'Done'), isTrue);
       await tester.tap(find.text('Done'));
@@ -91,7 +94,7 @@ void main() {
         ..fail = const ApiException(400, 'password is incorrect');
       await tester.pumpWidget(
           _wrap(TwoFactorScreen(enabled: false, api: api)));
-      await tester.enterText(_field('Password'), 'x');
+      await tester.enterText(_dsField('Password'), 'x');
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
       expect(find.text('password is incorrect'), findsOneWidget);
@@ -101,9 +104,9 @@ void main() {
       _tall(tester);
       final FakeSecurityApi api = FakeSecurityApi();
       await tester.pumpWidget(_wrap(TwoFactorScreen(enabled: true, api: api)));
-      await tester.enterText(_field('Password'), 'pw');
+      await tester.enterText(_dsField('Password'), 'pw');
       await tester.enterText(
-          _field('Authenticator or recovery code'), 'AAAAA-BBBBB');
+          _dsField('Authenticator or recovery code'), 'AAAAA-BBBBB');
       await tester.tap(find.text('Turn off two-factor'));
       await tester.pumpAndSettle();
       expect(api.lastArgs, {'password': 'pw', 'code': 'AAAAA-BBBBB'});
@@ -202,9 +205,9 @@ void main() {
       final FakeSecurityApi api = FakeSecurityApi();
       await tester.pumpWidget(_wrap(
           ResetPasswordScreen(initialEmail: 'a@b.c', api: api)));
-      await tester.enterText(_field('Reset code'), 'abcde-fghjk');
-      await tester.enterText(_field('New password'), 'newpassword1');
-      await tester.enterText(_field('Confirm new password'), 'newpassword1');
+      await tester.enterText(_dsField('Reset code'), 'abcde-fghjk');
+      await tester.enterText(_dsField('New password'), 'newpassword1');
+      await tester.enterText(_dsField('Confirm new password'), 'newpassword1');
       await tester.tap(find.byType(DsPillButton));
       await tester.pumpAndSettle();
       expect(api.lastArgs['code'], 'ABCDE-FGHJK');
@@ -217,9 +220,9 @@ void main() {
         ..fail = const ApiException(400, 'invalid or expired reset code');
       await tester.pumpWidget(_wrap(
           ResetPasswordScreen(initialEmail: 'a@b.c', api: api)));
-      await tester.enterText(_field('Reset code'), 'x');
-      await tester.enterText(_field('New password'), 'newpassword1');
-      await tester.enterText(_field('Confirm new password'), 'newpassword1');
+      await tester.enterText(_dsField('Reset code'), 'x');
+      await tester.enterText(_dsField('New password'), 'newpassword1');
+      await tester.enterText(_dsField('Confirm new password'), 'newpassword1');
       await tester.tap(find.byType(DsPillButton));
       await tester.pumpAndSettle();
       expect(find.text('invalid or expired reset code'), findsOneWidget);

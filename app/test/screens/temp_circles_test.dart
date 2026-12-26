@@ -6,6 +6,7 @@ import 'package:openfamily/screens/circle_detail_screen.dart';
 import 'package:openfamily/screens/circles_screen.dart';
 import 'package:openfamily/services/circle_selection.dart';
 import 'package:openfamily/widgets/circle_widgets.dart';
+import 'package:openfamily/widgets/onboarding_ui.dart';
 
 import 'circles_screens_test.dart' show FakeCircleService;
 
@@ -132,12 +133,13 @@ void main() {
     expect(find.textContaining('maps, history and driving reports just work'), findsOneWidget);
     expect(find.textContaining('Only phones can read locations; the server keeps nothing readable'), findsOneWidget);
     expect(find.byKey(const Key('mode-normal')), findsOneWidget);
-    final Icon normalIcon = tester.widget<Icon>(find.descendant(of: find.byKey(const Key('mode-normal')), matching: find.byType(Icon)));
-    expect(normalIcon.icon, Icons.radio_button_checked);
+    bool chosen(String key) => tester.widget<RadioCard>(find.byKey(Key(key))).selected;
+    expect(chosen('mode-normal'), isTrue);
+    expect(chosen('mode-private'), isFalse);
     await tester.tap(find.byKey(const Key('mode-private')));
     await tester.pump();
-    final Icon privIcon = tester.widget<Icon>(find.descendant(of: find.byKey(const Key('mode-private')), matching: find.byType(Icon)));
-    expect(privIcon.icon, Icons.radio_button_checked);
+    expect(chosen('mode-private'), isTrue);
+    expect(chosen('mode-normal'), isFalse);
   });
 
   testWidgets('admin can extend and end a temporary circle; member cannot',

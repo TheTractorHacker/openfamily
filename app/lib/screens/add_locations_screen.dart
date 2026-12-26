@@ -6,6 +6,7 @@ import '../services/geofence_service.dart';
 import '../services/place_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/onboarding_ui.dart';
 import 'app_shell.dart';
 import 'place_picker_screen.dart';
 import '../services/error_copy.dart';
@@ -32,12 +33,18 @@ class _PlacePreset {
   const _PlacePreset({
     required this.id,
     required this.icon,
+    required this.tile,
     required this.name,
     required this.subtitle,
   });
 
   final String id;
+
+  /// Stored with the place and shown by the map picker.
   final IconData icon;
+
+  /// Drawn in this list.
+  final IconData tile;
   final String name;
   final String subtitle;
 }
@@ -63,24 +70,28 @@ class _AddLocationsScreenState extends State<AddLocationsScreen> {
     _PlacePreset(
       id: 'home',
       icon: Icons.home,
+      tile: OrbIcons.home,
       name: 'Home',
       subtitle: 'Where you live',
     ),
     _PlacePreset(
       id: 'work',
       icon: Icons.business_center,
+      tile: OrbIcons.briefcase,
       name: 'Work',
       subtitle: 'Where you work',
     ),
     _PlacePreset(
       id: 'school',
       icon: Icons.school,
+      tile: OrbIcons.school,
       name: 'School',
       subtitle: 'Where the kids go to school',
     ),
     _PlacePreset(
       id: 'gym',
       icon: Icons.fitness_center,
+      tile: OrbIcons.gym,
       name: 'Gym',
       subtitle: 'Where you work out',
     ),
@@ -148,27 +159,21 @@ class _AddLocationsScreenState extends State<AddLocationsScreen> {
   /// controller while the dialog's exit transition is still running.
   Future<String?> _promptForPlaceName() async {
     String name = '';
-    return showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Name your place'),
-        content: TextField(
-          autofocus: true,
-          textCapitalization: TextCapitalization.words,
-          onChanged: (String value) => name = value,
-          decoration: const InputDecoration(
-            labelText: 'Place name',
-            hintText: 'e.g. Grandma\'s house',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(name),
-            child: const Text('Next'),
+    return showDsDialog<String>(
+      context,
+      builder: (BuildContext context) => DsDialog(
+        title: 'Name your place',
+        actions: <Widget>[
+          DsButton(label: 'Next', onPressed: () => Navigator.of(context).pop(name)),
+          DsButton.secondary(label: 'Cancel', onPressed: () => Navigator.of(context).pop()),
+        ],
+        children: <Widget>[
+          DsTextField(
+            label: 'Place name',
+            hint: 'e.g. Grandma\'s house',
+            autofocus: true,
+            textCapitalization: TextCapitalization.words,
+            onChanged: (String value) => name = value,
           ),
         ],
       ),
@@ -295,30 +300,26 @@ class _AddLocationsScreenState extends State<AddLocationsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return DsPage(
+    return DsScreen(
       title: 'Add locations',
       showBack: false,
       step: widget.step,
       totalSteps: widget.step == null ? null : 6,
-      actions: [
+      topGap: 16,
+      actions: <Widget>[
         DsBusyButton(label: 'Continue', busy: _finishing, onPressed: _finish),
-        DsPillButton(
-          label: 'Skip for now',
-          style: DsPillStyle.outlined,
-          onPressed: _finishing ? null : _finish,
-        ),
+        DsButton.secondary(label: 'Skip for now', onPressed: _finishing ? null : _finish),
       ],
-      children: [
-        const DsHeading(
-          'Add places to your map',
-          subtitle: 'Places are shared with all circle members, so everyone '
-              'gets arrival and departure alerts.',
-        ),
+      children: <Widget>[
+        const DsTitle('Add places to your map'),
+        const DsParagraph('Places are shared with all circle members, so everyone '
+            'gets arrival and departure alerts.'),
         DsRowGroup(
-          children: [
+          metrics: DsRowMetrics.event,
+          children: <Widget>[
             for (final _PlacePreset preset in _presets)
               _PlaceRow(
-                icon: preset.icon,
+                icon: preset.tile,
                 name: preset.name,
                 emptyHint: preset.subtitle,
                 place: _places[preset.id],
@@ -327,18 +328,15 @@ class _AddLocationsScreenState extends State<AddLocationsScreen> {
               ),
             for (int i = 0; i < _customPlaces.length; i++)
               _PlaceRow(
-                icon: _customPlaces[i].icon,
+                icon: OrbIcons.pin,
                 name: _customPlaces[i].name,
                 emptyHint: '',
                 place: _customPlaces[i],
                 onOpen: () => _editCustomPlace(i),
                 onToggleAlerts: () => _toggleCustomAlerts(i),
               ),
-            DsListRow(
-              leading: DsListRow.iconTile(
-                context,
-                Icons.add_location_alt_outlined,
-              ),
+            TileRow(
+              icon: OrbIcons.plus,
               title: 'Add a custom place',
               subtitle: 'Any other place, e.g. Grandma\'s house',
               chevron: true,
@@ -374,42 +372,25 @@ class _PlaceRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
     final Place? p = place;
-    return DsListRow(
-      leading: DsListRow.iconTile(
-        context,
-        p == null ? icon : Icons.check_circle,
-        color: p == null ? null : AppColors.statusGreen,
-      ),
+    return TileRow(
+      icon: p == null ? icon : OrbIcons.check,
+      done: p != null,
+      minHeight: p == null ? 63 : 71,
       title: name,
       subtitle: p == null
           ? emptyHint
-          : 'Added · ${p.address} · ${p.radiusLabel}\n'
+          : 'Added \u00B7 ${p.address} \u00B7 ${p.radiusLabel}\n'
               'Arrive and leave alerts ${p.alertsOn ? 'on' : 'off'}',
       onTap: onOpen,
       trailing: p == null
-          ? DsPillButton(
-              label: 'Add',
-              style: DsPillStyle.outlined,
-              onPressed: onOpen,
-              semanticLabel: 'Add $name',
-            )
-          : IconButton(
-              tooltip: p.alertsOn
-                  ? 'Turn off alerts for $name'
-                  : 'Turn on alerts for $name',
-              constraints: const BoxConstraints(
-                minWidth: kMinTarget,
-                minHeight: kMinTarget,
-              ),
-              icon: Icon(
-                p.alertsOn
-                    ? Icons.notifications_active
-                    : Icons.notifications_off_outlined,
-                color: p.alertsOn
-                    ? BrandTheme.of(context).accentInk
-                    : Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+          ? DsButton.small(label: 'Add', padding: AppSpace.lg, onPressed: onOpen, semanticLabel: 'Add $name')
+          : DsIconButton(
+              icon: p.alertsOn ? OrbIcons.bell : OrbIcons.bellOff,
+              color: p.alertsOn ? c.accentInk : c.muted,
+              borderColor: c.borderStrong,
+              tooltip: p.alertsOn ? 'Turn off alerts for $name' : 'Turn on alerts for $name',
               onPressed: onToggleAlerts,
             ),
     );

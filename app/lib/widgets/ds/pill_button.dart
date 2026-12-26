@@ -56,6 +56,8 @@ class DsPillButton extends StatelessWidget {
     this.iconSize,
     this.padding,
     this.color,
+    this.borderColor,
+    this.weight,
     this.trailing,
   });
 
@@ -75,6 +77,8 @@ class DsPillButton extends StatelessWidget {
     this.color,
     this.trailing,
   })  : style = DsPillStyle.tonal,
+        borderColor = null,
+        weight = null,
         floating = false;
 
   /// The 44 dp button at the end of a row or in a card ("Edit", "Copy", "Add").
@@ -93,7 +97,9 @@ class DsPillButton extends StatelessWidget {
     this.padding,
     this.color,
     this.trailing,
-  }) : floating = false;
+  })  : borderColor = null,
+        weight = null,
+        floating = false;
 
   /// Words only, 44 dp target.
   const DsPillButton.text({
@@ -111,6 +117,8 @@ class DsPillButton extends StatelessWidget {
     this.color,
     this.trailing,
   })  : style = DsPillStyle.text,
+        borderColor = null,
+        weight = null,
         floating = false;
 
   final String label;
@@ -136,6 +144,12 @@ class DsPillButton extends StatelessWidget {
 
   /// Overrides the label (and icon) colour, e.g. a danger-coloured text button.
   final Color? color;
+
+  /// Overrides the colour of the outline, on the kinds that have one.
+  final Color? borderColor;
+
+  /// Overrides the weight of the label (700 on filled and danger, 600 on the rest).
+  final FontWeight? weight;
 
   /// After the label, e.g. a chevron.
   final Widget? trailing;
@@ -190,7 +204,7 @@ class DsPillButton extends StatelessWidget {
             style: AppType.body.copyWith(
               fontSize: size,
               height: 1.25,
-              fontWeight: strong ? FontWeight.w700 : FontWeight.w600,
+              fontWeight: weight ?? (strong ? FontWeight.w700 : FontWeight.w600),
               color: ink,
             ),
           ),
@@ -215,7 +229,7 @@ class DsPillButton extends StatelessWidget {
             color: fill,
             shape: RoundedRectangleBorder(
               borderRadius: corners,
-              side: line == null ? BorderSide.none : BorderSide(color: line),
+              side: line == null ? BorderSide.none : BorderSide(color: borderColor ?? line),
             ),
             child: InkWell(
               borderRadius: corners,

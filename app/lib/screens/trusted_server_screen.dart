@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../models/circle.dart';
 import '../services/api_client.dart';
@@ -8,7 +7,7 @@ import '../services/e2ee/e2ee_models.dart';
 import '../services/e2ee/e2ee_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
-import 'encryption_widgets.dart';
+import '../widgets/onboarding_ui.dart';
 import 'security_widgets.dart';
 
 /// The wording shown wherever a member is asked to let the server read a circle.
@@ -143,26 +142,24 @@ class _TrustedServerScreenState extends State<TrustedServerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Old trusted-server mode')),
-      body: SafeArea(
-        child: _loading
-            ? const Center(child: CircularProgressIndicator())
-            : _error != null
-                ? (_errorCause != null
-                    ? LoadStateView.forError(_errorCause!, onRetry: _load)
-                    : LoadStateView(error: _error, offline: false, onRetry: _load))
-                : _body(),
-      ),
+    final bool ready = !_loading && _error == null;
+    return DsScreen(
+      title: 'Old trusted-server mode',
+      backSize: 46,
+      topGap: AppSpace.lg,
+      onRefresh: ready ? _load : null,
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? (_errorCause != null
+                  ? LoadStateView.forError(_errorCause!, onRetry: _load)
+                  : LoadStateView(error: _error, offline: false, onRetry: _load))
+              : null,
+      children: ready ? _content() : const <Widget>[],
     );
   }
 
-  Future<void> _copy(String text, String what) async {
-    await Clipboard.setData(ClipboardData(text: text));
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$what copied')));
-  }
-
-  Widget _body() {
+  List<Widget> _content() {
     final CircleE2eeState st = _state!;
     final bool admin = widget.circle.isAdmin;
     final List<String> need = E2eeService.membersNeedingConsent(st);
@@ -172,161 +169,189 @@ class _TrustedServerScreenState extends State<TrustedServerScreen> {
     final DeviceKey? key = _key;
     final int allowed = need.where(_ok.contains).length;
     final bool ready = st.isPrivate && _ss.enabled && key != null;
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(AppSpace.xl),
-        children: <Widget>[
-          const Text('Orbitly server as a circle member', style: AppType.headline),
-          const SizedBox(height: AppSpace.xs),
-          Text(
-            'Optional, off by default. It makes this circle readable by your own server again so the admin map, history, '
-            'Dawarich sync and place alerts work.',
-            style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
+    final DsColors c = DsColors.of(context);
+    return <Widget>[
+      const DsTitle('Orbitly server as a circle member', style: AppType.heading),
+      const DsParagraph(
+        'Optional, off by default. It makes this circle readable by your own server again so the admin map, history, '
+        'Dawarich sync and place alerts work.',
+        small: true,
+      ),
+      _statusCard(st, key, need, allowed, reads),
+      const _Meaning(key: Key('server-warning')),
+      if (!st.isPrivate)
+        const DsParagraph('This circle is not a Private circle.', key: Key('server-not-private'), small: true)
+      else if (!_ss.enabled)
+        _enrollSteps(
+          const Key('server-disabled'),
+          'This server is not set up to be a circle member (the default). If you own the server you can enable it:',
+          showToken: true,
+        )
+      else if (key == null)
+        _enrollSteps(
+          const Key('server-no-key'),
+          'No approved server key yet. If you own the server, enroll it and approve it from this phone:',
+          showToken: false,
+        )
+      else ...<Widget>[
+        const DsSectionHeader('Server key'),
+        _keyCard(key),
+        const DsGap(AppSpace.lg),
+        Text(
+          '$allowed of ${need.length} ${need.length == 1 ? 'member' : 'members'} ${allowed == 1 ? 'has' : 'have'} allowed it',
+          key: const Key('server-consent-count'),
+          style: AppType.text.copyWith(height: AppType.normalLine, fontWeight: FontWeight.w700, color: c.text),
+        ),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          child: LinearProgressIndicator(
+            key: const Key('server-progress'),
+            minHeight: 6,
+            value: need.isEmpty ? 0 : allowed / need.length,
           ),
-          const SizedBox(height: AppSpace.lg),
-          _statusCard(st, key, need, allowed, reads),
-          const SizedBox(height: AppSpace.lg),
-          _meaning(),
-          const SizedBox(height: AppSpace.lg),
-          if (!st.isPrivate)
-            const Text('This circle is not a Private circle.', key: Key('server-not-private'), style: AppType.secondary)
-          else if (!_ss.enabled)
-            _enrollSteps(
-              const Key('server-disabled'),
-              'This server is not set up to be a circle member (the default). If you own the server you can enable it:',
-              showToken: true,
-            )
-          else if (key == null)
-            _enrollSteps(
-              const Key('server-no-key'),
-              'No approved server key yet. If you own the server, enroll it and approve it from this phone:',
-              showToken: false,
-            )
-          else ...<Widget>[
-            const DsSectionHeader('Server key', padding: EdgeInsets.fromLTRB(0, 0, 0, AppSpace.xs)),
-            Text(key.label.isEmpty ? 'Orbitly server' : key.label, key: const Key('server-name'), style: AppType.headline),
-            const SizedBox(height: AppSpace.xxs),
-            Text('Key: ${key.short}', key: const Key('server-short'), style: AppType.body.copyWith(fontWeight: FontWeight.w800)),
-            const SizedBox(height: AppSpace.sm),
-            DigitBlock(digits: key.digits, label: 'Server key digits', copyLabel: 'Copy fingerprint'),
-            const SizedBox(height: AppSpace.xs),
-            Text(
-              'Compare this key with the one printed on the server by the enroll command (or "status"). '
-              'If it differs, do not allow it.',
-              key: const Key('server-compare'),
-              style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
-            ),
-            const SizedBox(height: AppSpace.xl),
-            Text('$allowed of ${need.length} ${need.length == 1 ? 'member has' : 'members have'} allowed it',
-                key: const Key('server-consent-count'), style: AppType.body.copyWith(fontWeight: FontWeight.w800)),
-            const SizedBox(height: AppSpace.sm),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(AppRadius.pill),
-              child: LinearProgressIndicator(
-                key: const Key('server-progress'),
-                minHeight: 6,
-                value: need.isEmpty ? 0 : allowed / need.length,
+        ),
+        DsRowGroup(metrics: DsRowMetrics.plain, children: <Widget>[
+          for (final CircleE2eeMember m in st.members)
+            if (need.contains(m.userId))
+              _MemberRow(key: Key('consent-${m.userId}'), member: m, you: m.userId == _me, allowed: _ok.contains(m.userId)),
+        ]),
+        if (!mine)
+          DsButton(
+            key: const Key('server-allow'),
+            label: 'Allow the server to read this circle',
+            style: DsPillStyle.warning,
+            borderColor: c.warningAccent.withValues(alpha: 0.5),
+            onPressed: _busy ? null : _allow,
+          )
+        else
+          const DsParagraph(
+            'You allowed it. The server reads this circle only once every member has.',
+            key: Key('server-you-allowed'),
+          ),
+        if (allOk && !_ss.wrapped)
+          const DsParagraph(
+            'Everyone allowed it, but this phone no longer gives the server the circle key. Ask a circle admin to upgrade this '
+            'circle (Server processing > Upgrade this circle): then each member decides for their own data.',
+            key: Key('server-use-upgrade'),
+            small: true,
+          ),
+      ],
+      if (ready) ...<Widget>[
+        const DsGap(AppSpace.xxl),
+        const DsSectionHeader('Withdraw or delete', padding: EdgeInsets.zero),
+        const DsParagraph(
+          'Withdrawing stops the server reading this circle at once. While it reads, the server stores plaintext '
+          'positions; delete them here at any time, for example after withdrawing or revoking the server key. '
+          'Each action asks you to confirm.',
+          small: true,
+        ),
+        if (mine)
+          DsButton.secondary(key: const Key('server-withdraw'), label: 'Withdraw my consent', onPressed: _busy ? null : _withdraw),
+        DsButton.secondary(
+          key: const Key('server-purge-mine'),
+          label: 'Delete my copies',
+          onPressed: _busy ? null : () => _purge(whole: false),
+        ),
+        if (admin)
+          DsButton(
+            key: const Key('server-purge-all'),
+            label: 'Delete all copies of this circle',
+            style: DsPillStyle.danger,
+            height: 52,
+            weight: FontWeight.w600,
+            onPressed: _busy ? null : () => _purge(whole: true),
+          ),
+      ],
+    ];
+  }
+
+  Widget _keyCard(DeviceKey key) {
+    final DsColors c = DsColors.of(context);
+    final List<String> g = key.digits.split(' ');
+    final String rows = <String>[
+      for (int i = 0; i < g.length; i += 4) g.sublist(i, i + 4 > g.length ? g.length : i + 4).join(' ')
+    ].join('\n');
+    return DsCard(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.s14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            key.label.isEmpty ? 'Orbitly server' : key.label,
+            key: const Key('server-name'),
+            style: AppType.body.copyWith(height: AppType.normalLine, color: c.text),
+          ),
+          const SizedBox(height: AppSpace.xxs),
+          Text(
+            'Key: ${key.short}',
+            key: const Key('server-short'),
+            style: AppType.label.copyWith(height: AppType.normalLine, fontWeight: FontWeight.w700, color: c.text),
+          ),
+          const SizedBox(height: AppSpace.s10),
+          Semantics(
+            label: 'Server key digits: ${g.join(', ')}',
+            child: ExcludeSemantics(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: SelectableText(rows, style: AppType.mono.copyWith(fontSize: 14, height: 1.8, color: c.text)),
               ),
             ),
-            const SizedBox(height: AppSpace.sm),
-            DsRowGroup(children: <Widget>[
-              for (final CircleE2eeMember m in st.members)
-                if (need.contains(m.userId))
-                  DsListRow(
-                    key: Key('consent-${m.userId}'),
-                    leading: DsListRow.iconTile(context, _ok.contains(m.userId) ? Icons.check_circle_outline : Icons.hourglass_top),
-                    title: m.userId == _me ? '${m.name} (you)' : m.name,
-                    subtitle: _ok.contains(m.userId) ? 'Allowed (signature checked on this phone)' : 'Has not allowed it',
-                  ),
-            ]),
-            const SizedBox(height: AppSpace.lg),
-            if (!mine)
-              DsPillButton(key: const Key('server-allow'), label: 'Allow the server to read this circle', icon: Icons.lock_open, onPressed: _busy ? null : _allow)
-            else
-              const Text('You allowed it. The server reads this circle only once every member has.',
-                  key: Key('server-you-allowed'), style: AppType.secondary),
-            if (allOk && !_ss.wrapped) ...<Widget>[
-              const SizedBox(height: AppSpace.sm),
-              Text(
-                'Everyone allowed it, but this phone no longer gives the server the circle key. Ask a circle admin to upgrade this '
-                'circle (Server processing > Upgrade this circle): then each member decides for their own data.',
-                key: const Key('server-use-upgrade'),
-                style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
-              ),
-            ],
-          ],
-          if (ready) ...<Widget>[
-            const DsSectionHeader('Withdraw or delete', padding: EdgeInsets.fromLTRB(0, AppSpace.xxl, 0, AppSpace.xs)),
-            Text(
-              'Withdrawing stops the server reading this circle at once. While it reads, the server stores plaintext '
-              'positions; delete them here at any time, for example after withdrawing or revoking the server key. '
-              'Each action asks you to confirm.',
-              style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
-            ),
-            const SizedBox(height: AppSpace.md),
-            if (mine)
-              DsPillButton(key: const Key('server-withdraw'), label: 'Withdraw my consent', style: DsPillStyle.outlined, icon: Icons.lock, onPressed: _busy ? null : _withdraw),
-            if (mine) const SizedBox(height: AppSpace.sm),
-            DsPillButton(
-              key: const Key('server-purge-mine'),
-              label: 'Delete my copies',
-              style: DsPillStyle.outlined,
-              icon: Icons.delete_outline,
-              onPressed: _busy ? null : () => _purge(whole: false),
-            ),
-            if (admin) ...<Widget>[
-              const SizedBox(height: AppSpace.sm),
-              DsPillButton(
-                key: const Key('server-purge-all'),
-                label: 'Delete all copies of this circle',
-                style: DsPillStyle.danger,
-                icon: Icons.delete_forever_outlined,
-                onPressed: _busy ? null : () => _purge(whole: true),
-              ),
-            ],
-          ],
+          ),
+          const SizedBox(height: AppSpace.s10),
+          DsButton.small(
+            label: 'Copy fingerprint',
+            padding: AppSpace.lg,
+            onPressed: () => copyWithNote(context, key.digits, 'Fingerprint'),
+          ),
+          const SizedBox(height: AppSpace.s10),
+          Text(
+            'Compare this key with the one printed on the server by the enroll command (or "status"). '
+            'If it differs, do not allow it.',
+            key: const Key('server-compare'),
+            style: AppType.helper.copyWith(height: 1.5, color: c.muted),
+          ),
         ],
       ),
     );
   }
 
   Widget _statusCard(CircleE2eeState st, DeviceKey? key, List<String> need, int allowed, bool reads) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final (IconData icon, Color color, String title, String sub) = !st.isPrivate || !_ss.enabled
-        ? (Icons.power_settings_new, AppColors.statusGrey, 'Off', 'The server cannot read this circle')
+    final DsColors c = DsColors.of(context);
+    final (Color, Color, Color, Color, Color) off = (c.card, c.border, c.muted, c.text, c.textSecondary);
+    final (Color, Color, Color, Color, Color) wait = (c.warningSoft, c.warningBorder, c.warningAccent, c.warningText, c.warningText);
+    final (Color, Color, Color, Color, Color) on = (c.dangerSoft, c.dangerBorder, c.dangerAccent, c.dangerText, c.dangerText);
+    final (IconData icon, (Color, Color, Color, Color, Color) colors, String title, String sub) = !st.isPrivate || !_ss.enabled
+        ? (OrbIcons.power, off, 'Off', 'The server cannot read this circle')
         : key == null
-            ? (Icons.hourglass_top, AppColors.statusOrange, 'Waiting for enrolment', 'The server has no approved key yet')
+            ? (OrbIcons.hourglass, wait, 'Waiting for enrolment', 'The server has no approved key yet')
             : reads
-                ? (Icons.visibility, AppColors.sosRed, 'Active', 'Server can read this circle')
+                ? (OrbIcons.eye, on, 'Active', 'Server can read this circle')
                 : (
-                    Icons.how_to_vote_outlined,
-                    AppColors.statusOrange,
+                    OrbIcons.hourglass,
+                    wait,
                     need.length - allowed == 1 ? 'Waiting for 1 member' : 'Waiting for ${need.length - allowed} members',
                     'The server cannot read this circle yet'
                   );
-    final bool dark = Theme.of(context).brightness == Brightness.dark;
-    final Color fg = dark ? Color.lerp(color, Colors.white, 0.45)! : Color.lerp(color, Colors.black, 0.35)!;
+    final (Color fill, Color line, Color accent, Color head, Color body) = colors;
     return Semantics(
       container: true,
       label: 'Status: $title. $sub',
       child: Container(
         key: const Key('server-status-card'),
-        padding: const EdgeInsets.all(AppSpace.lg),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.s14),
         decoration: BoxDecoration(
-          color: color.withValues(alpha: dark ? 0.18 : 0.10),
+          color: fill,
           borderRadius: BorderRadius.circular(AppRadius.lg),
-          border: Border.all(color: color.withValues(alpha: 0.55)),
+          border: Border.all(color: line),
         ),
         child: Row(children: <Widget>[
-          CircleAvatar(radius: 22, backgroundColor: color.withValues(alpha: 0.25), child: Icon(icon, color: fg)),
+          Icon(icon, size: 26, color: accent),
           const SizedBox(width: AppSpace.md),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-              Text(title, style: AppType.headline.copyWith(color: fg)),
-              Text(sub, key: const Key('server-state'), style: AppType.secondary.copyWith(color: cs.onSurface)),
+              Text(title, style: AppType.headline.copyWith(height: AppType.normalLine, color: head)),
+              Text(sub, key: const Key('server-state'), style: AppType.secondary.copyWith(height: AppType.normalLine, color: body)),
             ]),
           ),
         ]),
@@ -334,86 +359,183 @@ class _TrustedServerScreenState extends State<TrustedServerScreen> {
     );
   }
 
-  Widget _meaning() {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    Widget bullet(IconData i, Widget t) => Padding(
-          padding: const EdgeInsets.only(top: AppSpace.sm),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-            Icon(i, size: 18, color: cs.onSurfaceVariant),
-            const SizedBox(width: AppSpace.sm),
-            Expanded(child: t),
-          ]),
-        );
-    return Material(
-      key: const Key('server-warning'),
-      color: cs.surfaceContainerHighest.withValues(alpha: 0.4),
-      shape: RoundedRectangleBorder(
-        side: BorderSide(color: cs.outlineVariant),
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-      ),
-      child: Padding(
-      padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.md, AppSpace.lg, AppSpace.xs),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-        Text('WHAT THIS MEANS', style: AppType.label.copyWith(color: cs.onSurfaceVariant)),
-        bullet(
-          Icons.visibility,
-          Text('The server can read every member\'s location.', style: AppType.body.copyWith(fontWeight: FontWeight.w800, color: AppColors.sosRed)),
-        ),
-        bullet(Icons.storage, Text('It keeps a plaintext copy in its database.', style: AppType.body.copyWith(fontWeight: FontWeight.w400))),
-        bullet(Icons.lock_open, Text('This is no longer end-to-end encryption against the server.', style: AppType.body.copyWith(fontWeight: FontWeight.w400))),
-        bullet(Icons.groups_outlined, Text('It reads a circle only while every member has allowed it.', style: AppType.body.copyWith(fontWeight: FontWeight.w400))),
-        bullet(Icons.undo, Text('You can withdraw and delete the copies at any time.', style: AppType.body.copyWith(fontWeight: FontWeight.w400))),
-        Theme(
-          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-          child: const ExpansionTile(
-            key: Key('server-details'),
-            tilePadding: EdgeInsets.zero,
-            childrenPadding: EdgeInsets.only(bottom: AppSpace.md),
-            title: Text('Read details', style: TextStyle(fontWeight: FontWeight.w700)),
-            expandedCrossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[Text(kTrustedServerWarning, style: AppType.secondary)],
-          ),
-        ),
-      ]),
-    ));
-  }
-
   Widget _enrollSteps(Key key, String intro, {required bool showToken}) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     const String tokenCmd = 'export E2EE_SERVER_INGEST_TOKEN=\$(openssl rand -hex 32)   # put it in .env';
     const String enrollCmd = 'docker compose --profile e2ee-server run --rm -T e2ee-server-device enroll --kind server '
         '--server http://api:8080 --email you@example.org < password.txt';
-    Widget cmd(String c, String what) => Container(
-          margin: const EdgeInsets.only(top: AppSpace.xs),
-          padding: const EdgeInsets.only(left: AppSpace.md),
-          decoration: BoxDecoration(
-            color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
-            borderRadius: BorderRadius.circular(AppRadius.md),
-            border: Border.all(color: cs.outlineVariant),
+    Widget cmd(String text, String what) => Padding(
+          padding: const EdgeInsets.only(top: AppSpace.sm),
+          child: DsWell(
+            padding: const EdgeInsetsDirectional.fromSTEB(AppSpace.md, AppSpace.xs, 0, AppSpace.xs),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
+                  child: SelectableText(text, style: AppType.mono.copyWith(fontSize: 11, height: 1.7, color: c.textSecondary)),
+                ),
+              ),
+              DsIconButton(
+                plain: true,
+                icon: OrbIcons.copy,
+                iconSize: 18,
+                tooltip: 'Copy $what',
+                onPressed: () => copyWithNote(context, text, what),
+              ),
+            ]),
           ),
-          child: Row(children: <Widget>[
-            Expanded(child: Padding(padding: const EdgeInsets.symmetric(vertical: AppSpace.sm), child: SelectableText(c, style: kMono.copyWith(fontSize: 12, color: cs.onSurface)))),
-            IconButton(tooltip: 'Copy $what', icon: const Icon(Icons.copy, size: 18), onPressed: () => _copy(c, what)),
-          ]),
         );
-    Widget step(int n, String t, {Widget? extra}) => Padding(
-          padding: const EdgeInsets.only(top: AppSpace.md),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-            CircleAvatar(radius: 12, backgroundColor: cs.primaryContainer, child: Text('$n', style: AppType.label.copyWith(color: cs.onPrimaryContainer))),
+    Widget step(int n, String t, {Widget? extra}) => Row(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+          Container(
+            constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+            alignment: Alignment.center,
+            width: MediaQuery.textScalerOf(context).scale(24),
+            height: MediaQuery.textScalerOf(context).scale(24),
+            decoration: BoxDecoration(color: c.selected, shape: BoxShape.circle),
+            child: Text('$n', style: AppType.helper.copyWith(height: 1, fontWeight: FontWeight.w700, color: c.text)),
+          ),
+          const SizedBox(width: AppSpace.md),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+              Text(t, style: AppType.text.copyWith(color: c.text)),
+              if (extra != null) extra,
+            ]),
+          ),
+        ]);
+    return DsCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: dsSpaced(<Widget>[
+          DsParagraph(intro, key: key, small: true),
+          if (showToken) step(1, 'Set E2EE_SERVER_INGEST_TOKEN on the server (at least 32 characters).', extra: cmd(tokenCmd, 'token command')),
+          step(showToken ? 2 : 1, 'Run the enroll command. It prints the server key name, fingerprint and a request code.', extra: cmd(enrollCmd, 'enroll command')),
+          step(showToken ? 3 : 2, 'Approve the request code on this phone under "Approve a viewer or bridge", then run enroll with --approval.'),
+          step(showToken ? 4 : 3, 'Come back here and compare the fingerprint with the one the command printed.'),
+        ], AppSpace.s14),
+      ),
+    );
+  }
+}
+
+/// One member and whether they allowed it. Its two lines may wrap to three within the 60 dp.
+class _MemberRow extends StatelessWidget {
+  const _MemberRow({super.key, required this.member, required this.you, required this.allowed});
+
+  final CircleE2eeMember member;
+  final bool you;
+  final bool allowed;
+
+  @override
+  Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
+    return MergeSemantics(
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 60),
+        padding: EdgeInsets.symmetric(horizontal: DsRowScope.maybeOf(context)?.inset ?? AppSpace.lg, vertical: AppSpace.xs),
+        child: Row(
+          children: <Widget>[
+            DsAvatar(name: member.name, id: member.userId, you: you, size: 40),
             const SizedBox(width: AppSpace.md),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[Text(t, style: AppType.body.copyWith(fontWeight: FontWeight.w400)), if (extra != null) extra])),
-          ]),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    you ? '${member.name} (you)' : member.name,
+                    style: AppType.body.copyWith(height: AppType.normalLine, color: c.text),
+                  ),
+                  Text(
+                    allowed ? 'Allowed (signature checked on this phone)' : 'Has not allowed it',
+                    style: AppType.helper.copyWith(height: AppType.normalLine, color: c.muted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: AppSpace.md),
+            allowed
+                ? Icon(OrbIcons.checkW24, size: 20, color: c.accentInk)
+                : Icon(OrbIcons.hourglass, size: 20, color: c.warningAccent),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "What this means": the short facts, with the full warning behind "Read details".
+class _Meaning extends StatefulWidget {
+  const _Meaning({super.key});
+
+  @override
+  State<_Meaning> createState() => _MeaningState();
+}
+
+class _MeaningState extends State<_Meaning> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
+    Widget fact(IconData icon, String text, {bool strong = false}) => Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Icon(icon, size: 18, color: strong ? c.dangerText : c.textSecondary),
+            const SizedBox(width: AppSpace.s10),
+            Expanded(
+              child: Text(
+                text,
+                style: AppType.secondary.copyWith(
+                  height: 1.5,
+                  fontWeight: strong ? FontWeight.w700 : null,
+                  color: strong ? c.dangerText : c.textSecondary,
+                ),
+              ),
+            ),
+          ],
         );
-    return Container(
-      padding: const EdgeInsets.all(AppSpace.lg),
-      decoration: BoxDecoration(border: Border.all(color: cs.outlineVariant), borderRadius: BorderRadius.circular(AppRadius.lg)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
-        Text(intro, key: key, style: AppType.secondary.copyWith(color: cs.onSurfaceVariant)),
-        if (showToken) step(1, 'Set E2EE_SERVER_INGEST_TOKEN on the server (at least 32 characters).', extra: cmd(tokenCmd, 'token command')),
-        step(showToken ? 2 : 1, 'Run the enroll command. It prints the server key name, fingerprint and a request code.', extra: cmd(enrollCmd, 'enroll command')),
-        step(showToken ? 3 : 2, 'Approve the request code on this phone under "Approve a viewer or bridge", then run enroll with --approval.'),
-        step(showToken ? 4 : 3, 'Come back here and compare the fingerprint with the one the command printed.'),
-      ]),
+    return DsCard(
+      padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.s14, AppSpace.lg, AppSpace.xxs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: dsSpaced(<Widget>[
+          Text('What this means', style: AppType.label.copyWith(height: AppType.normalLine, color: c.muted)),
+          fact(OrbIcons.eye, 'The server can read every member\'s location.', strong: true),
+          fact(OrbIcons.database, 'It keeps a plaintext copy in its database.'),
+          fact(OrbIcons.lockTall, 'This is no longer end-to-end encryption against the server.'),
+          fact(OrbIcons.people, 'It reads a circle only while every member has allowed it.'),
+          fact(OrbIcons.undo, 'You can withdraw and delete the copies at any time.'),
+          Semantics(
+            button: true,
+            expanded: _open,
+            child: DsTapTarget(
+              child: InkWell(
+                key: const Key('server-details'),
+                onTap: () => setState(() => _open = !_open),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 44),
+                  decoration: BoxDecoration(border: Border(top: BorderSide(color: c.divider))),
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          'Read details',
+                          style: AppType.text.copyWith(height: AppType.normalLine, fontWeight: FontWeight.w600, color: c.text),
+                        ),
+                      ),
+                      Icon(_open ? OrbIcons.chevronUp : OrbIcons.chevronDownW20, size: 16, color: c.faint),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (_open)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpace.md),
+              child: DsParagraph(kTrustedServerWarning, small: true, color: c.textSecondary),
+            ),
+        ], AppSpace.s10),
+      ),
     );
   }
 }

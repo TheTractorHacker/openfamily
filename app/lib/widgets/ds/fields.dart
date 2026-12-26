@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -126,24 +128,26 @@ class DsTextField extends StatefulWidget {
 }
 
 class _DsTextFieldState extends State<DsTextField> {
-  static const double _side = 11;
+  /// With the 4 dp Material adds, 17 from the edge of the box: the mockups' 14, the outline and
+  /// the 2 dp a browser puts inside an input.
+  static const double _side = 13;
 
   late bool _hidden = widget.obscure;
 
   /// Help and errors start at the edge of the box, 6 dp under it; Material would indent them
   /// like the text inside.
-  static Widget _under(String text, Color color) => Transform.translate(
-        offset: const Offset(-(_side + 4), 0),
+  static Widget _under(String text, Color color, double side) => Transform.translate(
+        offset: Offset(-(side + 4), 0),
         child: Padding(
           padding: const EdgeInsets.only(top: 2),
-          child: Text(text, style: AppType.helper.copyWith(height: 1.4, color: color)),
+          child: Text(text, style: AppType.helper.copyWith(height: AppType.normalLine, color: color)),
         ),
       );
 
-  static Widget _error(BuildContext context, String text) => Semantics(
+  static Widget _error(BuildContext context, String text, double side) => Semantics(
         container: true,
         liveRegion: true,
-        child: _under(text, DsColors.of(context).dangerLink),
+        child: _under(text, DsColors.of(context).dangerLink, side),
       );
 
   @override
@@ -152,6 +156,8 @@ class _DsTextFieldState extends State<DsTextField> {
     final TextStyle style = AppType.body
         .copyWith(fontWeight: FontWeight.w400, color: widget.enabled ? c.text : c.muted)
         .merge(widget.style);
+    // Half of the letter spacing goes in front of the first letter.
+    final double side = math.max(0, _side - (style.letterSpacing ?? 0) / 2);
     final double line = MediaQuery.textScalerOf(context).scale(style.fontSize!) * style.height!;
     final double box = line + widget.vertical * 2;
     final Widget? suffix = widget.suffix ??
@@ -183,7 +189,7 @@ class _DsTextFieldState extends State<DsTextField> {
       minLines: widget.minLines,
       maxLines: widget.obscure ? 1 : widget.maxLines,
       validator: widget.validator,
-      errorBuilder: _error,
+      errorBuilder: (BuildContext context, String text) => _error(context, text, side),
       autovalidateMode: widget.autovalidateMode,
       onChanged: widget.onChanged,
       onFieldSubmitted: widget.onSubmitted,
@@ -194,12 +200,12 @@ class _DsTextFieldState extends State<DsTextField> {
       decoration: InputDecoration(
         hintText: widget.hint,
         hintStyle: style.copyWith(color: c.faint),
-        helper: widget.helper == null ? null : _under(widget.helper!, c.muted),
-        error: widget.errorText == null ? null : _error(context, widget.errorText!),
+        helper: widget.helper == null ? null : _under(widget.helper!, c.muted, side),
+        error: widget.errorText == null ? null : _error(context, widget.errorText!, side),
         counterText: widget.showCounter ? null : '',
         contentPadding: EdgeInsets.fromLTRB(
           // Material adds 4 dp of its own at each side.
-          widget.icon == null ? _side : 0,
+          widget.icon == null ? side : 0,
           widget.vertical,
           suffix == null ? _side : 48,
           widget.vertical,

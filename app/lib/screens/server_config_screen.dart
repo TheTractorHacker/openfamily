@@ -6,8 +6,8 @@ import '../services/secure_url.dart';
 import '../services/server_config.dart';
 import '../services/tile_config.dart';
 import '../theme/app_theme.dart';
-import '../widgets/openfamily_brand.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/onboarding_ui.dart';
 import 'welcome_screen.dart';
 import 'privacy_policy_screen.dart';
 
@@ -98,16 +98,14 @@ class _ServerConfigScreenState extends State<ServerConfigScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return DsPage(
+    return DsScreen(
       title: 'Server',
-      showBack: widget.allowCancel,
+      showBack: widget.allowCancel ? null : false,
+      topGap: 52,
       actions: <Widget>[
         DsBusyButton(label: 'Connect', busy: _saving, onPressed: _save),
-        DsPillButton(
+        DsButton.text(
           label: 'Privacy policy',
-          style: DsPillStyle.outlined,
-          icon: Icons.privacy_tip_outlined,
           onPressed: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => const PrivacyPolicyScreen(),
@@ -116,44 +114,31 @@ class _ServerConfigScreenState extends State<ServerConfigScreen> {
         ),
       ],
       children: <Widget>[
-        const SizedBox(height: AppSpace.lg),
-        const Center(child: OpenFamilyMark(size: 88)),
-        const SizedBox(height: AppSpace.xl),
+        const Center(child: OrbitlyTile(size: 88, iconSize: 52, radius: AppRadius.xl)),
+        const DsGap(20),
         const DsHeading(
           'Connect to your server',
-          subtitle: 'Requires a self-hosted Orbitly server with HTTPS.\n'
+          subtitle: 'Requires a self-hosted Orbitly server with HTTPS. '
               'Ask your server administrator for its secure address.',
           center: true,
+          padding: EdgeInsets.zero,
         ),
-        TextField(
+        const DsGap(28),
+        DsTextField(
+          label: 'Server URL',
           controller: _controller,
           enabled: !_saving,
-          decoration: const InputDecoration(
-            labelText: 'Server URL',
-            hintText: 'https://openfamily.example.com',
-            prefixIcon: Icon(Icons.dns_outlined),
-          ),
+          hint: 'https://openfamily.example.com',
           keyboardType: TextInputType.url,
           textInputAction: TextInputAction.done,
           autocorrect: false,
           enableSuggestions: false,
           onSubmitted: (_) => _save(),
         ),
-        if (_error != null) DsMessage(_error!),
-        const SizedBox(height: AppSpace.lg),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Icon(Icons.lock_outline, size: 16, color: cs.onSurfaceVariant),
-            const SizedBox(width: AppSpace.sm),
-            Expanded(
-              child: Text(
-                'Your HTTPS server URL is stored on this device only. It is '
-                'sent nowhere except your own server.',
-                style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
-              ),
-            ),
-          ],
+        if (_error != null) ErrorMessage(_error!),
+        const DsIconNote(
+          OrbIcons.lockTall,
+          'Your HTTPS server URL is stored on this device only. It is sent nowhere except your own server.',
         ),
       ],
     );

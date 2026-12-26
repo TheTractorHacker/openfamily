@@ -5,9 +5,9 @@ import '../models/circle.dart';
 import '../services/api_client.dart';
 import '../services/e2ee/new_circle_setup.dart';
 import '../services/e2ee/processing_controller.dart';
-import '../theme/app_theme.dart';
 import '../widgets/circle_mode_picker.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/onboarding_ui.dart';
 import 'add_locations_screen.dart';
 import 'invite_screen.dart';
 
@@ -138,10 +138,12 @@ class _CreateCircleScreenState extends State<CreateCircleScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return DsPage(
+    return DsScreen(
       title: 'Create a family',
       step: 4,
       totalSteps: 6,
+      backSize: 46,
+      topGap: 16,
       actions: <Widget>[
         DsBusyButton(
           label: 'Create family',
@@ -150,27 +152,25 @@ class _CreateCircleScreenState extends State<CreateCircleScreen> {
         ),
       ],
       children: <Widget>[
-        const DsHeading(
-          'Name your family',
-          subtitle: 'Optional. This is the group your family will see on the '
+        const DsTitle('Name your family'),
+        const DsParagraph(
+          'Optional. This is the group your family will see on the '
               'map, like "Family" or "The Smiths". Leave it blank and we\'ll '
               'call it "My Family".',
+          small: true,
         ),
-        TextField(
+        DsTextField(
           controller: _name,
           autofocus: true,
           enabled: !_submitting,
           textCapitalization: TextCapitalization.words,
           textInputAction: TextInputAction.done,
           onSubmitted: (_) => _create(),
-          decoration: const InputDecoration(
-            labelText: 'Family name (optional)',
-            hintText: 'My Family',
-            prefixIcon: Icon(Icons.home_outlined),
-          ),
+          label: 'Family name (optional)',
+          hint: 'My Family',
         ),
-        if (_error != null) DsMessage(_error!),
-        const SizedBox(height: AppSpace.lg),
+        if (_error != null) ErrorMessage(_error!),
+        const DsGap(20),
         CircleModePicker(
           mode: _mode,
           serverAvailable: _serverAvailable,

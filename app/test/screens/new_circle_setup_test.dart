@@ -6,6 +6,8 @@ import 'package:openfamily/screens/create_circle_screen.dart';
 import 'package:openfamily/services/e2ee/e2ee_crypto.dart';
 import 'package:openfamily/services/e2ee/e2ee_models.dart';
 import 'package:openfamily/services/e2ee/new_circle_setup.dart';
+import 'package:openfamily/widgets/ds/ds.dart';
+import 'package:openfamily/widgets/onboarding_ui.dart';
 
 import '../support/fake_processing_controller.dart';
 import 'circles_screens_test.dart' show FakeCircleService;
@@ -120,10 +122,9 @@ void main() {
       final List<String> madePrivate = <String>[];
       final List<Circle?> popped =
           await launch(t, CircleCreateScreen(service: FakeCircleService(), setup: NewCircleSetup(c), makePrivate: (String id) async => madePrivate.add(id)));
-      final Icon icon = t.widget<Icon>(find.descendant(of: find.byKey(const Key('mode-private-server')), matching: find.byType(Icon)));
-      expect(icon.icon, Icons.radio_button_checked);
+      expect(t.widget<RadioCard>(find.byKey(const Key('mode-private-server'))).selected, isTrue);
       expect(find.textContaining('Everyone is on the server by default'), findsOneWidget);
-      expect(t.widget<CheckboxListTile>(find.byKey(const Key('mode-require-server'))).value, isTrue, reason: 'Require server processing is ON by default for a new circle');
+      expect(t.widget<DsCheckRow>(find.byKey(const Key('mode-require-server'))).value, isTrue, reason: 'Require server processing is ON by default for a new circle');
       expect(find.text('Normal, no end-to-end encryption'), findsOneWidget);
       await t.enterText(find.byType(TextField), 'Family');
       await t.tap(find.text('Create circle'));
@@ -228,8 +229,7 @@ void main() {
         onCreated: (String name) => next = name,
       )));
       await t.pumpAndSettle();
-      expect(t.widget<Icon>(find.descendant(of: find.byKey(const Key('mode-private-server')), matching: find.byType(Icon))).icon,
-          Icons.radio_button_checked);
+      expect(t.widget<RadioCard>(find.byKey(const Key('mode-private-server'))).selected, isTrue);
       await t.tap(find.text('Create family'));
       await spin(t);
       expect(created, <String>['My Family']);

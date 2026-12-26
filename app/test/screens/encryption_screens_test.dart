@@ -330,7 +330,7 @@ void main() {
 
       // Correct answers (read back from the words shown, by position).
       for (int i = 0; i < 3; i++) {
-        final String label = (t.widget<InputDecorator>(find.descendant(of: find.byKey(Key('quiz-$i')), matching: find.byType(InputDecorator))).decoration.labelText)!;
+        final String label = t.widget<DsTextField>(find.byKey(Key('quiz-$i'))).label!;
         final int n = int.parse(label.split(' ').last);
         await t.enterText(find.byKey(Key('quiz-$i')), words[n - 1]);
       }
@@ -352,7 +352,7 @@ void main() {
       await setup(t);
       await t.pumpWidget(wrap(RestoreScreen(service: alice, circles: FakeCircles(), screenSecurity: FakeScreenSecurity())));
       await t.enterText(find.byKey(const Key('restore-phrase')), List<String>.filled(24, 'abandon').join(' '));
-      await t.tap(find.text('Restore'));
+      await t.tap(find.widgetWithText(DsPillButton, 'Restore'));
       await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
       await t.pump();
       expect(find.textContaining('not a valid 24-word phrase'), findsOneWidget);
@@ -406,8 +406,9 @@ String textOfKey(WidgetTester t, String key) {
 }
 
 String _wordText(WidgetTester t, int i) {
-  final Text w = t.widget<Text>(find.descendant(of: find.byKey(Key('word-$i')), matching: find.byType(Text)));
-  return w.data!.split('. ').last;
+  final List<Text> w = t.widgetList<Text>(find.descendant(of: find.byKey(Key('word-$i')), matching: find.byType(Text))).toList();
+  expect(w.first.data, '${i + 1}');
+  return w.last.data!;
 }
 
 class Phone {

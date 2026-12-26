@@ -17,6 +17,8 @@ void main() {
     await tester.enterText(find.byType(TextField), 'http://family.example.com');
     await tester.tap(find.text('Connect'));
     await tester.pump();
+    // The message scrolls itself into view on a window this short.
+    await tester.pump();
 
     expect(find.text('Enter a valid HTTPS server URL.'), findsOneWidget);
     expect(ServerConfig.instance.isConfigured, isFalse);

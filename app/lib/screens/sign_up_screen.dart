@@ -8,6 +8,7 @@ import '../services/device_service.dart';
 import '../services/push_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/onboarding_ui.dart';
 import 'login_screen.dart';
 import 'permissions_screen.dart';
 
@@ -29,7 +30,6 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final TextEditingController _email = TextEditingController();
   final TextEditingController _password = TextEditingController();
   final TextEditingController _inviteCode = TextEditingController();
-  bool _obscure = true;
   bool _submitting = false;
   String? _error;
 
@@ -145,89 +145,56 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return DsPage(
+    return DsScreen(
       title: 'Create account',
+      backSize: 46,
       step: 1,
       totalSteps: 6,
+      actionsGap: AppSpace.xs,
       actions: <Widget>[
         DsBusyButton(label: 'Continue', busy: _submitting, onPressed: _submit),
-        Wrap(
-          alignment: WrapAlignment.center,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: <Widget>[
-            Text(
-                'Already have an account?',
-                style: AppType.secondary.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-            TextButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const LoginScreen()),
-              ),
-              child: const Text('Sign in'),
-            ),
-          ],
+        AuthSwitchLine(
+          question: 'Already have an account?',
+          action: 'Sign in',
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const LoginScreen()),
+          ),
         ),
       ],
       children: <Widget>[
-        const DsHeading(
-          'Let\'s get you set up',
-          subtitle: 'Your email is used to sign you in. Your data stays on '
-              'your own server, not ours, not anyone\'s.',
+        const DsTitle('Let\'s get you set up'),
+        const DsParagraph(
+          'Your email is used to sign you in. Your data stays on your own server, not ours, not anyone\'s.',
+          small: true,
         ),
-        TextField(
+        DsTextField(
+          label: 'Your name',
           controller: _name,
+          hint: 'Alex Rivera',
           textCapitalization: TextCapitalization.words,
           autofillHints: const <String>[AutofillHints.name],
-          decoration: const InputDecoration(
-            labelText: 'Your name',
-            hintText: 'Alex Rivera',
-            prefixIcon: Icon(Icons.person_outline),
-          ),
         ),
-        const SizedBox(height: AppSpace.lg),
-        TextField(
+        DsTextField(
+          label: 'Email address',
           controller: _email,
           keyboardType: TextInputType.emailAddress,
           autofillHints: const <String>[AutofillHints.email],
-          decoration: const InputDecoration(
-            labelText: 'Email address',
-            prefixIcon: Icon(Icons.mail_outline),
-          ),
         ),
-        const SizedBox(height: AppSpace.lg),
-        TextField(
+        DsTextField(
+          label: 'Password',
           controller: _password,
-          obscureText: _obscure,
+          obscure: true,
+          helper: 'At least 8 characters',
           autofillHints: const <String>[AutofillHints.newPassword],
-          decoration: InputDecoration(
-            labelText: 'Password',
-            helperText: 'At least 8 characters',
-            prefixIcon: const Icon(Icons.lock_outline),
-            suffixIcon: IconButton(
-              tooltip: _obscure ? 'Show password' : 'Hide password',
-              constraints: const BoxConstraints(
-                minWidth: kMinTarget,
-                minHeight: kMinTarget,
-              ),
-              icon: Icon(_obscure ? Icons.visibility : Icons.visibility_off),
-              onPressed: () => setState(() => _obscure = !_obscure),
-            ),
-          ),
         ),
-        const SizedBox(height: AppSpace.lg),
-        TextField(
+        DsTextField(
+          label: 'Invite code',
           controller: _inviteCode,
+          hint: 'e.g. AB12CD34',
           keyboardType: TextInputType.text,
           textCapitalization: TextCapitalization.characters,
-          decoration: const InputDecoration(
-            labelText: 'Invite code',
-            hintText: 'e.g. AB12CD34',
-            prefixIcon: Icon(Icons.key_outlined),
-          ),
         ),
-        if (_error != null) DsMessage(_error!),
+        if (_error != null) ErrorMessage(_error!),
       ],
     );
   }

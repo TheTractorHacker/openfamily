@@ -104,6 +104,10 @@ void main() {
 
   testWidgets('permission and circle buttons call injected callbacks',
       (t) async {
+    // A phone: the default 800 x 600 window is too short for every button to be in view.
+    t.view.physicalSize = const Size(390, 844);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
     final calls = <String>[];
     await t.pumpWidget(_host(
       builder: (c) => OnboardingScreen(
