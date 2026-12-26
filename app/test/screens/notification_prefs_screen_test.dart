@@ -142,7 +142,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Low battery'));
       await tester.pumpAndSettle();
-      expect(find.text('unknown timezone'), findsOneWidget);
+      expect(find.text('Unknown timezone'), findsOneWidget);
       expect(svc.saved, isEmpty);
     });
 

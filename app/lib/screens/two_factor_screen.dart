@@ -260,7 +260,8 @@ class _TwoFactorScreenState extends State<TwoFactorScreen> {
         controller: _code,
         enabled: !_busy,
         hint: hint,
-        helper: '6-digit code, or a recovery code like ABCDE-FGHJK',
+        // While setting up there are no recovery codes yet.
+        helper: hint != null ? null : '6-digit code, or a recovery code like ABCDE-FGHJK',
         autocorrect: false,
         enableSuggestions: false,
         textCapitalization: TextCapitalization.characters,

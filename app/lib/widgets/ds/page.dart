@@ -125,6 +125,8 @@ class DsMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Server messages start in lower case ("invalid verification code").
+    final String text = this.text.isEmpty ? this.text : this.text[0].toUpperCase() + this.text.substring(1);
     final (DsNoticeTone kind, String prefix) = switch (tone) {
       DsTone.error => (DsNoticeTone.danger, 'Error'),
       DsTone.success => (DsNoticeTone.success, 'Done'),

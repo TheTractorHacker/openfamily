@@ -142,7 +142,9 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
         if (_local != null)
           KeyedSubtree(
             key: const Key('delivery-mine-last'),
-            child: BodyText.note('This phone last sent an update ${_ago(_local!.lastSealedAt)}.'),
+            child: BodyText.note(_local!.lastSealedAt == null
+                ? 'This phone has not sent an update yet.'
+                : 'This phone last sent an update ${_ago(_local!.lastSealedAt)}.'),
           ),
         if (others.isNotEmpty) ...<Widget>[
           const SectionLine('Everyone else in this circle'),

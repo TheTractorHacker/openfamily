@@ -56,7 +56,7 @@ class InviteService {
 String describeInviteError(Object e) {
   if (e is ApiException) {
     if (e.status == 403) {
-      return 'Only a family admin can create invite codes (${e.message}).';
+      return 'Only a family admin can create invite codes. Ask an admin for one.';
     }
     if (e.status == 404) {
       return 'You are not in a family yet, so there is nothing to invite '

@@ -93,6 +93,9 @@ class _OpenFamilyTileLayerState extends State<OpenFamilyTileLayer> {
       _future = (widget.styleLoader ?? MapStyleService.instance.load)(url);
     }
     return FutureBuilder<Style>(
+      // A new builder per style. Without it the first frame after a light/dark switch paired the old
+      // style with the new layer key, and the map kept the old colours until the app restarted.
+      key: ValueKey<String>(url),
       future: _future,
       builder: (BuildContext context, AsyncSnapshot<Style> snap) {
         if (snap.hasError) return _raster(context, rasterFallbackUrl(cfg));

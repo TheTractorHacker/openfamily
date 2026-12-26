@@ -108,7 +108,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Arrivals only').last);
     await tester.pumpAndSettle();
-    expect(find.text('place not found'), findsOneWidget);
+    expect(find.text('Place not found'), findsOneWidget);
     expect(find.text('Arrivals only'), findsNothing);
   });
 
@@ -150,7 +150,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Quiet hours'));
     await tester.pumpAndSettle();
-    expect(find.text('unknown timezone'), findsOneWidget);
+    expect(find.text('Unknown timezone'), findsOneWidget);
     expect(find.text('From'), findsNothing);
   });
 }

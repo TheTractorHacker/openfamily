@@ -97,7 +97,7 @@ void main() {
       await tester.enterText(_dsField('Password'), 'x');
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
-      expect(find.text('password is incorrect'), findsOneWidget);
+      expect(find.text('Password is incorrect'), findsOneWidget);
     });
 
     testWidgets('disable sends password and code', (tester) async {
@@ -225,7 +225,7 @@ void main() {
       await tester.enterText(_dsField('Confirm new password'), 'newpassword1');
       await tester.tap(find.byType(DsPillButton));
       await tester.pumpAndSettle();
-      expect(find.text('invalid or expired reset code'), findsOneWidget);
+      expect(find.text('Invalid or expired reset code'), findsOneWidget);
     });
   });
 

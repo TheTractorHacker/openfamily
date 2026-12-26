@@ -432,8 +432,10 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
   Future<void> _delete() async {
     if (!await _confirm(
         'Delete ${_circle.name}?',
-        'This permanently deletes the circle and removes all '
-            '${_members.length} members. This cannot be undone.',
+        _members.length == 1
+            ? 'This permanently deletes the circle. This cannot be undone.'
+            : 'This permanently deletes the circle and removes all '
+                '${_members.length} members. This cannot be undone.',
         'Delete circle')) {
       return;
     }

@@ -2,6 +2,7 @@ import '../utils/self_label.dart';
 import 'package:flutter/material.dart';
 
 import '../services/api_client.dart';
+import '../services/driving/driving_settings.dart';
 import '../services/speed_units.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
@@ -45,7 +46,9 @@ class _Crash {
 class _CrashReportsScreenState extends State<CrashReportsScreen> {
   final List<_Crash> _items = <_Crash>[];
   bool _loading = true;
-  bool _enabled = true;
+  /// On only when the server shares crashes and this phone looks for them. The phone's own switch
+  /// starts off, so the server's answer alone would promise something that does not happen.
+  bool _enabled = false;
   bool _savingToggle = false;
   String? _error;
 
@@ -67,6 +70,7 @@ class _CrashReportsScreenState extends State<CrashReportsScreen> {
           ? r
           : <String, dynamic>{};
       final List<dynamic> list = (m['crashes'] as List<dynamic>?) ?? <dynamic>[];
+      final bool phoneOn = await DrivingSettings.crashEnabled() && await DrivingSettings.sensorEnabled();
       if (!mounted) return;
       setState(() {
         _items
@@ -74,7 +78,7 @@ class _CrashReportsScreenState extends State<CrashReportsScreen> {
           ..addAll(
             list.whereType<Map<String, dynamic>>().map((j) => _Crash(j)),
           );
-        _enabled = m['detection_enabled'] != false;
+        _enabled = m['detection_enabled'] != false && phoneOn;
         _loading = false;
       });
     } catch (e) {
@@ -87,6 +91,11 @@ class _CrashReportsScreenState extends State<CrashReportsScreen> {
   }
 
   Future<void> _toggle(bool v) async {
+    if (v && !await DrivingSettings.sensorEnabled()) {
+      _snack('Turn on Driving detection in Settings first.');
+      return;
+    }
+    if (!mounted) return;
     setState(() {
       _enabled = v;
       _savingToggle = true;
@@ -96,6 +105,7 @@ class _CrashReportsScreenState extends State<CrashReportsScreen> {
         '/crashes/settings',
         body: <String, dynamic>{'enabled': v},
       );
+      await DrivingSettings.setCrashEnabled(v);
     } catch (_) {
       if (!mounted) return;
       setState(() => _enabled = !v);
@@ -153,7 +163,7 @@ class _CrashReportsScreenState extends State<CrashReportsScreen> {
                   : 'Off: crashes are not detected or shared',
               leading: DsIconTile(OrbIcons.car, size: 40, color: c.accentInk),
               value: _enabled,
-              onChanged: _savingToggle ? null : _toggle,
+              onChanged: _savingToggle || _loading ? null : _toggle,
             ),
           ],
         ),

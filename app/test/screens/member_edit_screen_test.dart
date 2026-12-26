@@ -101,7 +101,7 @@ void main() {
           memberId: 'm1', initialName: 'Bob', service: svc)));
       await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
-      expect(find.text('phone number already in use by another account'),
+      expect(find.text('Phone number already in use by another account'),
           findsOneWidget);
       expect(find.text('Save'), findsOneWidget);
     });

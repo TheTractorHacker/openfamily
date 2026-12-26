@@ -99,7 +99,7 @@ void main() {
     )));
     await t.tap(find.text('Create invite code'));
     await t.pumpAndSettle();
-    expect(find.textContaining('admin only'), findsOneWidget);
+    expect(find.textContaining('Only a family admin'), findsOneWidget);
     await t.tap(find.text('Try again'));
     await t.pumpAndSettle();
     expect(find.text('ZZZZ2222'), findsOneWidget);

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -7,7 +8,9 @@ import 'package:latlong2/latlong.dart';
 import 'package:openfamily/services/tile_config.dart';
 import 'package:openfamily/widgets/openfamily_map_layers.dart';
 
-Widget _host(Widget layer) => MaterialApp(
+Widget _host(Widget layer, {Brightness brightness = Brightness.light}) => MaterialApp(
+      theme: ThemeData(brightness: brightness),
+      themeAnimationDuration: Duration.zero,
       home: SizedBox(
         width: 300,
         height: 300,
@@ -43,6 +46,25 @@ void main() {
     expect(find.byType(TileLayer), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(days: 2));
+  });
+
+  testWidgets('a light/dark switch drops the old style while the new one loads',
+      (WidgetTester tester) async {
+    final List<Completer<Never>> loads = <Completer<Never>>[];
+    final OpenFamilyTileLayer layer = OpenFamilyTileLayer(
+      styleLoader: (String _) => (loads..add(Completer<Never>())).last.future,
+    );
+    await tester.pumpWidget(_host(layer));
+    loads.single.completeError(Exception('offline'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(TileLayer), findsOneWidget);
+
+    // What the light style ended in must not be shown under the dark style's key.
+    await tester.pumpWidget(_host(layer, brightness: Brightness.dark));
+    expect(loads, hasLength(2));
+    expect(find.byType(TileLayer), findsNothing);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('satellite builds a raster TileLayer', (WidgetTester tester) async {
