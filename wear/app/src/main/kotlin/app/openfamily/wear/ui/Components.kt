@@ -26,6 +26,7 @@ import androidx.wear.compose.material.PositionIndicator
 import androidx.wear.compose.material.Scaffold
 import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.TimeText
+import androidx.wear.compose.material.TimeTextDefaults
 import androidx.wear.compose.material.Vignette
 import androidx.wear.compose.material.VignettePosition
 import app.openfamily.wear.CommandStatus
@@ -42,7 +43,7 @@ fun ScreenList(
     val state = rememberScalingLazyListState()
     val ambient = LocalAmbient.current
     Scaffold(
-        timeText = { TimeText() },
+        timeText = { TimeText(timeSource = LocalTimeSource.current ?: TimeTextDefaults.timeSource(TimeTextDefaults.timeFormat())) },
         vignette = { if (!ambient) Vignette(vignettePosition = VignettePosition.TopAndBottom) },
         positionIndicator = { if (!ambient) PositionIndicator(scalingLazyListState = state) },
     ) {

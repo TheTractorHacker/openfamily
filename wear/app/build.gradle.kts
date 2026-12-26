@@ -28,6 +28,10 @@ if (keystorePropertiesFile.exists()) {
     FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
 }
 
+val shots = project.hasProperty("shots")
+val shotsDir = (project.findProperty("shotsDir") as String?) ?: layout.buildDirectory.dir("shots").get().asFile.path
+val shotsRefs = (project.findProperty("shotsRefs") as String?) ?: ""
+
 android {
     namespace = "app.openfamily.wear"
     compileSdk = 36
@@ -78,7 +82,24 @@ android {
 
     lint { abortOnError = false }
 
-    testOptions { unitTests.isReturnDefaultValues = true }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        // Screenshot tests (src/test/.../shots, see WatchShots.kt) draw screens on the JVM with Robolectric. They run
+        // only with -Pshots; the ordinary unit test task, and so CI, compiles them but never runs them.
+        unitTests.isIncludeAndroidResources = shots
+        unitTests.all {
+            if (shots) {
+                it.filter.includeTestsMatching("app.openfamily.wear.shots.*")
+                it.maxHeapSize = "1g"
+                it.systemProperty("orbitly.shots.dir", shotsDir)
+                it.systemProperty("orbitly.shots.refs", shotsRefs)
+                it.outputs.upToDateWhen { false }
+                it.outputs.cacheIf { false }
+            } else {
+                it.exclude("**/shots/**")
+            }
+        }
+    }
 }
 
 composeCompiler {
@@ -120,4 +141,10 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // android.jar ships stubs of org.json that throw on the JVM; tests need the real one.
     testImplementation("org.json:json:20250517")
+    // Screenshot tests only (-Pshots). Robolectric 4.17 draws Android 15 (SDK 35) on the JDK 17 this project uses.
+    testImplementation("org.robolectric:robolectric:4.17")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.84.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.84.0")
+    testImplementation(platform("androidx.compose:compose-bom:2025.12.01"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
 }

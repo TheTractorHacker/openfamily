@@ -6,8 +6,12 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.wear.compose.material.Colors
 import androidx.wear.compose.material.MaterialTheme
+import androidx.wear.compose.material.Typography
 
-/** Brand colors from the phone app (app_theme.dart): lime accent, sky satellite, night surfaces. */
+/**
+ * Brand colors from the phone app (app_theme.dart): lime accent, sky satellite, night surfaces.
+ * Used by the screens that still have the old look; redrawn screens use [WatchColors].
+ */
 object Brand {
     val Lime = Color(0xFFA3E635)
     val Sky = Color(0xFF38BDF8)
@@ -19,6 +23,8 @@ object Brand {
     val Warn = Color(0xFFFF9500)
     val Ok = Color(0xFF2ECC71)
 }
+
+private val OrbitlyTypography = Typography(defaultFontFamily = Inter)
 
 /** True while the watch is in ambient (low power) mode: black, no color fills, no animation. */
 val LocalAmbient = compositionLocalOf { false }
@@ -40,6 +46,6 @@ fun OrbitlyTheme(ambient: Boolean = false, content: @Composable () -> Unit) {
         onError = Color.White,
     )
     CompositionLocalProvider(LocalAmbient provides ambient) {
-        MaterialTheme(colors = colors, content = content)
+        MaterialTheme(colors = colors, typography = OrbitlyTypography, content = content)
     }
 }
