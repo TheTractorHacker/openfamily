@@ -201,6 +201,12 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
     setState(() => _index++);
   }
 
+  /// Back shows the permission before this one.
+  void _previous() {
+    if (_requesting || _index == 0) return;
+    setState(() => _index--);
+  }
+
   Future<void> _finish() async {
     try {
       await FamilyService().fetchFamily();
@@ -261,63 +267,70 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
     final bool manual = _needsManualSettingsFor(_index);
     final bool granted = state == PermissionState.granted;
     final bool denied = state != null && !granted;
-    return DsScreen(
-      title: 'Permissions',
-      backSize: 46,
-      step: 2,
-      totalSteps: 6,
-      topGap: 20,
-      // A new list per step, so each one starts at the top.
-      listKey: ValueKey<int>(_index),
-      actions: <Widget>[
-        DsBusyButton(label: step.buttonLabel, busy: _requesting, onPressed: _allow),
-        // When the OS won't prompt again, offer a direct path to system settings.
-        if (manual)
+    return PopScope(
+      canPop: _index == 0,
+      onPopInvokedWithResult: (bool didPop, Object? _) {
+        if (!didPop) _previous();
+      },
+      child: DsScreen(
+        title: 'Permissions',
+        backSize: 46,
+        onBack: _index == 0 ? null : _previous,
+        step: 2,
+        totalSteps: 6,
+        topGap: 20,
+        // A new list per step, so each one starts at the top.
+        listKey: ValueKey<int>(_index),
+        actions: <Widget>[
+          DsBusyButton(label: step.buttonLabel, busy: _requesting, onPressed: _allow),
+          // When the OS won't prompt again, offer a direct path to system settings.
+          if (manual)
+            DsButton.secondary(
+              label: 'Open Settings',
+              icon: OrbIcons.gear,
+              onPressed: _requesting ? null : () => PermissionService.openSettings(),
+            ),
           DsButton.secondary(
-            label: 'Open Settings',
-            icon: OrbIcons.gear,
-            onPressed: _requesting ? null : () => PermissionService.openSettings(),
+            label: step.optional ? 'Skip (optional)' : 'Not now',
+            onPressed: _requesting ? null : _notNow,
           ),
-        DsButton.secondary(
-          label: step.optional ? 'Skip (optional)' : 'Not now',
-          onPressed: _requesting ? null : _notNow,
-        ),
-      ],
-      children: <Widget>[
-        Semantics(
-          label: 'Permission ${_index + 1} of ${_steps.length}',
-          excludeSemantics: true,
-          child: DsPageDots(count: _steps.length, index: _index),
-        ),
-        const DsGap(24),
-        Center(
-          child: DsHeroIcon(granted ? OrbIcons.checkW24 : step.icon, size: 98, iconSize: 44, round: false),
-        ),
-        const DsGap(20),
-        DsTitle(step.title, style: AppType.pageTitle, center: true),
-        if (step.optional || granted || denied)
-          DsChipRow(
-            alignment: WrapAlignment.center,
-            children: <Widget>[
-              if (step.optional) const DsBadge('Optional'),
-              if (granted) const DsBadge('Allowed', icon: OrbIcons.check, tone: DsBadgeTone.accent),
-              if (denied) const DsBadge('Not allowed yet', icon: OrbIcons.warningSlim, tone: DsBadgeTone.warning),
-            ],
+        ],
+        children: <Widget>[
+          Semantics(
+            label: 'Permission ${_index + 1} of ${_steps.length}',
+            excludeSemantics: true,
+            child: DsPageDots(count: _steps.length, index: _index),
           ),
-        DsParagraph(step.why, center: true),
-        if (step.hint != null) DsNotice(message: step.hint!),
-        if (denied)
-          DsMessage(
-            state == PermissionState.permanentlyDenied
-                ? 'This permission is blocked. Tap "Open Settings" below to enable it.'
-                : manual
-                    ? 'On iOS, choose "Always Allow" in Settings to enable '
-                        'background tracking. Tap "Open Settings" below.'
-                    : 'You can enable this later in Settings.',
-            tone: DsTone.info,
-            topGap: 0,
+          const DsGap(24),
+          Center(
+            child: DsHeroIcon(granted ? OrbIcons.checkW24 : step.icon, size: 98, iconSize: 44, round: false),
           ),
-      ],
+          const DsGap(20),
+          DsTitle(step.title, style: AppType.pageTitle, center: true),
+          if (step.optional || granted || denied)
+            DsChipRow(
+              alignment: WrapAlignment.center,
+              children: <Widget>[
+                if (step.optional) const DsBadge('Optional'),
+                if (granted) const DsBadge('Allowed', icon: OrbIcons.check, tone: DsBadgeTone.accent),
+                if (denied) const DsBadge('Not allowed yet', icon: OrbIcons.warningSlim, tone: DsBadgeTone.warning),
+              ],
+            ),
+          DsParagraph(step.why, center: true),
+          if (step.hint != null) DsNotice(message: step.hint!),
+          if (denied)
+            DsMessage(
+              state == PermissionState.permanentlyDenied
+                  ? 'This permission is blocked. Tap "Open Settings" below to enable it.'
+                  : manual
+                      ? 'On iOS, choose "Always Allow" in Settings to enable '
+                          'background tracking. Tap "Open Settings" below.'
+                      : 'You can enable this later in Settings.',
+              tone: DsTone.info,
+              topGap: 0,
+            ),
+        ],
+      ),
     );
   }
 }

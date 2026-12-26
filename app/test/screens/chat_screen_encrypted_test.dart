@@ -48,7 +48,7 @@ class _EncChat implements ChatService, ChatProtection {
   @override
   Future<void> markRead(String circleId, {int? seq}) async {}
   @override
-  Future<ChatMessage> sendPhoto(String circleId, Uint8List bytes, {String contentType = 'image/jpeg'}) async => _m(9, 'me', '');
+  Future<ChatMessage> sendPhoto(String circleId, Uint8List bytes, {String? contentType}) async => _m(9, 'me', '');
   @override
   Future<Uint8List> photo(String circleId, String messageId) async => throw StateError('none');
   @override

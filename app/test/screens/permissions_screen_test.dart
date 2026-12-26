@@ -35,5 +35,15 @@ void main() {
     expect(requests, isNotEmpty);
     expect(find.text('Allow Notifications'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    // Back, on screen or from the system, shows the permission before this one.
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.text('Allow Location'), findsOneWidget);
+    expect(find.byTooltip('Back'), findsNothing);
+    await tester.tap(find.text('Allow Location'));
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Allow Location'), findsOneWidget);
   });
 }

@@ -228,10 +228,10 @@ class EncryptedChatService implements ChatService, ChatProtection {
   }
 
   @override
-  Future<ChatMessage> sendPhoto(String circleId, Uint8List bytes, {String contentType = 'image/jpeg'}) async {
+  Future<ChatMessage> sendPhoto(String circleId, Uint8List bytes, {String? contentType}) async {
     final String me = await _me();
     if (bytes.isEmpty || bytes.length > 5 * 1024 * 1024) throw const ChatException('That photo is too large (max 5 MB).');
-    final String mime = (bytes.length > 3 && bytes[0] == 0x89 && bytes[1] == 0x50) ? 'image/png' : 'image/jpeg';
+    final String mime = photoContentType(bytes);
     final Uint8List key = ChatBlobCrypto.newKey();
     final Uint8List sealed = await ChatBlobCrypto.encrypt(bytes, key, circleId);
     final String blob;
@@ -378,7 +378,7 @@ class RoutingChatService implements ChatService, ChatProtection {
   Future<void> markRead(String circleId, {int? seq}) async => (await _for(circleId)).markRead(circleId, seq: seq);
 
   @override
-  Future<ChatMessage> sendPhoto(String circleId, Uint8List bytes, {String contentType = 'image/jpeg'}) async =>
+  Future<ChatMessage> sendPhoto(String circleId, Uint8List bytes, {String? contentType}) async =>
       (await _for(circleId)).sendPhoto(circleId, bytes, contentType: contentType);
 
   @override

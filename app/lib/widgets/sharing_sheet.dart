@@ -83,6 +83,7 @@ class _SharingSheetState extends State<SharingSheet> {
   int _linkMinutes = 60;
   int _customMinutes = 6 * 60;
   String? _lastUrl;
+  String? _lastId;
   Timer? _tick;
   bool _busy = false;
   String? _message;
@@ -228,6 +229,7 @@ class _SharingSheetState extends State<SharingSheet> {
           setState(() {
             _links = links;
             _lastUrl = link.url;
+            _lastId = link.id;
           });
         }
         if (link.url != null) await _shareLink(link.url!);
@@ -236,7 +238,13 @@ class _SharingSheetState extends State<SharingSheet> {
   Future<void> _stopLink(ShareLink l) => _run('stop sharing', () async {
         await widget.service.stopShareLink(l.id);
         final List<ShareLink> links = await widget.service.shareLinks();
-        if (mounted) setState(() => _links = links);
+        if (mounted) {
+          setState(() {
+            _links = links;
+            // "Share again" and "Copy link" would hand out a dead link.
+            if (l.id == _lastId) _lastUrl = null;
+          });
+        }
       }, done: 'Stopped sharing. That link no longer works.');
 
   Future<void> _copyLast() async {

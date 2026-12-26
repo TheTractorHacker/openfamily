@@ -333,8 +333,10 @@ class _State extends State<FamilyDrivingReportScreen> {
   // ---- members ----
 
   Member _memberFor(String id, String name) {
+    // The shared roster does not mark this phone's own user, and the avatar needs it for its colour.
+    final bool self = id == widget.userId.value;
     for (final Member m in widget.members.value) {
-      if (m.id == id) return m;
+      if (m.id == id) return self && !m.isSelf ? m.copyWith(isSelf: true) : m;
     }
     return Member(
       id: id,
@@ -343,6 +345,7 @@ class _State extends State<FamilyDrivingReportScreen> {
       status: MemberStatus.normal,
       batteryPercent: 0,
       address: '',
+      isSelf: self,
     );
   }
 

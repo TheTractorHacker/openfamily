@@ -124,8 +124,10 @@ class _SignUpScreenState extends State<SignUpScreen> {
     }
 
     if (!mounted) return;
-    Navigator.of(context).push(
+    // The account exists now: nothing to go back to (the form would be stuck on "Please wait").
+    Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute<void>(builder: (_) => const PermissionsScreen()),
+      (route) => false,
     );
   }
 

@@ -73,7 +73,7 @@ class _FakeChat implements ChatService {
 
   @override
   Future<ChatMessage> sendPhoto(String circleId, Uint8List bytes,
-      {String contentType = 'image/jpeg'}) async {
+      {String? contentType}) async {
     photosSent++;
     return _msg(200, 'me', '');
   }

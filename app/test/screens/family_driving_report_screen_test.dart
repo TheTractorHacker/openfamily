@@ -14,6 +14,7 @@ import 'package:openfamily/theme/app_theme.dart';
 import 'package:openfamily/widgets/driving_page_widgets.dart';
 import 'package:openfamily/widgets/driving_report_cards.dart';
 import 'package:openfamily/widgets/ds/ds.dart';
+import 'package:openfamily/widgets/member_avatar_bubble.dart' show StatusAvatar;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/trip_report_fixtures.dart';
@@ -108,6 +109,17 @@ void main() {
     expect(find.text('Off'), findsOneWidget);
     expect(find.textContaining('Phone use is off'), findsOneWidget);
     expect(api.calls.single.$1, DateTime(2026, 10, 26));
+  });
+
+  testWidgets('your own avatar is marked as you, others are not', (WidgetTester t) async {
+    await _pump(t, FakeTripReportApi());
+    final Map<String, bool> self = <String, bool>{
+      for (final StatusAvatar a in t.widgetList<StatusAvatar>(find.byType(StatusAvatar, skipOffstage: false)))
+        a.member.id: a.member.isSelf,
+    };
+    expect(self['u2'], isTrue);
+    expect(self['u1'], isFalse);
+    expect(find.textContaining('(you) (you)', skipOffstage: false), findsNothing);
   });
 
   testWidgets('loading skeleton before data arrives', (WidgetTester t) async {

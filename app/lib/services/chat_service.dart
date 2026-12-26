@@ -61,8 +61,9 @@ abstract class ChatService {
   Future<void> markRead(String circleId, {int? seq});
 
   /// Posts a JPEG/PNG photo message.
+  /// Without a [contentType] it is read from the bytes ([photoContentType]).
   Future<ChatMessage> sendPhoto(String circleId, Uint8List bytes,
-      {String contentType = 'image/jpeg'});
+      {String? contentType});
 
   /// The bytes of a photo message.
   Future<Uint8List> photo(String circleId, String messageId);
@@ -223,11 +224,11 @@ class ApiChatService implements ChatService {
 
   @override
   Future<ChatMessage> sendPhoto(String circleId, Uint8List bytes,
-          {String contentType = 'image/jpeg'}) =>
+          {String? contentType}) =>
       _wrap(() async => ChatMessage.fromJson(await ApiClient.postBytes(
           '/circles/$circleId/chat/photo',
           bytes: bytes,
-          contentType: contentType) as Map<String, dynamic>));
+          contentType: contentType ?? photoContentType(bytes)) as Map<String, dynamic>));
 
   @override
   Future<Uint8List> photo(String circleId, String messageId) => _wrap(() =>
@@ -379,3 +380,8 @@ class ChatEvents {
     }
   }
 }
+
+/// The type of a picked photo. The picker re-encodes as JPEG, except pictures with transparency (every Android
+/// screenshot), which stay PNG; the server refuses a photo whose content is not what the request says.
+String photoContentType(Uint8List bytes) =>
+    bytes.length > 3 && bytes[0] == 0x89 && bytes[1] == 0x50 ? 'image/png' : 'image/jpeg';

@@ -159,6 +159,9 @@ void main() {
     await tester.tap(find.widgetWithText(DsPillButton, 'Stop sharing'));
     await tester.pumpAndSettle();
     expect(svc.calls.last, 'stop l1');
+    // The stopped link cannot be handed out again.
+    expect(find.byKey(const ValueKey<String>('link-share-again')), findsNothing);
+    expect(find.byKey(const ValueKey<String>('link-copy')), findsNothing);
     expect(find.byKey(const ValueKey<String>('link-l1')), findsNothing);
   });
 
