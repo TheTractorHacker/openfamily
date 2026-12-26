@@ -7,6 +7,7 @@ import '../services/emergency_contact_service.dart';
 import '../services/server_features.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/safety_kit.dart';
 import 'alerts_history_screen.dart';
 
 /// The Safety screen. Manages emergency contacts (who receive SOS alerts).
@@ -111,38 +112,32 @@ class _SafetyScreenState extends State<SafetyScreen> {
     final String? selected = picked.selectedPhone;
     if (selected != null && selected.isNotEmpty) return selected;
     if (picked.phones.length == 1) return picked.phones.first;
-    return showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (BuildContext context) {
-        return SafeArea(
-          child: DsSheetScaffold(
-            title: 'Which number for ${picked.name}?',
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  for (final String phone in picked.phones)
-                    DsListRow(
-                      leading: DsListRow.iconTile(context, Icons.phone_outlined),
-                      title: phone,
-                      onTap: () => Navigator.of(context).pop(phone),
-                    ),
-                  const SizedBox(height: AppSpace.sm),
-                ],
-              ),
-            ),
+    return showDsSheet<String>(
+      context,
+      builder: (BuildContext context) => DsSheet(
+        children: <Widget>[
+          SheetTitle('Which number for ${picked.name}?'),
+          const BodyText.note('SOS texts go to the number you pick.'),
+          SheetRows(
+            children: <Widget>[
+              for (final String phone in picked.phones)
+                DsListRow(
+                  leading: DsIconTile(OrbIcons.call, size: 40, color: DsColors.of(context).accentInk),
+                  title: phone,
+                  chevron: true,
+                  onTap: () => Navigator.of(context).pop(phone),
+                ),
+            ],
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 
   Future<void> _addManually() async {
     if (_saving) return;
-    final _DraftContact? draft = await showDialog<_DraftContact>(
-      context: context,
+    final _DraftContact? draft = await showDsDialog<_DraftContact>(
+      context,
       builder: (BuildContext context) => const _ManualContactDialog(),
     );
     if (draft == null || !mounted) return;
@@ -187,26 +182,14 @@ class _SafetyScreenState extends State<SafetyScreen> {
   }
 
   Future<void> _removeContact(EmergencyContact contact) async {
-    final bool? confirmed = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext context) => AlertDialog(
-        title: const Text('Remove contact?'),
-        content: Text(
-          'Stop sending SOS alerts to ${contact.name}?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
+    final bool confirmed = await confirmDialog(
+      context,
+      title: 'Remove contact?',
+      message: 'Stop sending SOS alerts to ${contact.name}?',
+      confirmLabel: 'Remove',
+      destructive: true,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     try {
       await _service.delete(contact.id);
       if (!mounted) return;
@@ -232,184 +215,109 @@ class _SafetyScreenState extends State<SafetyScreen> {
     }
   }
 
+  /// The server allows this many.
+  static const int _max = 10;
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Safety'),
-        actions: <Widget>[
-          IconButton(
-            tooltip: 'Alert history',
-            constraints: const BoxConstraints(
-              minWidth: kMinTarget,
-              minHeight: kMinTarget,
-            ),
-            icon: const Icon(Icons.history),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const AlertsHistoryScreen(),
-              ),
-            ),
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: _buildBody(),
-          ),
+    const String title = 'Emergency contacts';
+    final List<Widget> trailing = <Widget>[
+      DsIconButton(
+        icon: OrbIcons.clock,
+        tooltip: 'Alert history',
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const AlertsHistoryScreen()),
         ),
       ),
-    );
-  }
-
-  Widget _buildBody() {
+    ];
+    final DsColors c = DsColors.of(context);
     if (!_smsConfigured) {
-      return const DsEmptyState(
-        icon: Icons.sms_failed_outlined,
-        title: 'Text alerts are not set up',
-        message: 'Emergency contacts get SOS by text message. This server '
-            'has not set up SMS yet, so those contacts would not be notified.',
+      return CenteredScreen(
+        title: title,
+        trailing: trailing,
+        lift: 48,
+        center: CenterMessage(
+          icon: OrbIcons.chatAlert,
+          iconBox: 88,
+          iconSize: 40,
+          color: c.warningAccent,
+          fill: c.warningSoft,
+          title: 'Text alerts are not set up',
+          titleSize: 22,
+          titleTop: 0,
+          messageWidth: 310,
+          message: 'Emergency contacts get SOS by text message. This server '
+              'has not set up SMS yet, so those contacts **would not be notified**.',
+        ),
       );
     }
     if (_error != null) {
-      return DsErrorState(
-        icon: Icons.cloud_off,
-        title: 'Could not load contacts',
-        message: _error!,
-        onRetry: _load,
+      return DsScreen(
+        title: title,
+        trailing: trailing,
+        body: DsErrorState(
+          icon: OrbIcons.cloudOff,
+          title: 'Could not load contacts',
+          message: _error!,
+          onRetry: _load,
+        ),
       );
     }
     final List<EmergencyContact>? contacts = _contacts;
     if (contacts == null) {
-      return const Padding(
-        padding: EdgeInsets.all(AppSpace.xl),
-        child: DsSkeletonList(rows: 3),
+      return DsScreen(
+        title: title,
+        trailing: trailing,
+        body: const Padding(
+          padding: EdgeInsets.all(AppSpace.lg),
+          child: DsSkeletonList(rows: 3),
+        ),
       );
     }
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final bool canAdd = !_saving && contacts.length < 10;
-
-    return ListView(
-      padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
-      children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpace.xl,
-            AppSpace.sm,
-            AppSpace.xl,
-            AppSpace.sm,
-          ),
-          child: Text(
-            'Emergency contacts receive your SOS alerts with your location. '
-            'They do not need the app or to be in your family.',
-            style: AppType.secondary.copyWith(
-              fontSize: 14,
-              color: cs.onSurfaceVariant,
-            ),
-          ),
+    final bool canAdd = !_saving && contacts.length < _max;
+    return DsScreen(
+      title: title,
+      trailing: trailing,
+      actions: <Widget>[
+        DsPillButton(
+          label: 'Choose from contacts',
+          height: 56,
+          onPressed: canAdd ? _addFromPhone : null,
         ),
-        const DsSectionHeader('Emergency contacts'),
-        if (contacts.isEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpace.xl,
-              AppSpace.sm,
-              AppSpace.xl,
-              AppSpace.lg,
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Icon(Icons.info_outline, color: cs.onSurfaceVariant),
-                const SizedBox(width: AppSpace.sm),
-                Expanded(
-                  child: Text(
-                    'No emergency contacts yet. Choose someone from your phone.',
-                    style: AppType.body.copyWith(
-                      fontWeight: FontWeight.w500,
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        for (final EmergencyContact c in contacts)
-          _ContactTile(contact: c, onRemove: () => _removeContact(c)),
-        if (contacts.length >= 10)
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpace.xl,
-              vertical: AppSpace.sm,
-            ),
-            child: Text(
-              'You have added the most contacts allowed (10).',
-              style: AppType.secondary.copyWith(
-                fontSize: 14,
-                color: cs.onSurfaceVariant,
-              ),
-            ),
-          ),
-        const SizedBox(height: AppSpace.sm),
-        Opacity(
-          opacity: canAdd ? 1 : 0.5,
-          child: DsListRow(
-            leading: DsListRow.iconTile(context, Icons.contacts_outlined),
-            title: 'Choose from contacts',
-            chevron: true,
-            onTap: canAdd ? _addFromPhone : null,
-          ),
-        ),
-        Opacity(
-          opacity: canAdd ? 1 : 0.5,
-          child: DsListRow(
-            leading: DsListRow.iconTile(
-              context,
-              Icons.keyboard_outlined,
-              color: cs.onSurfaceVariant,
-            ),
-            title: 'Type a name and number',
-            chevron: true,
-            onTap: canAdd ? _addManually : null,
-          ),
+        DsPillButton.secondary(
+          label: 'Type a name and number',
+          onPressed: canAdd ? _addManually : null,
         ),
       ],
-    );
-  }
-}
-
-class _ContactTile extends StatelessWidget {
-  const _ContactTile({required this.contact, required this.onRemove});
-
-  final EmergencyContact contact;
-  final VoidCallback onRemove;
-
-  @override
-  Widget build(BuildContext context) {
-    final String subtitle = contact.relation.isEmpty
-        ? contact.phone
-        : '${contact.phone} · ${contact.relation}';
-    return DsListRow(
-      leading: DsListRow.iconTile(context, Icons.person),
-      title: contact.name,
-      subtitle: subtitle,
-      trailing: Align(
-        alignment: Alignment.centerRight,
-        child: IconButton(
-          tooltip: 'Remove',
-          constraints: const BoxConstraints(
-            minWidth: kMinTarget,
-            minHeight: kMinTarget,
+      children: <Widget>[
+        const BodyText('They get your SOS by text message, with your location. '
+            'They do not need the app or to be in your circle.'),
+        SectionLine('Your contacts', trailing: '${contacts.length} of $_max'),
+        if (contacts.isEmpty)
+          const DsCard(
+            child: BodyText('No emergency contacts yet. Choose someone from your phone.'),
+          )
+        else
+          DsRowGroup(
+            metrics: DsRowMetrics.event,
+            children: <Widget>[
+              for (final EmergencyContact p in contacts)
+                DsListRow(
+                  leading: DsIconTile(OrbIcons.person, size: 40, color: c.muted),
+                  title: p.name,
+                  subtitle: dsMeta(<String>[p.phone, p.relation]),
+                  trailing: DsIconButton(
+                    icon: OrbIcons.trash,
+                    tooltip: 'Remove ${p.name}',
+                    plain: true,
+                    onPressed: () => _removeContact(p),
+                  ),
+                ),
+            ],
           ),
-          icon: Icon(
-            Icons.delete_outline,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-          onPressed: onRemove,
-        ),
-      ),
+        if (contacts.length >= _max)
+          const BodyText.note('You have added the most contacts allowed ($_max).'),
+      ],
     );
   }
 }
@@ -456,39 +364,31 @@ class _ManualContactDialogState extends State<_ManualContactDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Add emergency contact'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextField(
-            controller: _name,
-            autofocus: true,
-            textCapitalization: TextCapitalization.words,
-            decoration: InputDecoration(
-              labelText: 'Name',
-              errorText: _nameError,
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _phone,
-            keyboardType: TextInputType.phone,
-            decoration: InputDecoration(
-              labelText: 'Phone',
-              errorText: _phoneError,
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
+    return DsDialog(
+      title: 'Add emergency contact',
+      titleStyle: AppType.heading,
+      actionsInRow: true,
+      actions: <Widget>[
+        DsPillButton.secondary(
+          label: 'Cancel',
+          height: 48,
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
         ),
-        FilledButton(
-          onPressed: _submit,
-          child: const Text('Add'),
+        DsPillButton(label: 'Add', height: 48, onPressed: _submit),
+      ],
+      children: <Widget>[
+        DsTextField(
+          label: 'Name',
+          controller: _name,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          errorText: _nameError,
+        ),
+        DsTextField(
+          label: 'Phone',
+          controller: _phone,
+          keyboardType: TextInputType.phone,
+          errorText: _phoneError,
         ),
       ],
     );

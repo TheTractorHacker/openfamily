@@ -5,13 +5,17 @@ import '../services/api_client.dart';
 import '../services/speed_units.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/safety_kit.dart';
 import '../services/error_copy.dart';
 
 /// Possible crashes detected from a sudden stop at driving speed, for you and
 /// your circle. Detection is an estimate from phone sensors and GPS; it never
 /// contacts emergency services.
 class CrashReportsScreen extends StatefulWidget {
-  const CrashReportsScreen({super.key});
+  const CrashReportsScreen({super.key, this.loader});
+
+  /// Reads `/crashes`; replaced in tests.
+  final Future<dynamic> Function()? loader;
 
   @override
   State<CrashReportsScreen> createState() => _CrashReportsScreenState();
@@ -21,6 +25,7 @@ class _Crash {
   _Crash(Map<String, dynamic> j)
     : id = '${j['id']}',
       name = '${j['name'] ?? ''}',
+      userId = '${j['user_id'] ?? j['name'] ?? ''}',
       mine = j['mine'] == true,
       at = DateTime.tryParse('${j['occurred_at']}')?.toLocal(),
       before = (j['speed_before_mps'] as num?)?.toDouble(),
@@ -29,6 +34,7 @@ class _Crash {
 
   final String id;
   final String name;
+  final String userId;
   final bool mine;
   final DateTime? at;
   final double? before;
@@ -56,7 +62,7 @@ class _CrashReportsScreenState extends State<CrashReportsScreen> {
       _error = null;
     });
     try {
-      final dynamic r = await ApiClient.get('/crashes');
+      final dynamic r = await (widget.loader ?? () => ApiClient.get('/crashes'))();
       final Map<String, dynamic> m = r is Map<String, dynamic>
           ? r
           : <String, dynamic>{};
@@ -128,117 +134,129 @@ class _CrashReportsScreenState extends State<CrashReportsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     final UnitSystem u = UnitPreferenceService.units.value;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Crash reports'),
-        centerTitle: false,
-        titleTextStyle: AppType.title.copyWith(color: cs.onSurface),
-      ),
-      body: DsBody(
-        child: RefreshIndicator(
-          onRefresh: _load,
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            children: <Widget>[
-              DsToggleRow(
-                title: 'Crash detection',
-                subtitle: _enabled
-                    ? 'Your circle is told if your phone detects a sudden stop at driving speed'
-                    : 'Off: crashes are not detected or shared',
-                icon: Icons.car_crash_outlined,
-                value: _enabled,
-                onChanged: _savingToggle ? null : _toggle,
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpace.xl, AppSpace.xs, AppSpace.xl, AppSpace.md,
-                ),
-                child: Text(
-                  'This is an estimate from your phone\'s motion sensor and GPS, '
-                  'so it can miss a crash or raise a false alarm. It never '
-                  'contacts emergency services. Needs driving detection on.',
-                  style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
-                ),
-              ),
-              const DsSectionHeader('Recent reports'),
-              if (_loading)
-                const Padding(
-                  padding: EdgeInsets.all(AppSpace.xxl),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (_error != null)
-                DsErrorState(message: _error!, onRetry: _load)
-              else if (_items.isEmpty)
-                const DsEmptyState(
-                  title: 'No crashes detected',
-                  message: 'Possible crashes from the last 90 days show up here.',
-                  icon: Icons.verified_user_outlined,
-                )
-              else
-                for (final _Crash c in _items) _row(context, c, u),
-              const SizedBox(height: AppSpace.xxl),
-            ],
-          ),
+    // My own open question comes first, with its two answers.
+    final List<_Crash> open = _items.where((_Crash x) => x.mine && x.status == 'possible').toList();
+    final List<_Crash> rest = _items.where((_Crash x) => !open.contains(x)).toList();
+    return DsScreen(
+      title: 'Crash reports',
+      onRefresh: _load,
+      children: <Widget>[
+        DsRowGroup(
+          metrics: DsRowMetrics.event,
+          children: <Widget>[
+            DsToggleRow(
+              title: 'Crash detection',
+              subtitle: _enabled
+                  ? 'Your circle is told if your phone detects a sudden stop at driving speed'
+                  : 'Off: crashes are not detected or shared',
+              leading: DsIconTile(OrbIcons.car, size: 40, color: c.accentInk),
+              value: _enabled,
+              onChanged: _savingToggle ? null : _toggle,
+            ),
+          ],
         ),
-      ),
+        const SafetyNotice(
+          text: '**It never contacts emergency services.** This is an estimate from motion and GPS, so it can '
+              'miss a crash or raise a false alarm. Needs driving detection on.',
+        ),
+        const SectionLine('Last 90 days'),
+        if (_loading)
+          const Padding(
+            padding: EdgeInsets.all(AppSpace.xxl),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (_error != null)
+          DsErrorState(message: _error!, onRetry: _load)
+        else if (_items.isEmpty)
+          const DsEmptyState(
+            title: 'No crashes detected',
+            message: 'Possible crashes from the last 90 days show up here.',
+            icon: OrbIcons.shieldCheck,
+          )
+        else ...<Widget>[
+          for (final _Crash x in open) _openCard(c, x, u),
+          if (rest.isNotEmpty)
+            DsRowGroup(
+              metrics: DsRowMetrics.event,
+              children: <Widget>[
+                for (final _Crash x in rest)
+                  DsListRow(
+                    title: _name(x),
+                    subtitle: <String>[_when(x.at), _speed(x, u)].where((String s) => s.isNotEmpty).join('\n'),
+                    leading: _avatar(x),
+                    trailing: _chip(x),
+                    minHeight: 75,
+                  ),
+              ],
+            ),
+        ],
+      ],
     );
   }
 
-  Widget _row(BuildContext context, _Crash c, UnitSystem u) {
-    final bool possible = c.status == 'possible';
-    final Color color = possible
-        ? AppColors.sosRed
-        : (c.status == 'ok' ? AppColors.statusGreen : AppColors.statusGrey);
-    final String label = switch (c.status) {
-      'ok' => 'Okay',
-      'false_alarm' => 'False alarm',
-      _ => 'Possible crash',
-    };
-    final String speed = c.before == null
-        ? ''
-        : 'From ${u.formatSpeed(c.before!)} to '
-              '${c.after == null ? 'a stop' : u.formatSpeed(c.after!)}';
-    return Column(
-      children: <Widget>[
-        DsListRow(
-          title: c.mine ? selfLabel(c.name) : (c.name.isEmpty ? 'Circle member' : c.name),
-          subtitle: <String>[_when(c.at), speed]
-              .where((String s) => s.isNotEmpty)
-              .join(' · '),
-          leading: DsListRow.iconTile(
-            context,
-            Icons.car_crash_outlined,
-            color: color,
-          ),
-          trailing: DsStatusChip(label: label, color: color),
-        ),
-        if (possible && c.mine)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpace.xl, 0, AppSpace.xl, AppSpace.md,
-            ),
-            child: Row(
-              children: <Widget>[
-                Expanded(
-                  child: DsPillButton(
-                    label: 'I\'m okay',
-                    onPressed: () => _mark(c, 'ok'),
-                  ),
+  static String _name(_Crash x) => x.mine ? selfLabel(x.name) : (x.name.isEmpty ? 'Circle member' : x.name);
+
+  static Widget _avatar(_Crash x) => DsAvatar(name: x.name, id: x.userId, you: x.mine, size: 40);
+
+  static Widget _chip(_Crash x) => switch (x.status) {
+        'ok' => const ToneChip('Okay', tone: DsNoticeTone.success),
+        'false_alarm' => const ToneChip('False alarm'),
+        _ => const ToneChip('Possible crash', tone: DsNoticeTone.danger),
+      };
+
+  static String _speed(_Crash x, UnitSystem u) => x.before == null
+      ? ''
+      : 'From ${u.formatSpeed(x.before!)} to ${x.after == null || x.after! < 0.2 ? 'a stop' : u.formatSpeed(x.after!)}';
+
+  Widget _openCard(DsColors c, _Crash x, UnitSystem u) {
+    final TextStyle line = AppType.helper.copyWith(height: AppType.normalLine, color: c.muted);
+    final String speed = _speed(x, u);
+    return DsCard(
+      tone: DsCardTone.danger,
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.s14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              _avatar(x),
+              const SizedBox(width: AppSpace.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(_name(x), style: AppType.body.copyWith(height: AppType.normalLine, color: c.text)),
+                    const SizedBox(height: AppSpace.xxs),
+                    if (x.at != null) Text(_when(x.at), style: line),
+                    if (speed.isNotEmpty) Text(speed, style: line),
+                  ],
                 ),
-                const SizedBox(width: AppSpace.sm),
-                Expanded(
-                  child: DsPillButton(
-                    label: 'False alarm',
-                    style: DsPillStyle.outlined,
-                    onPressed: () => _mark(c, 'false_alarm'),
-                  ),
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(width: AppSpace.md),
+              Flexible(flex: 0, child: _chip(x)),
+            ],
           ),
-      ],
+          const SizedBox(height: AppSpace.s14),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: DsPillButton(label: 'I\'m okay', height: 48, onPressed: () => _mark(x, 'ok')),
+              ),
+              const SizedBox(width: AppSpace.s10),
+              Expanded(
+                child: DsPillButton.secondary(
+                  label: 'False alarm',
+                  height: 48,
+                  fontSize: 14,
+                  onPressed: () => _mark(x, 'false_alarm'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

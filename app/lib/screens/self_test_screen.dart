@@ -8,7 +8,8 @@ import '../services/diagnostics/self_test.dart';
 import '../services/e2ee/private_runtime.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
-import 'diagnostics_screen.dart' show statusColor, statusIcon, statusLabel;
+import '../widgets/safety_kit.dart';
+import 'diagnostics_screen.dart' show statusLabel;
 import '../services/error_copy.dart';
 
 /// Runs the automatic self-test and the background test. Be honest about
@@ -133,82 +134,103 @@ class _SelfTestScreenState extends State<SelfTestScreen> with WidgetsBindingObse
 
   @override
   Widget build(BuildContext context) {
-    return DsPage(
+    final DsColors c = DsColors.of(context);
+    return DsScreen(
       title: 'Self-test',
       actions: <Widget>[
-        DsPillButton(label: _running ? 'Running...' : 'Run self-test', icon: Icons.play_arrow, onPressed: _running ? null : _runAll),
+        DsPillButton(
+          label: _running ? 'Running...' : 'Run self-test',
+          icon: OrbIcons.playOutline,
+          height: 56,
+          onPressed: _running ? null : _runAll,
+        ),
       ],
       children: <Widget>[
-        const Padding(
-          padding: EdgeInsets.all(AppSpace.lg),
-          child: Text(
-            'Checks encryption with this phone\'s real key store, uploads your current '
-            'position once and reads the server\'s answer, and sends a test notification. '
-            'It writes one normal location point, nothing else.',
-          ),
+        const BodyText(
+          'Checks encryption with this phone\'s real key store, uploads your current '
+          'position once and reads the server\'s answer, and sends a test notification. '
+          'It writes one normal location point, nothing else.',
         ),
-        for (final SelfTestResult r in _results) _ResultRow(r),
-        const DsSectionHeader('Background test'),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
-          child: Text(
-            _bgArmedAt == null
-                ? 'Proves the phone reports with the app closed. Tap Start, lock the phone, '
-                    'put it in your pocket and walk around for ${_bgWindow.inMinutes} minutes, '
-                    'then open Orbitly again.'
-                : _leftAt == null
-                    ? 'Armed. Now lock the phone and leave it for at least ${_bgWindow.inMinutes} minutes, then come back to this screen.'
-                    : 'Waiting for you to come back...',
+        if (_results.isNotEmpty) ...<Widget>[
+          const SectionLine('Results'),
+          BlockCard(children: <Widget>[for (final SelfTestResult r in _results) _ResultRow(r)]),
+        ],
+        const SectionLine('Background test'),
+        DsCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text(
+                'Does it report with the app closed?',
+                style: AppType.body.copyWith(height: AppType.normalLine, color: c.text),
+              ),
+              const SizedBox(height: AppSpace.md),
+              BodyText(
+                _bgArmedAt == null
+                    ? 'Tap Start, lock the phone, put it in your pocket and walk around for '
+                        '${_bgWindow.inMinutes} minutes, then open Orbitly again.'
+                    : _leftAt == null
+                        ? 'Armed. Now lock the phone and leave it for at least ${_bgWindow.inMinutes} minutes, then come back to this screen.'
+                        : 'Waiting for you to come back...',
+              ),
+              const SizedBox(height: AppSpace.md),
+              DsPillButton.secondary(
+                label: _bgArmedAt == null ? 'Start background test' : 'Restart',
+                height: 48,
+                fontSize: 14,
+                onPressed: _armBackground,
+              ),
+            ],
           ),
         ),
         if (_bgResult != null)
-          _ResultRow(SelfTestResult('bg', 'Background reporting', _bgStatus, _bgResult!)),
-        Padding(
-          padding: const EdgeInsets.all(AppSpace.lg),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: DsPillButton(
-              label: _bgArmedAt == null ? 'Start background test' : 'Restart',
-              style: DsPillStyle.tonal,
-              onPressed: _armBackground,
-            ),
-          ),
-        ),
+          BlockCard(children: <Widget>[
+            _ResultRow(SelfTestResult('bg', 'Background reporting', _bgStatus, _bgResult!)),
+          ]),
       ],
     );
   }
 }
 
+/// One finished check: icon, name, verdict and what it means.
 class _ResultRow extends StatelessWidget {
   const _ResultRow(this.r);
   final SelfTestResult r;
 
   @override
   Widget build(BuildContext context) {
-    final Color c = statusColor(r.status);
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.xs),
-      padding: const EdgeInsets.all(AppSpace.lg),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border(left: BorderSide(color: c, width: 4)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
+    final DsColors c = DsColors.of(context);
+    final (IconData icon, Color color, DsNoticeTone tone) = r.needsHuman
+        ? (OrbIcons.bell, c.warningAccent, DsNoticeTone.warning)
+        : switch (r.status) {
+            DiagStatus.pass => (OrbIcons.checkCircle, c.accentInk, DsNoticeTone.success),
+            DiagStatus.warn => (OrbIcons.warning, c.warningAccent, DsNoticeTone.warning),
+            DiagStatus.fail => (OrbIcons.errorCircle, c.dangerLink, DsNoticeTone.danger),
+            DiagStatus.info => (OrbIcons.infoDot, c.muted, DsNoticeTone.neutral),
+          };
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Icon(icon, size: 22, color: color),
+        const SizedBox(width: AppSpace.md),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Icon(statusIcon(r.status), color: c, size: 22),
-              const SizedBox(width: AppSpace.sm),
-              Expanded(child: Text(r.title, style: AppType.headline)),
-              DsStatusChip(label: r.needsHuman ? 'Confirm' : statusLabel(r.status), color: c),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Expanded(child: Text(r.title, style: AppType.body.copyWith(height: 20 / 15, color: c.text))),
+                  const SizedBox(width: AppSpace.sm),
+                  ToneChip(r.needsHuman ? 'Confirm' : statusLabel(r.status), tone: tone),
+                ],
+              ),
+              const SizedBox(height: AppSpace.xs),
+              BodyText.note(r.detail),
             ],
           ),
-          const SizedBox(height: AppSpace.xs),
-          Text(r.detail),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

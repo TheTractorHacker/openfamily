@@ -20,6 +20,7 @@ import '../services/location_service.dart';
 import '../services/server_features.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/safety_kit.dart';
 import 'alert_status_screen.dart';
 import 'safety_screen.dart';
 import '../services/error_copy.dart';
@@ -290,36 +291,18 @@ class _SosScreenState extends State<SosScreen> {
   }
 
   Future<void> _confirmAndSend() async {
-    final bool? confirmed = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          title: const Text('Send SOS?'),
-          content: Text(
-            _smsConfigured
-                ? 'This alerts your family and emergency contacts with your '
-                    'location. Use Practice if you only want to try the countdown.'
-                : 'This alerts your family with your location. Use Practice '
-                    'if you only want to try the countdown.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.sosRed,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Send SOS'),
-            ),
-          ],
-        );
-      },
+    final bool confirmed = await confirmDialog(
+      context,
+      title: 'Send SOS?',
+      message: _smsConfigured
+          ? 'This alerts your circle and emergency contacts with your '
+              'location. Use Practice if you only want to try the countdown.'
+          : 'This alerts your circle with your location. Use Practice '
+              'if you only want to try the countdown.',
+      confirmLabel: 'Send SOS',
+      destructive: true,
     );
-    if (confirmed == true && mounted) {
+    if (confirmed && mounted) {
       unawaited(_sendReal());
     }
   }
@@ -492,147 +475,112 @@ class _SosScreenState extends State<SosScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('SOS')),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: _phase == _SosPhase.sent
-                ? Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpace.sm,
-                    ),
-                    child: _buildBody(),
-                  )
-                : LayoutBuilder(
-                    // Content is centred when it fits and scrolls when text
-                    // is large, so no action is ever squeezed or clipped.
-                    builder: (BuildContext c, BoxConstraints box) =>
-                        SingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpace.xxl,
-                        vertical: AppSpace.lg,
-                      ),
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minHeight: box.maxHeight - 2 * AppSpace.lg,
-                        ),
-                        child: Center(child: _buildBody()),
-                      ),
-                    ),
-                  ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildBody() {
+    final DsColors c = DsColors.of(context);
     switch (_phase) {
       case _SosPhase.loading:
-        return Semantics(
-          label: 'Loading SOS',
-          child: const DsSkeletonList(rows: 2, avatar: false),
+        return _page(
+          center: Semantics(
+            label: 'Loading SOS',
+            child: const DsSkeletonList(rows: 2, avatar: false),
+          ),
         );
       case _SosPhase.intro:
-        return _IntroCard(
-          smsConfigured: _smsConfigured,
-          onContinue: _continueFromIntro,
-          onAddContacts: _openEmergencyContacts,
-        );
+        return _intro(c);
       case _SosPhase.idle:
       case _SosPhase.holding:
-        return _PhaseColumn(
-          children: <Widget>[
-            if (_error != null && _phase == _SosPhase.idle) ...<Widget>[
-              DsMessage(_error!),
-              const SizedBox(height: AppSpace.lg),
-            ],
-            _SosButton(
-              holding: _phase == _SosPhase.holding,
-              onTap: _confirmAndSend,
-              onHoldStart: () => setState(() => _phase = _SosPhase.holding),
-              onHoldEnd: _startCountdown,
-              onHoldCancel: () {
-                if (_phase == _SosPhase.holding) {
-                  setState(() => _phase = _SosPhase.idle);
-                }
-              },
-            ),
-            if (_phase == _SosPhase.idle) ...<Widget>[
-              const SizedBox(height: AppSpace.lg),
-              Text(
-                _smsConfigured
-                    ? 'This alerts your family and emergency contacts. It '
-                        'does not call emergency services.'
-                    : 'This alerts your family. It does not call emergency '
-                        'services.',
-                textAlign: TextAlign.center,
-                style: AppType.body.copyWith(
-                  fontWeight: FontWeight.w500,
-                  height: 1.35,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-              if (widget.dialer.available) ...<Widget>[
-                const SizedBox(height: AppSpace.lg),
-                EmergencyCallButton(
-                  key: const ValueKey<String>('sos-call-button'),
-                  dialer: widget.dialer,
-                  onPressed: _callEmergency,
-                ),
-              ],
-              const SizedBox(height: AppSpace.sm),
-              DsPillButton(
-                label: 'Practice SOS',
-                style: DsPillStyle.outlined,
-                onPressed: _startPractice,
-              ),
-            ],
+        final bool holding = _phase == _SosPhase.holding;
+        // While the button is held the actions keep their room, so the button stays under the finger.
+        Widget action(Widget child) => Visibility(
+              visible: !holding,
+              maintainSize: true,
+              maintainAnimation: true,
+              maintainState: true,
+              child: child,
+            );
+        return _page(
+          actions: <Widget>[
+            if (widget.dialer.available)
+              action(EmergencyCallButton(
+                key: const ValueKey<String>('sos-call-button'),
+                dialer: widget.dialer,
+                soft: true,
+                onPressed: _callEmergency,
+              )),
+            action(DsPillButton.text(
+              label: 'Practice SOS',
+              height: 48,
+              color: c.muted,
+              onPressed: _startPractice,
+            )),
           ],
+          center: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (_error != null) ...<Widget>[
+                action(ErrorNotice(_error!)),
+                const SizedBox(height: 56),
+              ],
+              _SosButton(
+                // Keyed: an error that appears or goes away above it must not end a hold in progress.
+                key: const ValueKey<String>('sos-button-block'),
+                holding: holding,
+                onTap: _confirmAndSend,
+                onHoldStart: () => setState(() => _phase = _SosPhase.holding),
+                onHoldEnd: _startCountdown,
+                onHoldCancel: () {
+                  if (_phase == _SosPhase.holding) {
+                    setState(() => _phase = _SosPhase.idle);
+                  }
+                },
+              ),
+              const SizedBox(height: 27),
+              action(BodyText(
+                _smsConfigured
+                    ? 'Alerts your circle and emergency contacts. It does **not** call emergency services.'
+                    : 'Alerts your circle. It does **not** call emergency services.',
+                center: true,
+                maxWidth: 300,
+              )),
+            ],
+          ),
         );
       case _SosPhase.countdown:
-        return _Countdown(seconds: _countdown, onCancel: _cancel);
+        return _countdownPage('Sending SOS…');
       case _SosPhase.practice:
-        return _Countdown(
-          seconds: _countdown,
-          onCancel: _cancel,
-          label: 'Practice SOS…',
-        );
+        return _countdownPage('Practice SOS…');
       case _SosPhase.sending:
-        return Semantics(
-          liveRegion: true,
-          child: const _PhaseColumn(
-            children: <Widget>[
-              Center(
-                child: SizedBox(
+        return _page(
+          center: Semantics(
+            liveRegion: true,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                SizedBox(
                   width: 48,
                   height: 48,
-                  child: CircularProgressIndicator(color: AppColors.sosRed),
+                  child: CircularProgressIndicator(color: c.danger),
                 ),
-              ),
-              SizedBox(height: AppSpace.lg),
-              Text(
-                'Sending SOS…',
-                textAlign: TextAlign.center,
-                style: AppType.headline,
-              ),
-            ],
+                const SizedBox(height: AppSpace.lg),
+                Text(
+                  'Sending SOS…',
+                  textAlign: TextAlign.center,
+                  style: AppType.title.copyWith(color: c.text),
+                ),
+              ],
+            ),
           ),
         );
       case _SosPhase.sent:
         return AlertStatusBody(
+          pageTitle: 'SOS',
           alertId: _alertId!,
           kind: AlertKind.sos,
           service: widget.alertService,
           dialer: widget.dialer,
           title: 'SOS sent',
           footer: <Widget>[
-            if (_error != null) DsMessage(_error!, tone: DsTone.info),
-            const SizedBox(height: AppSpace.sm),
-            DsPillButton(label: 'I\'m safe', onPressed: _imSafe),
-            const SizedBox(height: AppSpace.sm),
+            if (_error != null) DsMessage(_error!, tone: DsTone.info, topGap: 0),
+            DsPillButton(label: 'I\'m safe', height: 56, onPressed: _imSafe),
             DsPillButton(
               label: 'Done',
               style: DsPillStyle.tonal,
@@ -641,79 +589,158 @@ class _SosScreenState extends State<SosScreen> {
           ],
         );
       case _SosPhase.queued:
-        return _PhaseColumn(
-          key: const ValueKey<String>('sos-queued'),
-          children: <Widget>[
-            const Center(child: Icon(Icons.cloud_off, size: 72, color: AppColors.sosRed)),
-            const SizedBox(height: AppSpace.lg),
-            const DsHeading(
-              'SOS not sent yet',
-              subtitle: 'Your phone cannot reach the server right now. Your SOS is saved on this phone '
-                  'and goes out by itself the moment the connection works.',
-              center: true,
+        // Under the words where the page has room for it, else with the buttons, so that it
+        // never needs scrolling.
+        final MediaQueryData media = MediaQuery.of(context);
+        final bool roomy = media.size.height - media.padding.vertical >= 760 && media.textScaler.scale(10) <= 12;
+        final Widget cancel = DsPillButton.text(
+          key: const ValueKey<String>('sos-cancel-queued'),
+          label: 'I\'m safe, cancel this SOS',
+          height: 48,
+          color: c.muted,
+          onPressed: _cancelQueued,
+        );
+        return _page(
+          actions: <Widget>[
+            DsPillButton(
+              key: const ValueKey<String>('sos-retry-now'),
+              label: 'Try again',
+              style: DsPillStyle.danger,
+              height: 64,
+              radius: AppRadius.lg,
+              fontSize: 18,
+              onPressed: _retryQueuedNow,
             ),
-            if (widget.dialer.available) ...<Widget>[
+            if (widget.dialer.available)
               EmergencyCallButton(
                 key: const ValueKey<String>('sos-call-button'),
                 dialer: widget.dialer,
+                soft: true,
                 onPressed: _callEmergency,
               ),
-              const SizedBox(height: AppSpace.sm),
-            ],
-            if (buildSosSmsUri(_contacts) != null) ...<Widget>[
-              DsPillButton(
+            if (buildSosSmsUri(_contacts) != null)
+              DsPillButton.secondary(
                 key: const ValueKey<String>('sos-sms-fallback'),
                 label: 'Text my emergency contacts',
                 onPressed: _textContacts,
               ),
-              const SizedBox(height: AppSpace.sm),
-            ],
-            DsPillButton(
-              key: const ValueKey<String>('sos-retry-now'),
-              label: 'Try again now',
-              style: DsPillStyle.tonal,
-              onPressed: _retryQueuedNow,
-            ),
-            const SizedBox(height: AppSpace.sm),
-            DsPillButton(
-              key: const ValueKey<String>('sos-cancel-queued'),
-              label: 'I\'m safe, cancel this SOS',
-              style: DsPillStyle.outlined,
-              onPressed: _cancelQueued,
-            ),
+            if (!roomy) cancel,
           ],
+          // What the mockup does not draw stands under its words, which keep their place.
+          lift: -154,
+          center: CenterMessage(
+            key: const ValueKey<String>('sos-queued'),
+            icon: OrbIcons.warningW20,
+            color: c.dangerLink,
+            fill: c.danger.withValues(alpha: 0.18),
+            live: true,
+            title: 'Your SOS was not sent',
+            message: 'Your phone could not reach your server. Nobody in your circle has been alerted yet.',
+            children: <Widget>[
+              const BodyText(
+                'Your SOS is saved on this phone and goes out by itself the moment the connection works.',
+                center: true,
+                maxWidth: 300,
+                muted: true,
+              ),
+              if (roomy) cancel,
+            ],
+          ),
         );
       case _SosPhase.practiceDone:
-        return _ResultCard(
-          icon: Icons.check_circle,
-          color: BrandTheme.of(context).accentInk,
+        return _result(
           title: 'Practice complete',
-          subtitle: 'No alert was sent. You are ready to send a real SOS.',
-          actionLabel: 'Done',
+          message: 'No alert was sent. You are ready to send a real SOS.',
+          action: 'Done',
           onAction: _reset,
         );
       case _SosPhase.cancelled:
-        return _ResultCard(
-          icon: Icons.info_outline,
-          color: BrandTheme.of(context).accentInk,
+        return _result(
+          icon: OrbIcons.infoDot,
           title: 'Cancelled',
-          subtitle: 'No SOS was sent.',
-          actionLabel: 'Back',
+          message: 'No SOS was sent.',
+          action: 'Back',
           onAction: _reset,
         );
       case _SosPhase.resolved:
-        return _ResultCard(
-          icon: Icons.check_circle,
-          color: AppColors.statusGreen,
+        return _result(
           title: 'You\'re safe',
-          subtitle: _smsConfigured
-              ? 'Your family and emergency contacts were told you\'re safe.'
-              : 'Your family was told you\'re safe.',
-          actionLabel: 'Done',
+          message: _smsConfigured
+              ? 'Your circle and emergency contacts were told you\'re safe.'
+              : 'Your circle was told you\'re safe.',
+          action: 'Done',
           onAction: () => Navigator.of(context).pop(),
         );
     }
   }
+
+  Widget _page({required Widget center, List<Widget> actions = const <Widget>[], double lift = -10}) =>
+      CenteredScreen(title: 'SOS', center: center, actions: actions, lift: lift, keepActions: true);
+
+  Widget _countdownPage(String label) => _page(
+        center: _Countdown(seconds: _countdown, onCancel: _cancel, label: label),
+        actions: <Widget>[
+          DsPillButton(
+            label: 'Cancel',
+            style: DsPillStyle.outlined,
+            height: 56,
+            semanticLabel: 'Cancel SOS',
+            onPressed: _cancel,
+          ),
+        ],
+      );
+
+  Widget _result({
+    IconData icon = OrbIcons.checkCircle,
+    required String title,
+    required String message,
+    required String action,
+    required VoidCallback onAction,
+  }) =>
+      _page(
+        center: CenterMessage(icon: icon, live: true, title: title, message: message),
+        actions: <Widget>[DsPillButton(label: action, height: 56, onPressed: onAction)],
+      );
+
+  /// First-run explainer. This is not a settings wizard: it tells the user
+  /// what the red button actually does before they can fire it.
+  Widget _intro(DsColors c) => _page(
+        center: CenterMessage(
+          icon: OrbIcons.warningW20,
+          color: c.dangerLink,
+          fill: c.danger.withValues(alpha: 0.18),
+          title: 'How SOS works',
+          message: _smsConfigured
+              ? 'The red button sends a real alert to your circle and any '
+                  'emergency contacts, with your location.'
+              : 'The red button sends a real alert to your circle, with your location.',
+          children: <Widget>[
+            BodyText(
+              _smsConfigured
+                  ? 'Practice runs the countdown only: nobody is notified. '
+                      'You add emergency contacts in the Safety tab.'
+                  : 'Practice runs the countdown only: nobody is notified.',
+              size: 15,
+              center: true,
+              maxWidth: 300,
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          if (_smsConfigured)
+            DsPillButton(
+              label: 'Add emergency contacts',
+              height: 56,
+              onPressed: _openEmergencyContacts,
+            ),
+          DsPillButton(
+            label: 'Continue',
+            style: _smsConfigured ? DsPillStyle.tonal : DsPillStyle.filled,
+            height: _smsConfigured ? null : 56,
+            onPressed: _continueFromIntro,
+          ),
+        ],
+      );
 
   /// Opens the phone's own messaging app with the contacts and a ready SOS text.
   /// Works without any data connection; the person presses send.
@@ -767,91 +794,11 @@ class _SosScreenState extends State<SosScreen> {
   }
 }
 
-/// First-run explainer. This is not a settings wizard: it tells the user
-/// what the red button actually does before they can fire it.
-class _IntroCard extends StatelessWidget {
-  const _IntroCard({
-    required this.onContinue,
-    required this.onAddContacts,
-    required this.smsConfigured,
-  });
-
-  final VoidCallback onContinue;
-  final VoidCallback onAddContacts;
-  final bool smsConfigured;
-
-  @override
-  Widget build(BuildContext context) {
-    final Color muted = Theme.of(context).colorScheme.onSurfaceVariant;
-    final TextStyle para = AppType.body.copyWith(
-      fontWeight: FontWeight.w500,
-      height: 1.4,
-      color: muted,
-    );
-    return _PhaseColumn(
-      children: <Widget>[
-        const Center(
-          child: Icon(Icons.sos, size: 72, color: AppColors.sosRed),
-        ),
-        const SizedBox(height: AppSpace.lg),
-        const DsHeading('How SOS works', center: true),
-        Text(
-          smsConfigured
-              ? 'The red button sends a real alert to your family and any '
-                  'emergency contacts, with your location.'
-              : 'The red button sends a real alert to your family, with your location.',
-          textAlign: TextAlign.center,
-          style: para,
-        ),
-        const SizedBox(height: AppSpace.md),
-        Text(
-          smsConfigured
-              ? 'Practice runs the countdown only — nobody is notified. '
-                  'The shield on the map is where you add emergency contacts, '
-                  'not I\'m safe.'
-              : 'Practice runs the countdown only — nobody is notified.',
-          textAlign: TextAlign.center,
-          style: para,
-        ),
-        const SizedBox(height: AppSpace.xxl),
-        if (smsConfigured) ...<Widget>[
-          DsPillButton(
-            label: 'Add emergency contacts',
-            onPressed: onAddContacts,
-          ),
-          const SizedBox(height: AppSpace.sm),
-        ],
-        DsPillButton(
-          label: 'Continue',
-          style: smsConfigured ? DsPillStyle.tonal : DsPillStyle.filled,
-          onPressed: onContinue,
-        ),
-      ],
-    );
-  }
-}
-
-/// Centers phase content. The scaffold stretches this to full width so a
-/// long hint line cannot shift the SOS disc.
-class _PhaseColumn extends StatelessWidget {
-  const _PhaseColumn({super.key, required this.children});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: children,
-    );
-  }
-}
-
 /// The large SOS button: tap to send, press-and-hold to arm discreetly.
 /// Stay mounted while [holding] so release can start the countdown.
 class _SosButton extends StatelessWidget {
   const _SosButton({
+    super.key,
     required this.onTap,
     required this.onHoldStart,
     required this.onHoldEnd,
@@ -865,10 +812,11 @@ class _SosButton extends StatelessWidget {
   final VoidCallback onHoldCancel;
   final bool holding;
 
-  static const double _size = 200;
+  static const double _size = 228;
 
   @override
   Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -877,7 +825,7 @@ class _SosButton extends StatelessWidget {
           button: true,
           label: holding
               ? 'SOS armed. Release to start the countdown.'
-              : 'SOS. Tap to send a real alert. Press and hold to arm discreetly.',
+              : 'SOS. Tap to send a real alert. Press and hold to arm quietly.',
           onTap: holding ? null : onTap,
           excludeSemantics: true,
           child: GestureDetector(
@@ -893,14 +841,11 @@ class _SosButton extends StatelessWidget {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: AppColors.sosRed,
-                border: Border.all(color: Colors.white, width: 4),
+                color: c.danger,
+                border: Border.all(color: const Color(0xFFFAFAFA), width: 4),
                 boxShadow: <BoxShadow>[
-                  BoxShadow(
-                    color: AppColors.sosRed.withValues(alpha: 0.32),
-                    blurRadius: 28,
-                    spreadRadius: 2,
-                  ),
+                  BoxShadow(color: c.danger.withValues(alpha: 0.18), spreadRadius: 18),
+                  BoxShadow(color: c.danger.withValues(alpha: 0.08), spreadRadius: 40),
                 ],
               ),
               child: holding
@@ -909,29 +854,27 @@ class _SosButton extends StatelessWidget {
                       height: 48,
                       child: CircularProgressIndicator(color: Colors.white),
                     )
-                  : const Text(
+                  : Text(
                       'SOS',
                       textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 44,
-                        height: 1,
-                      ),
+                      // The disc does not grow with the text, so neither do its letters.
+                      textScaler: TextScaler.noScaling,
+                      style: AppType.rootTitle.copyWith(fontSize: 52, height: 1, color: Colors.white),
                     ),
             ),
           ),
         ),
-        const SizedBox(height: AppSpace.xl),
+        const SizedBox(height: 46),
         Text(
-          holding
-              ? 'Keep holding… release to start the countdown'
-              : 'Tap to send · press and hold to arm discreetly',
+          holding ? 'Keep holding… release to start the countdown' : 'Tap to send',
           textAlign: TextAlign.center,
-          style: AppType.body.copyWith(
-            fontWeight: FontWeight.w500,
-            color: Theme.of(context).colorScheme.onSurface,
-          ),
+          style: AppType.headline.copyWith(height: AppType.normalLine, fontWeight: FontWeight.w600, color: c.text),
+        ),
+        const SizedBox(height: AppSpace.xs),
+        Text(
+          holding ? '' : 'Press and hold to arm quietly',
+          textAlign: TextAlign.center,
+          style: AppType.text.copyWith(height: AppType.normalLine, color: c.muted),
         ),
       ],
     );
@@ -942,7 +885,7 @@ class _Countdown extends StatelessWidget {
   const _Countdown({
     required this.seconds,
     required this.onCancel,
-    this.label = 'Sending SOS…',
+    required this.label,
   });
 
   final int seconds;
@@ -951,69 +894,23 @@ class _Countdown extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _PhaseColumn(
+    final DsColors c = DsColors.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         Semantics(
           label: '$label $seconds seconds',
           excludeSemantics: true,
-          child: Text(
-            '$seconds',
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 96,
-              fontWeight: FontWeight.w800,
-              color: AppColors.sosRed,
-              height: 1,
-            ),
-          ),
+          child: CountdownDisc(seconds: seconds),
         ),
-        const SizedBox(height: AppSpace.sm),
+        const SizedBox(height: 44),
         Text(
           label,
           textAlign: TextAlign.center,
-          style: AppType.headline.copyWith(
-            color: Theme.of(context).colorScheme.onSurface,
-          ),
+          style: AppType.title.copyWith(color: c.text),
         ),
         const SizedBox(height: AppSpace.xxxl),
         _SlideToCancel(onCancel: onCancel),
-        const SizedBox(height: AppSpace.md),
-        DsPillButton(
-          label: 'Cancel',
-          style: DsPillStyle.outlined,
-          semanticLabel: 'Cancel SOS',
-          onPressed: onCancel,
-        ),
-      ],
-    );
-  }
-}
-
-class _ResultCard extends StatelessWidget {
-  const _ResultCard({
-    required this.icon,
-    required this.color,
-    required this.title,
-    required this.subtitle,
-    required this.actionLabel,
-    required this.onAction,
-  });
-
-  final IconData icon;
-  final Color color;
-  final String title;
-  final String subtitle;
-  final String actionLabel;
-  final VoidCallback onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    return _PhaseColumn(
-      children: <Widget>[
-        Center(child: Icon(icon, size: 72, color: color)),
-        const SizedBox(height: AppSpace.lg),
-        DsHeading(title, subtitle: subtitle, center: true),
-        DsPillButton(label: actionLabel, onPressed: onAction),
       ],
     );
   }
@@ -1038,7 +935,7 @@ class _SlideToCancelState extends State<_SlideToCancel> {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints box) {
         final double track = box.maxWidth.isFinite
@@ -1065,7 +962,8 @@ class _SlideToCancelState extends State<_SlideToCancel> {
                 width: track,
                 height: 56,
                 decoration: BoxDecoration(
-                  color: cs.surfaceContainerHighest,
+                  color: c.card,
+                  border: Border.all(color: c.borderStrong),
                   borderRadius: BorderRadius.circular(AppRadius.pill),
                 ),
                 child: Stack(
@@ -1073,29 +971,21 @@ class _SlideToCancelState extends State<_SlideToCancel> {
                     Center(
                       child: Text(
                         'Slide to Cancel',
-                        style: AppType.body.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
+                        style: AppType.body.copyWith(color: c.muted),
                       ),
                     ),
                     Positioned(
                       // Thumb starts on the right and moves left.
-                      left: 4 + maxTravel * (1 - _drag),
-                      top: 4,
+                      left: 3 + maxTravel * (1 - _drag),
+                      top: 3,
                       child: Container(
                         width: _thumbSize,
                         height: _thumbSize,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          color: BrandTheme.of(context).sheet,
-                          boxShadow: const <BoxShadow>[
-                            BoxShadow(color: Color(0x33000000), blurRadius: 6),
-                          ],
+                          color: c.danger,
                         ),
-                        child: const Icon(
-                          Icons.chevron_left,
-                          color: AppColors.sosRed,
-                        ),
+                        child: const Icon(OrbIcons.back, size: 20, color: Colors.white),
                       ),
                     ),
                   ],

@@ -4,7 +4,7 @@
 /// The sentence every sender-side status screen leads with. Orbitly never
 /// contacts emergency services.
 const String kFamilyNotifiedLine =
-    'Your family was notified. Emergency services were NOT contacted.';
+    'Your circle was notified. Emergency services were NOT contacted.';
 
 enum AlertKind {
   checkIn,

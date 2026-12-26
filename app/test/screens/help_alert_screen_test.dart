@@ -7,10 +7,10 @@ void main() {
   testWidgets('help alert success is not shown when the API fails',
       (WidgetTester tester) async {
     await tester.pumpWidget(const MaterialApp(home: HelpAlertScreen()));
-    await tester.tap(find.widgetWithText(DsPillButton, 'Send Help Alert'));
+    await tester.tap(find.widgetWithText(DsPillButton, 'Send help alert'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
     expect(find.text('Help alert sent'), findsNothing);
-    expect(find.widgetWithText(DsPillButton, 'Send Help Alert'), findsOneWidget);
+    expect(find.widgetWithText(DsPillButton, 'Send help alert'), findsOneWidget);
   });
 }

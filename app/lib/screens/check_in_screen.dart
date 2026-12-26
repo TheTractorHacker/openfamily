@@ -14,6 +14,7 @@ import '../services/location_service.dart';
 import '../services/place_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/safety_kit.dart';
 
 /// Places farther than this are hidden unless nothing is closer.
 const double kCheckInNearbyMeters = 1500;
@@ -85,6 +86,8 @@ class _CheckInScreenState extends State<CheckInScreen> {
   @override
   void initState() {
     super.initState();
+    // The button names the place being typed.
+    _note.addListener(_noteChanged);
     _load();
   }
 
@@ -93,6 +96,8 @@ class _CheckInScreenState extends State<CheckInScreen> {
     _note.dispose();
     super.dispose();
   }
+
+  void _noteChanged() => setState(() {});
 
   Future<void> _load() async {
     setState(() {
@@ -178,22 +183,18 @@ class _CheckInScreenState extends State<CheckInScreen> {
   @override
   Widget build(BuildContext context) {
     if (_sent && _alertId != null) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Check In')),
-        body: SafeArea(
-          child: AlertStatusBody(
-            alertId: _alertId!,
-            kind: AlertKind.checkIn,
-            title: 'Checked in',
-            footer: <Widget>[
-              DsPillButton(
-                label: 'Done',
-                style: DsPillStyle.tonal,
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-            ],
+      return AlertStatusBody(
+        pageTitle: 'Check in',
+        alertId: _alertId!,
+        kind: AlertKind.checkIn,
+        title: 'Checked in',
+        footer: <Widget>[
+          DsPillButton(
+            label: 'Done',
+            style: DsPillStyle.tonal,
+            onPressed: () => Navigator.of(context).pop(),
           ),
-        ),
+        ],
       );
     }
     if (_sent) return _buildSent();
@@ -212,150 +213,106 @@ class _CheckInScreenState extends State<CheckInScreen> {
   }
 
   Widget _buildForm() {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final Widget field = Padding(
-      padding: const EdgeInsets.fromLTRB(
-          AppSpace.lg, AppSpace.sm, AppSpace.lg, AppSpace.sm),
-      child: TextField(
-        controller: _note,
-        enabled: !_sending,
-        textInputAction: TextInputAction.done,
-        textCapitalization: TextCapitalization.sentences,
-        maxLength: 280,
-        maxLengthEnforcement: MaxLengthEnforcement.enforced,
-        onSubmitted: (_) => _submitTyped(),
-        decoration: InputDecoration(
-          hintText: 'Name your current location',
-          counterText: '',
-          prefixIcon: const Icon(Icons.place_outlined),
-          border: const UnderlineInputBorder(),
-          enabledBorder: UnderlineInputBorder(
-              borderSide: BorderSide(color: cs.outlineVariant)),
-          filled: false,
-        ),
-      ),
-    );
-    final List<Widget> list = <Widget>[];
-    if (_loading) {
-      list.add(const Padding(
-        padding: EdgeInsets.all(AppSpace.xxl),
-        child: Center(child: CircularProgressIndicator()),
-      ));
-    } else if (_loadError != null) {
-      list.add(DsErrorState(
-        message: 'Could not load nearby locations. $_loadError',
-        onRetry: _load,
-      ));
-    } else if (_nearby.isEmpty) {
-      list.add(Padding(
-        padding: const EdgeInsets.all(AppSpace.xl),
-        child: Text(
-          'No saved places yet. Type a name above to check in.',
-          style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
-        ),
-      ));
-    } else {
-      list.add(Container(
-        width: double.infinity,
-        color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
-        padding: const EdgeInsets.symmetric(
-            horizontal: AppSpace.lg, vertical: AppSpace.sm),
-        child: Semantics(
-          header: true,
-          child: Text('Nearby locations',
-              style: AppType.secondary.copyWith(color: cs.onSurfaceVariant)),
-        ),
-      ));
-      for (final NearbyPlace n in _nearby) {
-        final bool home = n.place.type == 'home';
-        list.add(InkWell(
-          onTap: _sending
-              ? null
-              : () => _checkIn(n.place.name, at: n.place.position),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 72),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpace.lg, vertical: AppSpace.md),
-              child: Row(
-                children: <Widget>[
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: cs.outline),
-                    ),
-                    child: Icon(home ? Icons.home_outlined : Icons.place_outlined,
-                        size: 22, color: cs.onSurface),
-                  ),
-                  const SizedBox(width: AppSpace.lg),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(n.place.name,
-                            style: AppType.body
-                                .copyWith(fontWeight: FontWeight.w700)),
-                        if (n.meters != null)
-                          Text(_distanceLabel(n.meters),
-                              style: AppType.secondary
-                                  .copyWith(color: cs.onSurfaceVariant)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+    final DsColors c = DsColors.of(context);
+    final String typed = _note.text.trim();
+    return ScrollConfiguration(
+      behavior: ScrollConfiguration.of(context)
+          .copyWith(keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag),
+      child: DsScreen(
+        title: 'Check in',
+        actions: <Widget>[
+          DsBusyButton(
+            label: typed.isEmpty ? 'Check in' : 'Check in at $typed',
+            height: 56,
+            busy: _sending,
+            onPressed: _sending || typed.isEmpty ? null : _submitTyped,
           ),
-        ));
-      }
-    }
-    return Scaffold(
-      appBar: AppBar(title: const Text('Check In')),
-      resizeToAvoidBottomInset: true,
-      body: SafeArea(
-        child: Column(
-          children: <Widget>[
-            field,
-            if (_sending) const LinearProgressIndicator(),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
-                child: DsMessage(_error!),
+        ],
+        children: <Widget>[
+          const BodyText('Tell your circle where you are. Emergency services are **not** contacted.'),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              ExcludeSemantics(
+                child: Text(
+                  'Name your current location',
+                  style: AppType.label.copyWith(height: AppType.normalLine, color: c.text),
+                ),
               ),
-            Expanded(
-              child: ListView(
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                children: list,
+              const SizedBox(height: AppSpace.sm),
+              DsTextField(
+                semanticLabel: 'Name your current location',
+                controller: _note,
+                icon: OrbIcons.pin,
+                iconSize: 20,
+                enabled: !_sending,
+                textInputAction: TextInputAction.done,
+                textCapitalization: TextCapitalization.sentences,
+                maxLength: 280,
+                onSubmitted: (_) => _submitTyped(),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
+          if (_error != null) ErrorNotice(_error!),
+          ..._places(c),
+        ],
       ),
     );
   }
 
+  List<Widget> _places(DsColors c) {
+    if (_loading) {
+      return const <Widget>[
+        Padding(
+          padding: EdgeInsets.all(AppSpace.xxl),
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      ];
+    }
+    if (_loadError != null) {
+      return <Widget>[
+        DsErrorState(message: 'Could not load nearby locations. $_loadError', onRetry: _load),
+      ];
+    }
+    if (_nearby.isEmpty) {
+      return const <Widget>[BodyText.note('No saved places yet. Type a name above to check in.')];
+    }
+    return <Widget>[
+      const SectionLine('Or tap a nearby place to send it now'),
+      DsRowGroup(
+        metrics: DsRowMetrics.event,
+        children: <Widget>[
+          for (final NearbyPlace n in _nearby)
+            DsListRow(
+              title: n.place.name,
+              subtitle: n.meters == null ? null : _distanceLabel(n.meters),
+              leading: DsIconTile(
+                n.place.type == 'home' ? OrbIcons.homeDoor : OrbIcons.pin,
+                size: 40,
+                color: c.accentInk,
+              ),
+              trailing: Icon(OrbIcons.sendW18, size: 20, color: _sending ? c.faint : c.accentInk, semanticLabel: 'Check in here now'),
+              onTap: _sending ? null : () => _checkIn(n.place.name, at: n.place.position),
+            ),
+        ],
+      ),
+      const BodyText.note('Tapping a place checks you in there straight away and sends that place as your location.'),
+    ];
+  }
+
   Widget _buildSent() {
-    return DsPage(
-      title: 'Check In',
+    return CenteredScreen(
+      title: 'Check in',
       showBack: false,
       actions: <Widget>[
-        DsPillButton(label: 'Done', onPressed: () => Navigator.of(context).pop()),
+        DsPillButton(label: 'Done', height: 56, onPressed: () => Navigator.of(context).pop()),
       ],
-      children: <Widget>[
-        const SizedBox(height: AppSpace.xxl),
-        const Center(
-          child: Icon(Icons.check_circle, size: 72, color: AppColors.statusGreen),
-        ),
-        const SizedBox(height: AppSpace.lg),
-        const DsHeading(
-          'Checked in',
-          subtitle: 'Your family was notified. Emergency services were NOT contacted.',
-          center: true,
-        ),
-      ],
+      center: const CenterMessage(
+        icon: OrbIcons.checkCircle,
+        live: true,
+        title: 'Checked in',
+        message: kFamilyNotifiedLine,
+      ),
     );
   }
 }

@@ -73,7 +73,7 @@ void main() {
 
   test('wording is honest', () {
     expect(kFamilyNotifiedLine,
-        'Your family was notified. Emergency services were NOT contacted.');
+        'Your circle was notified. Emergency services were NOT contacted.');
     expect(deliveryStateLabel(DeliveryState.sent), contains('not confirmed'));
     expect(deliveryErrorLabel('limit_sender_sms_per_day'), contains('daily'));
     expect(deliveryErrorLabel('invalid_phone'), contains('not valid'));

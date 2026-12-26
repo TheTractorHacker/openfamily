@@ -8,6 +8,7 @@ import '../services/delivery_status.dart';
 import '../services/e2ee/private_runtime.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/safety_kit.dart';
 
 /// "Why can't I see everyone?" for a Private circle: for each member, in plain
 /// words, why their updates are or are not arriving, what this phone itself has
@@ -84,10 +85,9 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
     if (l == null) return out;
     // The phone's OWN key comes first: without it nothing else on this list can be fixed.
     if (l.sealProblem.isNotEmpty) out.add(l.sealProblem);
-    if (!l.hasKey) out.add('This phone does not have the circle key yet, so it can neither send nor show positions. Tap "Fix this circle".');
+    if (!l.hasKey) out.add('This phone does not have the circle key yet, so it can neither send nor show positions.');
     if (l.parked > 0) {
-      out.add('${l.parked} position${l.parked == 1 ? ' is' : 's are'} waiting to be encrypted'
-          '${l.sealProblem.isEmpty ? ' (for the circle key)' : ''}.');
+      out.add('${l.parked} position${l.parked == 1 ? ' is' : 's are'} waiting to be encrypted.');
     }
     if (l.queued > 0) out.add('${l.queued} update${l.queued == 1 ? ' is' : 's are'} waiting for a connection.');
     if (l.undelivered > 0 && l.undeliveredCode == 'required_server') {
@@ -101,80 +101,143 @@ class _DeliveryScreenState extends State<DeliveryScreen> {
     return out;
   }
 
+  /// True for a step that worked; the runtime's other lines say what still has to happen.
+  static bool _worked(String step) =>
+      RegExp(r'^(Fetched|This phone already|Shared|Sealed|Sent|Uploaded|Received|No new)').hasMatch(step);
+
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
     final CircleDelivery? r = _report;
     final List<String> mine = _myProblems();
-    return DsPage(
+    final List<MemberDelivery> others =
+        r == null ? const <MemberDelivery>[] : r.members.where((MemberDelivery m) => !m.you).toList();
+    return DsScreen(
       title: "Why can't I see everyone?",
       actions: <Widget>[
         DsPillButton(
           key: const Key('delivery-fix'),
           label: _fixing ? 'Fixing…' : 'Fix this circle',
+          height: 56,
           onPressed: _fixing ? null : _fix,
         ),
       ],
       children: <Widget>[
-        Text(widget.circle.name, style: AppType.secondary.copyWith(color: cs.onSurfaceVariant)),
-        const SizedBox(height: AppSpace.md),
+        BodyText(widget.circle.name, muted: true),
+        if (_fixed.isNotEmpty) _fixedCard(),
         if (_loading && r == null) const Center(child: CircularProgressIndicator()),
         if (r != null && r.nobodySending)
-          Padding(
-            padding: const EdgeInsets.only(bottom: AppSpace.md),
-            child: Text(kNobodySendingText, key: const Key('delivery-nobody'), style: AppType.body),
-          ),
+          const SafetyNotice(text: kNobodySendingText, textKey: Key('delivery-nobody')),
         if (_unavailable && !_loading)
-          Text(
-            ServerReachability.instance.state.value == SyncState.signedOut
+          SafetyNotice(
+            icon: OrbIcons.cloudOff,
+            textKey: const Key('delivery-unavailable'),
+            text: ServerReachability.instance.state.value == SyncState.signedOut
                 ? 'Please sign in again. The server is working; this phone\'s login ran out, so it cannot ask about your circle.'
                 : "The server could not tell us. It may be an older version, or you may be offline. Tap \"Fix this circle\" to refresh this phone anyway.",
-            key: const Key('delivery-unavailable'),
-            style: AppType.secondary,
           ),
         if (mine.isNotEmpty) ...<Widget>[
-          Text('This phone', style: AppType.headline),
-          const SizedBox(height: AppSpace.xs),
-          for (final String p in mine) Padding(padding: const EdgeInsets.only(bottom: 6), child: Text('• $p', style: AppType.body)),
-          const SizedBox(height: AppSpace.md),
+          const SectionLine('This phone'),
+          SafetyNotice(icon: OrbIcons.warning, paragraphs: mine),
         ],
         if (_local != null)
-          Text(
-            'This phone last sent an update ${_ago(_local!.lastSealedAt)}.',
+          KeyedSubtree(
             key: const Key('delivery-mine-last'),
-            style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
+            child: BodyText.note('This phone last sent an update ${_ago(_local!.lastSealedAt)}.'),
           ),
-        const SizedBox(height: AppSpace.md),
-        if (r != null) ...<Widget>[
-          Text('Everyone in this circle', style: AppType.headline),
-          const SizedBox(height: AppSpace.xs),
-          for (final MemberDelivery m in r.members.where((MemberDelivery m) => !m.you)) _memberRow(m),
-        ],
-        if (_fixed.isNotEmpty) ...<Widget>[
-          const SizedBox(height: AppSpace.md),
-          Text('What we just did', style: AppType.headline),
-          for (final String f in _fixed) Padding(padding: const EdgeInsets.only(top: 6), child: Text('• $f', key: const Key('delivery-fixed'), style: AppType.body)),
+        if (others.isNotEmpty) ...<Widget>[
+          const SectionLine('Everyone else in this circle'),
+          BlockCard(children: <Widget>[for (final MemberDelivery m in others) _memberRow(m)]),
         ],
       ],
     );
   }
 
+  Widget _fixedCard() {
+    final DsColors c = DsColors.of(context);
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      child: Material(
+        color: c.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          side: BorderSide(color: c.accentInk.withValues(alpha: 0.35)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(17),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                'What we just did',
+                style: AppType.body.copyWith(height: AppType.normalLine, color: c.text),
+              ),
+              for (final String f in _fixed)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpace.s10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Icon(
+                        _worked(f) ? OrbIcons.check : OrbIcons.warning,
+                        size: 20,
+                        color: _worked(f) ? c.accentInk : c.warningAccent,
+                      ),
+                      const SizedBox(width: AppSpace.md),
+                      Expanded(child: BodyText(f, key: const Key('delivery-fixed'))),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The member's state under their name, so without repeating it where the shared wording would.
+  static String? _why(MemberDelivery m) {
+    const String off = 'Their phone may be off or the app closed.';
+    final DateTime? at = m.lastItemAt;
+    return switch (m.reason) {
+      DeliveryReason.quiet when at != null => 'No encrypted update since ${deliveryTimeLabel(at)}. $off',
+      DeliveryReason.quiet => 'No encrypted update lately. $off',
+      DeliveryReason.neverSent => 'No encrypted update yet. $off',
+      _ => describeMemberDelivery(m),
+    };
+  }
+
   Widget _memberRow(MemberDelivery m) {
-    final String? why = describeMemberDelivery(m);
+    final DsColors c = DsColors.of(context);
+    final String? why = _why(m);
     final String? advice = deliveryAdvice(m);
     final String last = m.lastItemAt == null ? 'No encrypted update received yet' : 'Last encrypted update: ${deliveryTimeLabel(m.lastItemAt!)}';
-    return Padding(
+    return Row(
       key: Key('delivery-member-${m.userId}'),
-      padding: const EdgeInsets.only(bottom: AppSpace.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Text(m.name, style: AppType.body.copyWith(fontWeight: FontWeight.w600)),
-          Text(why ?? 'Sending normally', style: AppType.body),
-          Text(last, style: AppType.secondary),
-          if (advice != null) Text(advice, style: AppType.secondary),
-        ],
-      ),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        DsAvatar(name: m.name, id: m.userId, size: 40),
+        const SizedBox(width: AppSpace.md),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(m.name, style: AppType.body.copyWith(height: AppType.normalLine, color: c.text)),
+              const SizedBox(height: AppSpace.xxs),
+              Text(
+                why ?? 'Sending normally',
+                style: AppType.text.copyWith(height: 1.45, color: why == null ? c.accentInk : c.warningAccent),
+              ),
+              const SizedBox(height: AppSpace.xxs),
+              Text(last, style: AppType.helper.copyWith(height: AppType.normalLine, color: c.muted)),
+              if (advice != null) ...<Widget>[
+                const SizedBox(height: 6),
+                BodyText(advice, size: 13),
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

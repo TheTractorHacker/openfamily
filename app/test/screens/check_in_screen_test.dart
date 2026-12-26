@@ -53,12 +53,12 @@ void main() {
     await tester.pumpWidget(_app());
     await tester.pumpAndSettle();
     expect(find.text('Name your current location'), findsOneWidget);
-    expect(find.text('Nearby locations'), findsOneWidget);
+    expect(find.text('Or tap a nearby place to send it now'), findsOneWidget);
     expect(find.text('Far Gym'), findsNothing);
     expect(tester.getTopLeft(find.text('Home')).dy,
         lessThan(tester.getTopLeft(find.text('School')).dy));
-    expect(find.byIcon(Icons.home_outlined), findsOneWidget);
-    expect(find.byIcon(Icons.place_outlined), findsWidgets);
+    expect(find.byIcon(OrbIcons.homeDoor), findsOneWidget);
+    expect(find.byIcon(OrbIcons.pin), findsWidgets);
   });
 
   testWidgets('tapping a row sends the place name and coordinates',
@@ -87,7 +87,7 @@ void main() {
       (WidgetTester tester) async {
     await tester.pumpWidget(_app(places: () async => <Place>[]));
     await tester.pumpAndSettle();
-    expect(find.text('Nearby locations'), findsNothing);
+    expect(find.text('Or tap a nearby place to send it now'), findsNothing);
     expect(find.textContaining('No saved places'), findsOneWidget);
     expect(find.byType(TextField), findsOneWidget);
   });
@@ -101,6 +101,8 @@ void main() {
     }));
     await tester.pumpAndSettle();
     expect(find.textContaining('Could not load'), findsOneWidget);
+    await tester.ensureVisible(find.text('Try again'));
+    await tester.pump();
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
     expect(find.text('Home'), findsOneWidget);
@@ -123,6 +125,8 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(_app(theme: buildDarkTheme(), scale: 2));
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.scrollUntilVisible(find.text('Home'), 200, scrollable: find.byType(Scrollable).first);
     expect(tester.takeException(), isNull);
     expect(find.text('Home'), findsOneWidget);
   });
