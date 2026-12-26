@@ -7,6 +7,7 @@ import 'package:openfamily/services/place_alert_rules_service.dart';
 import 'package:openfamily/services/speed_units.dart';
 import 'package:openfamily/services/weekly_summary_service.dart';
 import 'package:openfamily/theme/app_theme.dart';
+import 'package:openfamily/widgets/ds/ds.dart';
 import 'package:openfamily/widgets/person_panel.dart';
 
 class _Alerts implements MemberPlaceAlertsApi {
@@ -77,7 +78,6 @@ Future<void> _pump(
       body: PersonPanel(
         member: m,
         controller: ScrollController(),
-        onClose: () {},
         selfId: selfId,
         myPosition: me,
         onMessage: onMessage,
@@ -102,7 +102,7 @@ void main() {
   testWidgets('shows name, last updated and no banner when fresh', (t) async {
     await _pump(t, _m(seen: _now.subtract(const Duration(minutes: 5))));
     expect(find.byKey(const Key('person_name')), findsOneWidget);
-    expect(find.text('Last updated 5 min ago'), findsOneWidget);
+    expect(find.text('Updated 5 min ago · Battery 50%'), findsOneWidget);
     expect(find.byKey(const Key('person_stale_banner')), findsNothing);
   });
 
@@ -115,7 +115,7 @@ void main() {
             seen: _now.subtract(const Duration(hours: 1))));
     expect(find.byKey(const Key('person_stale_banner')), findsOneWidget);
     expect(find.text('Sam’s location isn’t updating'), findsOneWidget);
-    expect(find.text('Last updated 1 hr. ago'), findsOneWidget);
+    expect(find.text('Updated 1 h ago · Battery 50%'), findsOneWidget);
   });
 
   testWidgets('stale banner offers one tap to ask the phone to update',
@@ -136,10 +136,10 @@ void main() {
       (t) async {
     final _Alerts a = _Alerts(on: true);
     await _pump(t, _m(), alerts: a);
-    Switch sw() =>
-        t.widget<Switch>(find.byKey(const Key('person_place_alerts_switch')));
+    DsToggle sw() =>
+        t.widget<DsToggle>(find.byKey(const Key('person_place_alerts_switch')));
     expect(sw().value, isTrue);
-    expect(find.text('if Sam leaves or arrives'), findsOneWidget);
+    expect(find.text('Tell me when Sam arrives or leaves'), findsOneWidget);
     expect(find.byKey(const Key('person_customize_places')), findsOneWidget);
 
     await t.tap(find.byKey(const Key('person_place_alerts_switch')));
@@ -155,7 +155,7 @@ void main() {
     await t.tap(find.byKey(const Key('person_place_alerts_switch')));
     await t.pumpAndSettle();
     expect(
-        t.widget<Switch>(find.byKey(const Key('person_place_alerts_switch'))).value,
+        t.widget<DsToggle>(find.byKey(const Key('person_place_alerts_switch'))).value,
         isTrue);
     expect(find.text('Could not save that. Try again.'), findsOneWidget);
   });
@@ -188,17 +188,17 @@ void main() {
     expect(
         find.descendant(
             of: find.byKey(const Key('person_metric_speeding')),
-            matching: find.byIcon(Icons.trending_up)),
+            matching: find.byIcon(OrbIcons.arrowUp)),
         findsOneWidget);
     expect(
         find.descendant(
             of: find.byKey(const Key('person_metric_accel')),
-            matching: find.byIcon(Icons.trending_down)),
+            matching: find.byIcon(OrbIcons.arrowDown)),
         findsOneWidget);
     expect(
         find.descendant(
             of: find.byKey(const Key('person_metric_braking')),
-            matching: find.byIcon(Icons.arrow_right_alt)),
+            matching: find.byIcon(OrbIcons.minus)),
         findsOneWidget);
     expect(find.text('Since Mon, Nov 2'), findsOneWidget);
     expect(find.text('4 drives · 10 mi'), findsOneWidget);

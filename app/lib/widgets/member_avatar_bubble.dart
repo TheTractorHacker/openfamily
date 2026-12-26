@@ -16,8 +16,9 @@ import 'movement_icon.dart';
 
 /// A circular avatar bubble pinned to a member's location on the map.
 ///
-/// The bubble is a circular photo avatar (or initials fallback) with a colored
-/// identity ring around it. Movement is a small circular glyph on the ring
+/// The bubble is a circular photo avatar (or one letter on the person's colour) in a white
+/// ring; you are a little bigger, in a soft halo. A phone that is not reporting normally has
+/// its status colour as the ring. Movement is a small circular glyph on the ring
 /// (icon only — never a card covering the face). Driving speed hangs *below*
 /// the pin as a caption, matching the web map. A "location error" state adds
 /// a red exclamation-mark badge. Tapping the bubble opens the member's details.
@@ -26,20 +27,24 @@ class MemberAvatarBubble extends StatelessWidget {
     super.key,
     required this.member,
     this.onTap,
-    this.radius = 22,
+    this.radius = 23,
+    this.selected = false,
   });
 
   final Member member;
   final VoidCallback? onTap;
 
-  /// Radius of the avatar circle in logical pixels.
+  /// Radius of the avatar circle in logical pixels, without its 3 dp ring and padding.
   final double radius;
+
+  /// This person's view is open: a slightly bigger circle, without your own halo.
+  final bool selected;
 
   /// Marker width — wide enough for a 3-digit speed caption ("128 mph").
   static const double markerWidth = 76;
 
   /// Height of the avatar box (circle + glyph overflow).
-  static const double avatarBox = 58;
+  static const double avatarBox = 60;
 
   /// Extra height hanging under the avatar for the speed caption.
   static const double speedCaptionH = 22;
@@ -68,6 +73,8 @@ class MemberAvatarBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final String tooltip = _tooltip();
     final Size size = markerSizeFor(member);
+    final bool normal = member.status == MemberStatus.normal;
+    final double circle = radius * 2 + (selected ? 9 : member.isSelf ? 14 : 6);
 
     return Tooltip(
       message: tooltip,
@@ -89,17 +96,39 @@ class MemberAvatarBubble extends StatelessWidget {
                   height: avatarBox,
                   child: Center(
                     child: SizedBox(
-                      width: radius * 2 + 14,
-                      height: radius * 2 + 14,
+                      width: circle,
+                      height: circle,
                       child: Stack(
                         clipBehavior: Clip.none,
                         alignment: Alignment.center,
                         children: [
+                          if (member.isSelf && !selected)
+                            Positioned(
+                              left: -12,
+                              top: -12,
+                              right: -12,
+                              bottom: -12,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: DsColors.of(context).text.withValues(alpha: 0.08),
+                                ),
+                              ),
+                            ),
                           StatusAvatar(
                             member: member,
-                            size: radius * 2 + 6,
+                            size: circle,
+                            plain: true,
+                            ring: 3,
+                            ringColor: normal ? null : member.status.color,
+                            fontSize: selected ? 19 : member.isSelf ? 18 : 16,
                           ),
-                          if (member.showsMovementBadge)
+                          if (member.status == MemberStatus.error)
+                            Positioned(top: -3, right: -3, child: _ErrorBadge(size: circle)),
+                          // The caption below says the speed; being somewhere needs no badge.
+                          if (member.showsMovementBadge &&
+                              !member.hasDrivingSpeed &&
+                              member.movement != MovementType.home)
                             Positioned(
                               right: -2,
                               bottom: -2,
@@ -556,14 +585,6 @@ class _CountBadge extends StatelessWidget {
   }
 }
 
-/// Colors shared by the circular movement glyph and the speed caption.
-/// Matches web `--status-orange-*` / `--accent-ink` / `--surface`.
-const Color _badgeFill = Colors.white;
-const Color _badgeBorder = Color(0x22000000);
-const Color _speedingFill = Color(0xFFFFF2DD);
-const Color _speedingInk = Color(0xFF9A5800);
-const Color _speedingBorder = Color(0xFFF6E0B8);
-
 /// Small circular bolt on the avatar ring (bottom-left, opposite the movement
 /// glyph): the member's phone is charging. Same chip style as the movement
 /// glyph so the pin stays calm.
@@ -580,8 +601,8 @@ class ChargingBadge extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: _badgeFill,
-        border: Border.all(color: _badgeBorder),
+        color: DsColors.of(context).card,
+        border: Border.all(color: DsColors.of(context).borderStrong),
         boxShadow: PerfProfile.current.reduceEffects
             ? null
             : const [BoxShadow(color: Color(0x22000000), blurRadius: 3)],
@@ -590,7 +611,7 @@ class ChargingBadge extends StatelessWidget {
         child: Icon(
           Icons.bolt,
           size: size * 0.7,
-          color: AppColors.statusGreen,
+          color: DsColors.of(context).success,
         ),
       ),
     );
@@ -615,15 +636,14 @@ class _MovementGlyphBadge extends StatelessWidget {
   }
 
   Widget _glyph(BuildContext context, bool speeding) {
+    final DsColors c = DsColors.of(context);
     return Container(
       width: 20,
       height: 20,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: speeding ? _speedingFill : _badgeFill,
-        border: Border.all(
-          color: speeding ? _speedingBorder : _badgeBorder,
-        ),
+        color: speeding ? c.warningSoft : c.card,
+        border: Border.all(color: speeding ? c.warningBorder : c.borderStrong),
         boxShadow: PerfProfile.current.reduceEffects
             ? null
             : const [BoxShadow(color: Color(0x22000000), blurRadius: 3)],
@@ -632,7 +652,7 @@ class _MovementGlyphBadge extends StatelessWidget {
         child: MovementIcon(
           movement: member.movement,
           size: 12,
-          color: speeding ? _speedingInk : readableInk(BrandTheme.of(context).accentInk, _badgeFill),
+          color: speeding ? c.warningText : c.text,
         ),
       ),
     );
@@ -656,20 +676,23 @@ class _SpeedCaption extends StatelessWidget {
         final DrivingView view = member.drivingView(liveSpeedMps: liveMps);
         final double? mps = view.speedMps;
         final bool speeding = isSpeedingMps(mps);
-        final Color ink = speeding ? _speedingInk : readableInk(BrandTheme.of(context).accentInk, _badgeFill);
+        final DsColors c = DsColors.of(context);
+        final Color ink = speeding ? c.warningText : c.text;
         return Container(
           padding: const EdgeInsets.fromLTRB(7, 2, 7, 2),
           decoration: BoxDecoration(
-            color: speeding ? _speedingFill : _badgeFill,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: speeding ? _speedingBorder : _badgeBorder,
-            ),
+            color: speeding ? c.warningSoft : c.card,
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+            border: Border.all(color: speeding ? c.warningBorder : c.borderStrong),
             boxShadow: PerfProfile.current.reduceEffects
                 ? null
                 : const [BoxShadow(color: Color(0x22000000), blurRadius: 3)],
           ),
           child: Text.rich(
+            maxLines: 1,
+            softWrap: false,
+            // It hangs in a fixed map marker; the People list says the same at full size.
+            textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.2),
             TextSpan(
               children: [
                 TextSpan(

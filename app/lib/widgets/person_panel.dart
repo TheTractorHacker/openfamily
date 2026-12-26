@@ -20,18 +20,16 @@ import '../services/speed_units.dart';
 import '../services/weekly_summary_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/member_status.dart';
+import '../utils/person_lines.dart';
+import 'ago_text.dart';
 import 'ds/ds.dart';
 import 'live_speed.dart';
+import 'map_strip.dart';
+import 'member_avatar_bubble.dart';
 
-/// Life360-style "Last updated now" / "1 hr. ago" caption.
-String lastUpdatedLabel(DateTime? seen, DateTime now) {
-  if (seen == null) return 'No location yet';
-  final Duration d = now.difference(seen);
-  if (d.inMinutes < 1) return 'Last updated now';
-  if (d.inMinutes < 60) return 'Last updated ${d.inMinutes} min ago';
-  if (d.inHours < 24) return 'Last updated ${d.inHours} hr. ago';
-  return 'Last updated ${d.inDays} d ago';
-}
+/// "Updated now" / "Updated 2 min ago", the age of the last report.
+String lastUpdatedLabel(DateTime? seen, DateTime now) =>
+    seen == null ? 'No location yet' : 'Updated ${agoLabel(seen, now)}';
 
 /// "Since Mon, Nov 2": the Monday that starts [now]'s week.
 String weekSinceLabel(DateTime now) {
@@ -48,15 +46,15 @@ String weekSinceLabel(DateTime now) {
 }
 
 /// The full person view shown when someone is tapped on the map or in the
-/// People list. It is the body of the map's draggable sheet: header, a
-/// "location isn't updating" banner, the per-person place-alert switch, this
-/// week's driving, today's places and trips, and a docked row of actions.
+/// People list. It is the body of the map's draggable sheet: who and where, the
+/// actions (directions, call, message, history), the per-person place-alert switch,
+/// today's places and drives, then this week's driving and the way to their trips and
+/// profile. The way back floats over the map (see `LocationTabView`).
 class PersonPanel extends StatefulWidget {
   const PersonPanel({
     super.key,
     required this.member,
     required this.controller,
-    required this.onClose,
     this.selfId,
     this.myPosition,
     this.handle = true,
@@ -72,7 +70,6 @@ class PersonPanel extends StatefulWidget {
 
   final Member member;
   final ScrollController controller;
-  final VoidCallback onClose;
 
   /// The signed-in user; their own panel hides the person-to-person actions.
   final String? selfId;
@@ -100,6 +97,7 @@ class PersonPanel extends StatefulWidget {
 class _PersonPanelState extends State<PersonPanel> {
   bool? _alertsOn;
   bool _alertsBusy = false;
+  bool _alertsFailed = false;
 
   WeeklyMember? _week;
   bool _weekFailed = false;
@@ -124,6 +122,7 @@ class _PersonPanelState extends State<PersonPanel> {
     super.didUpdateWidget(old);
     if (old.member.id != widget.member.id) {
       _alertsOn = null;
+      _alertsFailed = false;
       _week = null;
       _weekFailed = false;
       _day = null;
@@ -147,7 +146,8 @@ class _PersonPanelState extends State<PersonPanel> {
           await (widget.alerts ?? ApiMemberPlaceAlerts.instance).enabled(id);
       if (mounted && id == _id) setState(() => _alertsOn = v);
     } catch (_) {
-      // Leave the switch unknown (disabled) rather than guessing.
+      // Leave the switch unknown (disabled) rather than guessing, and say so.
+      if (mounted && id == _id) setState(() => _alertsFailed = true);
     }
   }
 
@@ -259,166 +259,185 @@ class _PersonPanelState extends State<PersonPanel> {
   @override
   Widget build(BuildContext context) {
     final Member m = widget.member;
-    final BrandTheme brand = BrandTheme.of(context);
     final bool stale = m.status == MemberStatus.stopped && m.position != null;
-    final List<Widget> actions = _actions(context);
-    return Stack(
-      children: <Widget>[
-        CustomScrollView(
-          controller: widget.controller,
-          slivers: <Widget>[
-            SliverToBoxAdapter(
-              child: Column(
-                children: <Widget>[
-                  if (widget.handle)
-                    const DsDragHandle()
-                  else
-                    SizedBox(height: widget.topInset),
-                  _header(context),
-                ],
-              ),
-            ),
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
-              sliver: SliverList(
-                delegate: SliverChildListDelegate(<Widget>[
-                  if (stale)
-                    _StaleBanner(
-                        name: m.name,
-                        busy: _requesting,
-                        onAsk: _requestUpdate),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                        AppSpace.xs, AppSpace.sm, 0, AppSpace.md),
-                    child: Semantics(
-                      header: true,
-                      child: Text(m.displayName,
-                          key: const Key('person_name'),
-                          style: AppType.title
-                              .copyWith(fontSize: 28, fontWeight: FontWeight.w800)),
-                    ),
-                  ),
-                  _statusLine(context),
-                  if (!_isSelf) ...<Widget>[
-                    const SizedBox(height: AppSpace.md),
-                    _alertsCard(context),
-                  ],
-                  const SizedBox(height: AppSpace.md),
-                  _driveCard(context),
-                  const SizedBox(height: AppSpace.md),
-                  _todayCard(context),
-                  SizedBox(
-                    height: 96 + MediaQuery.paddingOf(context).bottom,
-                  ),
-                ]),
-              ),
-            ),
-          ],
+    return CustomScrollView(
+      controller: widget.controller,
+      slivers: <Widget>[
+        SliverToBoxAdapter(
+          child: widget.handle ? const DsDragHandle() : SizedBox(height: widget.topInset),
         ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: <Color>[brand.sheet.withValues(alpha: 0), brand.sheet],
-              ),
-            ),
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(
-                AppSpace.lg,
-                AppSpace.lg,
-                AppSpace.lg,
-                AppSpace.md + MediaQuery.paddingOf(context).bottom,
-              ),
-              child: SingleChildScrollView(
-                key: const Key('person_actions'),
-                scrollDirection: Axis.horizontal,
-                clipBehavior: Clip.none,
-                child: Row(
-                  children: <Widget>[
-                    for (final Widget a in actions)
-                      Padding(
-                        padding: const EdgeInsets.only(right: AppSpace.sm),
-                        child: a,
-                      ),
-                  ],
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(AppSpace.lg, 2, AppSpace.lg, DsSheetScaffold.bottomPadding(context)),
+          sliver: SliverList(
+            delegate: SliverChildListDelegate(<Widget>[
+              _header(context),
+              if (stale) ...<Widget>[
+                const SizedBox(height: AppSpace.s14),
+                MapStrip(
+                  key: const Key('person_stale_banner'),
+                  message: '${m.name}’s location isn’t updating',
+                  actionLabel: _requesting ? 'Asking…' : 'Ask to update',
+                  actionKey: const Key('person_stale_ask'),
+                  onAction: _requesting ? null : _requestUpdate,
                 ),
-              ),
-            ),
+              ],
+              const SizedBox(height: AppSpace.s14),
+              _actions(context),
+              if (!_isSelf) ...<Widget>[
+                const SizedBox(height: AppSpace.s14),
+                _alertsCard(context),
+              ],
+              const SizedBox(height: AppSpace.s14 + AppSpace.xs),
+              _today(context),
+              const SizedBox(height: AppSpace.xl),
+              _weekCard(context),
+              const SizedBox(height: AppSpace.xl),
+              _more(context),
+            ]),
           ),
         ),
       ],
     );
   }
 
-  List<Widget> _actions(BuildContext context) {
+  // ---- who and where ------------------------------------------------------
+
+  Widget _header(BuildContext context) {
+    final Member m = widget.member;
+    final DsColors c = DsColors.of(context);
+    final TextStyle meta = AppType.helper.copyWith(height: AppType.normalLine, color: c.muted);
+    String updated(DateTime now) => m.position == null && m.lastSeen == null
+        ? (DeliveryHints.hintFor(m.id) ?? lastUpdatedLabel(null, now))
+        : dsMeta(<String?>[
+            lastUpdatedLabel(m.lastSeen?.toLocal(), now),
+            if (m.batteryPercent > 0) 'Battery ${m.batteryPercent}%',
+            if (m.showsCharging) 'Charging',
+          ]);
+    final Widget words = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Semantics(
+          header: true,
+          child: Text(
+            m.displayName,
+            key: const Key('person_name'),
+            style: AppType.title.copyWith(height: AppType.normalLine, color: c.text),
+          ),
+        ),
+        _statusLine(context),
+        MinuteBuilder(
+          builder: (BuildContext _, DateTime now) =>
+              Text(updated(widget.now ?? now), key: const Key('person_last_updated'), style: meta),
+        ),
+      ],
+    );
+    final bool large = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.3;
+    final Widget? refresh = _isSelf
+        ? null
+        : DsPillButton.small(
+            label: _requesting ? 'Asking…' : 'Refresh',
+            padding: 15,
+            semanticLabel: 'Ask ${m.name} to update their location',
+            onPressed: _requesting ? null : _requestUpdate,
+          );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            StatusAvatar(member: m, size: 52, plain: true, fontSize: 20),
+            const SizedBox(width: AppSpace.md),
+            Expanded(child: words),
+            if (refresh != null && !large) ...<Widget>[const SizedBox(width: AppSpace.md), refresh],
+          ],
+        ),
+        // At large text the words need the whole line.
+        if (refresh != null && large) ...<Widget>[const SizedBox(height: AppSpace.sm), refresh],
+      ],
+    );
+  }
+
+  Widget _statusLine(BuildContext context) {
+    final Member m = widget.member;
+    final DsColors c = DsColors.of(context);
+    Widget line(double? mps, UnitSystem units) => Text(
+          personSentence(m, speedMps: mps, units: units),
+          key: const Key('person_status_line'),
+          style: AppType.text.copyWith(height: AppType.normalLine, color: c.textSecondary),
+        );
+    if (m.movement != MovementType.car) {
+      return line(null, UnitPreferenceService.units.value);
+    }
+    return LiveSpeedBuilder(
+      member: m,
+      builder: (BuildContext _, double? mps, UnitSystem u) => line(mps, u),
+    );
+  }
+
+  // ---- actions ------------------------------------------------------------
+
+  Widget _actions(BuildContext context) {
     final Member m = widget.member;
     final double? dist = _distanceM;
     final String? phone = m.phone;
-    return <Widget>[
-      if (dist != null)
+    final List<Widget> tiles = <Widget>[
+      if (!_isSelf && m.position != null)
         ValueListenableBuilder<UnitSystem>(
           valueListenable: UnitPreferenceService.units,
-          builder: (BuildContext _, UnitSystem u, __) => DsPillButton(
-            label: u.formatDistance(dist),
-            icon: Icons.directions_outlined,
-            style: DsPillStyle.tonal,
-            floating: true,
-            semanticLabel: '${m.name} is ${u.formatDistance(dist)} from you. '
-                'Get directions',
-            onPressed: m.position == null ? null : _directions,
+          builder: (BuildContext _, UnitSystem u, __) => _ActionTile(
+            label: 'Directions',
+            icon: OrbIcons.directions,
+            primary: true,
+            semanticLabel: dist == null
+                ? 'Directions to ${m.name}'
+                : '${m.name} is ${u.formatDistance(dist)} from you. Get directions',
+            onTap: _directions,
           ),
-        )
-      else if (!_isSelf && m.position != null)
-        DsPillButton(
-          label: 'Directions',
-          icon: Icons.directions_outlined,
-          style: DsPillStyle.tonal,
-          floating: true,
-          onPressed: _directions,
         ),
       if (!_isSelf && phone != null)
-        DsPillButton(
+        _ActionTile(
           label: 'Call',
-          icon: Icons.call_outlined,
-          style: DsPillStyle.tonal,
-          floating: true,
+          icon: OrbIcons.call,
           semanticLabel: 'Call ${m.name}',
-          onPressed: () =>
-              _launch(Uri(scheme: 'tel', path: phone), 'Could not open the dialer.'),
+          onTap: () => _launch(Uri(scheme: 'tel', path: phone), 'Could not open the dialer.'),
         ),
       if (!_isSelf && (widget.onMessage != null || phone != null))
-        DsPillButton(
+        _ActionTile(
           label: 'Message',
-          icon: Icons.chat_bubble_outline,
-          style: DsPillStyle.tonal,
-          floating: true,
+          icon: OrbIcons.chat,
           semanticLabel: 'Message ${m.name}',
-          onPressed: widget.onMessage ??
-              () => _launch(
-                  Uri(scheme: 'sms', path: phone), 'Could not open messages.'),
+          onTap: widget.onMessage ??
+              () => _launch(Uri(scheme: 'sms', path: phone), 'Could not open messages.'),
         ),
-      if (!_isSelf)
-        DsPillButton(
-          label: _requesting ? 'Requesting…' : 'Check in',
-          icon: Icons.my_location,
-          style: DsPillStyle.tonal,
-          floating: true,
-          semanticLabel: 'Request a fresh location from ${m.name}',
-          onPressed: _requesting ? null : _requestUpdate,
-        ),
-      DsPillButton(
+      _ActionTile(
         label: 'History',
-        icon: Icons.history,
-        style: DsPillStyle.tonal,
-        floating: true,
-        onPressed: () => openDailyHistory(context, m),
+        icon: OrbIcons.clock,
+        semanticLabel: 'Daily history of ${m.name}',
+        onTap: () => openDailyHistory(context, m),
       ),
     ];
+    // One row of equal tiles; two per row at large text, where the words no longer fit.
+    final bool large = MediaQuery.textScalerOf(context).scale(16) > 16 * 1.3;
+    final int perRow = large ? 2 : tiles.length;
+    return Column(
+      key: const Key('person_actions'),
+      children: <Widget>[
+        for (int i = 0; i < tiles.length; i += perRow) ...<Widget>[
+          if (i > 0) const SizedBox(height: AppSpace.sm),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                for (int k = i; k < i + perRow && k < tiles.length; k++) ...<Widget>[
+                  if (k > i) const SizedBox(width: AppSpace.sm),
+                  Expanded(child: tiles[k]),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
   }
 
   void _directions() {
@@ -431,241 +450,49 @@ class _PersonPanelState extends State<PersonPanel> {
     );
   }
 
-  Widget _header(BuildContext context) {
-    final Member m = widget.member;
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(AppSpace.xs, 0, AppSpace.xs, 0),
-      child: Row(
-        children: <Widget>[
-          IconButton(
-            key: const Key('person_close'),
-            tooltip: 'Back to the family list',
-            onPressed: widget.onClose,
-            constraints:
-                const BoxConstraints(minWidth: kMinTarget, minHeight: kMinTarget),
-            icon: const Icon(Icons.arrow_back),
-          ),
-          Expanded(
-            child: Text(
-              m.position == null && m.lastSeen == null
-                  ? (DeliveryHints.hintFor(m.id) ?? lastUpdatedLabel(null, _now))
-                  : lastUpdatedLabel(m.lastSeen?.toLocal(), _now),
-              key: const Key('person_last_updated'),
-              style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
-            ),
-          ),
-          if (!_isSelf)
-            IconButton(
-              tooltip: 'Ask ${m.name} to update their location',
-              onPressed: _requesting ? null : _requestUpdate,
-              constraints: const BoxConstraints(
-                  minWidth: kMinTarget, minHeight: kMinTarget),
-              icon: const Icon(Icons.sync),
-            ),
-          PopupMenuButton<String>(
-            key: const Key('person_more'),
-            tooltip: 'More about ${m.name}',
-            onSelected: (String v) {
-              switch (v) {
-                case 'trips':
-                  _push(TripsScreen(member: m));
-                case 'profile':
-                  _push(MemberProfileScreen(member: m, selfUserId: widget.selfId));
-              }
-            },
-            itemBuilder: (BuildContext _) => const <PopupMenuEntry<String>>[
-              PopupMenuItem<String>(value: 'trips', child: Text('Trips')),
-              PopupMenuItem<String>(
-                  value: 'profile', child: Text('Profile and settings')),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _statusLine(BuildContext context) {
-    final Member m = widget.member;
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    Widget line(double? mps, UnitSystem units) => Padding(
-          padding: const EdgeInsets.only(left: AppSpace.xs),
-          child: Text(
-            memberStatusLine(m, speedMps: mps, units: units),
-            key: const Key('person_status_line'),
-            style: AppType.body.copyWith(color: cs.onSurfaceVariant),
-          ),
-        );
-    if (m.movement != MovementType.car) {
-      return line(null, UnitPreferenceService.units.value);
-    }
-    return LiveSpeedBuilder(
-      member: m,
-      builder: (BuildContext _, double? mps, UnitSystem u) => line(mps, u),
-    );
-  }
-
   // ---- place alerts switch ------------------------------------------------
 
   Widget _alertsCard(BuildContext context) {
     final Member m = widget.member;
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final BrandTheme brand = BrandTheme.of(context);
-    return _Card(
-      child: Column(
-        children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.all(AppSpace.lg),
-            child: Row(
-              children: <Widget>[
-                Container(
-                  width: 52,
-                  height: 52,
-                  decoration: BoxDecoration(
-                    color: brand.accent.withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(AppRadius.md),
-                  ),
-                  child: Icon(Icons.notifications_none, color: brand.accentInk),
-                ),
-                const SizedBox(width: AppSpace.lg),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text('Get Place Alerts',
-                          style: AppType.headline
-                              .copyWith(fontWeight: FontWeight.w800)),
-                      Text('if ${m.name} leaves or arrives',
-                          style: AppType.secondary
-                              .copyWith(color: cs.onSurfaceVariant)),
-                    ],
-                  ),
-                ),
-                Switch(
-                  key: const Key('person_place_alerts_switch'),
-                  value: _alertsOn ?? true,
-                  onChanged: (_alertsOn == null || _alertsBusy) ? null : _setAlerts,
-                ),
-              ],
-            ),
-          ),
-          if (_alertsOn == true)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Padding(
-                padding: const EdgeInsets.only(
-                    left: AppSpace.sm, bottom: AppSpace.xs),
-                child: TextButton(
-                  key: const Key('person_customize_places'),
-                  onPressed: () => _push(PlaceAlertRulesScreen(
-                      memberId: m.id, memberName: m.name)),
-                  child: const Text('Customize by place'),
-                ),
-              ),
-            ),
-        ],
+    final DsColors c = DsColors.of(context);
+    final ValueChanged<bool>? change = (_alertsOn == null || _alertsBusy) ? null : _setAlerts;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: c.border),
       ),
-    );
-  }
-
-  // ---- weekly drives ------------------------------------------------------
-
-  Widget _driveCard(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final WeeklyMember? w = _week;
-    final bool tracked = w != null;
-    Widget row(String key, String label, IconData icon, Color color,
-            int? cur, int? prev) =>
-        _MetricRow(
-          key: Key('person_metric_$key'),
-          label: label,
-          icon: icon,
-          color: color,
-          current: cur,
-          previous: prev,
-        );
-    return _Card(
       child: Padding(
-        padding: const EdgeInsets.all(AppSpace.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 15),
+        child: Row(
           children: <Widget>[
-            Row(
-              children: <Widget>[
-                Icon(Icons.assignment_outlined, size: 40, color: cs.primary),
-                const SizedBox(width: AppSpace.lg),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text('Check out this week’s drives',
-                          style: AppType.headline
-                              .copyWith(fontWeight: FontWeight.w800)),
-                      const SizedBox(height: AppSpace.xxs),
-                      Text(weekSinceLabel(_now),
-                          style: AppType.secondary
-                              .copyWith(color: cs.onSurfaceVariant)),
-                    ],
-                  ),
+            Expanded(
+              // The switch says the same words.
+              child: ExcludeSemantics(
+                excluding: !_alertsFailed,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      'Place alerts',
+                      style: AppType.body.copyWith(fontSize: 14, height: AppType.normalLine, color: c.text),
+                    ),
+                    Text(
+                      _alertsFailed
+                          ? 'Could not load this setting. Open ${m.name} again to retry.'
+                          : 'Tell me when ${m.name} arrives or leaves',
+                      style: AppType.helper.copyWith(height: AppType.normalLine, color: c.muted),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
-            if (tracked && w.current.drives > 0)
-              ValueListenableBuilder<UnitSystem>(
-                valueListenable: UnitPreferenceService.units,
-                builder: (BuildContext _, UnitSystem u, __) => Padding(
-                  padding: const EdgeInsets.only(top: AppSpace.sm),
-                  child: Text(
-                    '${w.current.drives} ${w.current.drives == 1 ? 'drive' : 'drives'}'
-                    ' · ${u.formatDistance(w.current.distanceM)}',
-                    key: const Key('person_week_totals'),
-                    style: AppType.secondary.copyWith(color: cs.onSurfaceVariant),
-                  ),
-                ),
-              ),
-            const SizedBox(height: AppSpace.md),
-            row('speeding', 'Speeding', Icons.speed, const Color(0xFFF7776B),
-                w?.current.speeding, w?.previous.speeding),
-            row('distracted', 'Distracted', Icons.phone_android,
-                const Color(0xFF6FD3F2), w?.current.phoneUse, w?.previous.phoneUse),
-            row('accel', 'Rapid Accel', Icons.bolt, const Color(0xFFF08BE8),
-                w?.current.rapidAccel, w?.previous.rapidAccel),
-            row('braking', 'Hard Braking', Icons.front_hand_outlined,
-                const Color(0xFFF5D547), w?.current.hardBrake, w?.previous.hardBrake),
-            if (_weekFailed)
-              Padding(
-                padding: const EdgeInsets.only(top: AppSpace.sm),
-                child: Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Text('Couldn’t load this week’s drives.',
-                          style: AppType.secondary
-                              .copyWith(color: cs.onSurfaceVariant)),
-                    ),
-                    TextButton(onPressed: _loadWeek, child: const Text('Retry')),
-                  ],
-                ),
-              ),
-            const SizedBox(height: AppSpace.sm),
-            InkWell(
-              key: const Key('person_open_weekly'),
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              onTap: () => _push(WeeklySummaryScreen(
-                  api: widget.weekly, selfId: widget.selfId)),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: kMinTarget),
-                child: Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Text('Weekly drive report',
-                          style: AppType.body.copyWith(
-                              color: BrandTheme.of(context).accentInk,
-                              fontWeight: FontWeight.w600)),
-                    ),
-                    const Icon(Icons.chevron_right),
-                  ],
-                ),
-              ),
+            const SizedBox(width: AppSpace.md),
+            DsToggle(
+              key: const Key('person_place_alerts_switch'),
+              // Unknown reads as on (the default) but cannot be moved; a failed load is off and says so.
+              value: _alertsOn ?? !_alertsFailed,
+              semanticLabel: 'Place alerts. Tell me when ${m.name} arrives or leaves',
+              onChanged: change,
             ),
           ],
         ),
@@ -675,9 +502,9 @@ class _PersonPanelState extends State<PersonPanel> {
 
   // ---- today --------------------------------------------------------------
 
-  Widget _todayCard(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final Member m = widget.member;
+  Widget _today(BuildContext context) {
+    final DsColors c = DsColors.of(context);
+    final TextStyle plain = AppType.secondary.copyWith(height: AppType.normalLine, color: c.muted);
     Widget body;
     if (_dayLoading) {
       body = const Padding(
@@ -685,154 +512,258 @@ class _PersonPanelState extends State<PersonPanel> {
         child: Center(child: CircularProgressIndicator()),
       );
     } else if (_dayError != null) {
-      body = Row(
-        children: <Widget>[
-          Expanded(
-            child: Text('Couldn’t load today.',
-                style: AppType.body.copyWith(color: cs.onSurfaceVariant)),
-          ),
-          TextButton(onPressed: _loadDay, child: const Text('Retry')),
-        ],
+      body = Padding(
+        padding: const EdgeInsets.only(top: AppSpace.sm),
+        child: MapStrip(message: 'Couldn’t load today.', actionLabel: 'Retry', onAction: _loadDay),
       );
     } else {
-      final List<DayTrip> trips = _day?.trips ?? const <DayTrip>[];
-      final List<HistoryVisit> places = _day?.places ?? const <HistoryVisit>[];
-      if (trips.isEmpty && places.isEmpty) {
-        body = Text('No places or trips yet today.',
-            key: const Key('person_today_empty'),
-            style: AppType.body.copyWith(color: cs.onSurfaceVariant));
+      final List<_Moment> moments = _moments();
+      if (moments.isEmpty) {
+        body = Padding(
+          padding: const EdgeInsets.only(top: AppSpace.s10),
+          child: Text('No places or trips yet today.', key: const Key('person_today_empty'), style: plain),
+        );
       } else {
         body = ValueListenableBuilder<UnitSystem>(
           valueListenable: UnitPreferenceService.units,
-          builder: (BuildContext _, UnitSystem u, __) => Column(
-            children: <Widget>[
-              for (final HistoryVisit v in places)
-                _TodayRow(
-                  icon: Icons.place_outlined,
-                  title: v.placeName,
-                  detail: _visitSpan(v),
-                  onTap: () => openDailyHistory(context, m),
-                ),
-              for (final DayTrip d in trips)
-                _TodayRow(
-                  icon: d.trip.mode == TripMode.driving
-                      ? Icons.directions_car_outlined
-                      : Icons.directions_walk,
-                  title: '${d.fromName ?? 'Start'} to ${d.toName ?? 'End'}',
-                  detail: '${formatClock(d.trip.startedAt.toLocal())}'
-                      ' · ${u.formatDistance(d.trip.distanceM)}'
-                      ' · ${formatTripDuration(d.trip.duration)}',
-                  onTap: () => _push(TripDetailScreen(trip: d.trip)),
-                ),
-            ],
-          ),
+          builder: (BuildContext context, UnitSystem u, __) {
+            final double timeWidth = _widest(context, <String>[for (final _Moment x in moments) x.time], plain);
+            return Column(
+              children: <Widget>[
+                for (final _Moment x in moments) _TodayRow(moment: x, units: u, timeWidth: timeWidth),
+              ],
+            );
+          },
         );
       }
     }
-    return _Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpace.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            InkWell(
-              key: const Key('person_today_header'),
-              borderRadius: BorderRadius.circular(AppRadius.md),
-              onTap: () => openDailyHistory(context, m),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: kMinTarget),
-                child: Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Text('Today',
-                          style: AppType.headline
-                              .copyWith(fontWeight: FontWeight.w800)),
-                    ),
-                    Text('Daily history',
-                        style: AppType.secondary.copyWith(
-                            color: BrandTheme.of(context).accentInk)),
-                    const Icon(Icons.chevron_right),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: AppSpace.xs),
-            body,
-          ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Semantics(
+          header: true,
+          child: Text(
+            'Today',
+            style: AppType.body.copyWith(fontSize: 14, height: AppType.normalLine, color: c.text),
+          ),
         ),
-      ),
+        const SizedBox(height: 1),
+        body,
+      ],
     );
   }
 
-  String _visitSpan(HistoryVisit v) {
-    final String a = formatClock(v.arrivedAt.toLocal());
-    final bool open = v.departedAt.isAfter(_now.subtract(const Duration(minutes: 5)));
-    return open ? 'Since $a' : '$a - ${formatClock(v.departedAt.toLocal())}';
-  }
-}
-
-class _Card extends StatelessWidget {
-  const _Card({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        boxShadow: const <BoxShadow>[
-          BoxShadow(
-              color: Color(0x14000000), blurRadius: 12, offset: Offset(0, 3)),
-        ],
-      ),
-      child: child,
-    );
-  }
-}
-
-class _StaleBanner extends StatelessWidget {
-  const _StaleBanner({required this.name, required this.onAsk, this.busy = false});
-
-  final String name;
-  final bool busy;
-  final VoidCallback onAsk;
-
-  @override
-  Widget build(BuildContext context) {
-    const Color ink = Color(0xFF6B1A0B);
-    return Semantics(
-      container: true,
-      child: Container(
-        key: const Key('person_stale_banner'),
-        constraints: const BoxConstraints(minHeight: kMinTarget),
-        padding: const EdgeInsets.symmetric(
-            horizontal: AppSpace.lg, vertical: AppSpace.md),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFFF6DD),
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          border: Border.all(color: const Color(0xFFE8D5B8), width: 1.5),
+  /// Places and trips of the day as one line of events, newest first.
+  List<_Moment> _moments() {
+    final DateTime dayStart = DateTime(_now.year, _now.month, _now.day);
+    final List<_Moment> out = <_Moment>[
+      for (final HistoryVisit v in _day?.places ?? const <HistoryVisit>[])
+        _Moment(
+          at: v.arrivedAt.toLocal(),
+          time: v.arrivedAt.toLocal().isAfter(dayStart) ? formatClock(v.arrivedAt.toLocal()) : 'overnight',
+          title: (UnitSystem _) => v.placeName,
+          detail: (UnitSystem _) => _stillThere(v) ? 'Still there' : 'Left at ${formatClock(v.departedAt.toLocal())}',
+          kind: _stillThere(v) ? _MomentKind.here : _MomentKind.past,
+          onTap: () => openDailyHistory(context, widget.member),
         ),
-        child: Row(
+      for (final DayTrip d in _day?.trips ?? const <DayTrip>[])
+        _Moment(
+          at: d.trip.startedAt.toLocal(),
+          time: formatClock(d.trip.startedAt.toLocal()),
+          title: (UnitSystem u) => '${_tripWord(d.trip.mode)} · ${u.formatDistance(d.trip.distanceM)}',
+          detail: (UnitSystem u) => <String>[
+            formatTripDuration(d.trip.duration),
+            if (d.trip.maxSpeedMps > 0) 'top speed ${u.formatSpeed(d.trip.maxSpeedMps)}',
+          ].join(', '),
+          extra: 'From ${d.fromName ?? 'the start'} to ${d.toName ?? 'the end'}',
+          kind: _MomentKind.trip,
+          onTap: () => _push(TripDetailScreen(trip: d.trip)),
+        ),
+    ]..sort((_Moment a, _Moment b) => b.at.compareTo(a.at));
+    return out;
+  }
+
+  static String _tripWord(TripMode m) => switch (m) {
+        TripMode.driving => 'Drive',
+        TripMode.walking => 'Walk',
+        TripMode.other => 'Trip',
+      };
+
+  /// Only the latest visit can still be going on.
+  bool _stillThere(HistoryVisit v) =>
+      identical(v, _day!.places.last) && v.departedAt.isAfter(_now.subtract(const Duration(minutes: 5)));
+
+  /// The times start on one edge, right after the widest one is measured.
+  static double _widest(BuildContext context, List<String> words, TextStyle style) {
+    double w = 0;
+    for (final String s in words) {
+      final TextPainter p = TextPainter(
+        text: TextSpan(text: s, style: style),
+        textDirection: TextDirection.ltr,
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      if (p.width > w) w = p.width;
+      p.dispose();
+    }
+    return w.ceilToDouble();
+  }
+
+  // ---- this week ----------------------------------------------------------
+
+  Widget _weekCard(BuildContext context) {
+    final WeeklyMember? w = _week;
+    final DsColors c = DsColors.of(context);
+    Widget row(String key, String label, IconData icon, int? cur, int? prev) =>
+        _MetricRow(key: Key('person_metric_$key'), label: label, icon: icon, current: cur, previous: prev);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
           children: <Widget>[
-            const Icon(Icons.location_off_outlined, color: ink),
-            const SizedBox(width: AppSpace.md),
             Expanded(
-              child: Text(
-                '$name’s location isn’t updating',
-                style: AppType.body
-                    .copyWith(color: ink, fontWeight: FontWeight.w700),
+              child: Semantics(
+                header: true,
+                child: Text('This week’s drives', style: AppType.label.copyWith(color: c.muted)),
               ),
             ),
-            TextButton(
-              key: const Key('person_stale_ask'),
-              onPressed: busy ? null : onAsk,
-              style: TextButton.styleFrom(foregroundColor: ink),
-              child: Text(busy ? 'Asking…' : 'Ask to update'),
+            Text(weekSinceLabel(_now), style: AppType.helper.copyWith(color: c.muted)),
+          ],
+        ),
+        const SizedBox(height: AppSpace.sm),
+        DsRowGroup(
+          nested: true,
+          children: <Widget>[
+            row('speeding', 'Speeding', OrbIcons.gauge, w?.current.speeding, w?.previous.speeding),
+            row('distracted', 'Distracted', OrbIcons.devices, w?.current.phoneUse, w?.previous.phoneUse),
+            row('accel', 'Rapid acceleration', OrbIcons.bolt, w?.current.rapidAccel, w?.previous.rapidAccel),
+            row('braking', 'Hard braking', OrbIcons.octagonAlert, w?.current.hardBrake, w?.previous.hardBrake),
+            ValueListenableBuilder<UnitSystem>(
+              valueListenable: UnitPreferenceService.units,
+              builder: (BuildContext _, UnitSystem u, __) => DsListRow(
+                key: const Key('person_open_weekly'),
+                title: 'Weekly drive report',
+                subtitle: w != null && w.current.drives > 0
+                    ? '${w.current.drives} ${w.current.drives == 1 ? 'drive' : 'drives'}'
+                        ' · ${u.formatDistance(w.current.distanceM)}'
+                    : null,
+                leading: const DsIconTile(OrbIcons.chart),
+                chevron: true,
+                onTap: () => _push(WeeklySummaryScreen(api: widget.weekly, selfId: widget.selfId)),
+              ),
             ),
           ],
+        ),
+        if (_weekFailed) ...<Widget>[
+          const SizedBox(height: AppSpace.sm),
+          MapStrip(message: 'Couldn’t load this week’s drives.', actionLabel: 'Retry', onAction: _loadWeek),
+        ],
+      ],
+    );
+  }
+
+  // ---- the rest -----------------------------------------------------------
+
+  Widget _more(BuildContext context) {
+    final Member m = widget.member;
+    final double? dist = _distanceM;
+    return DsRowGroup(
+      nested: true,
+      children: <Widget>[
+        if (dist != null)
+          ValueListenableBuilder<UnitSystem>(
+            valueListenable: UnitPreferenceService.units,
+            builder: (BuildContext _, UnitSystem u, __) => DsListRow(
+              key: const Key('person_distance'),
+              title: 'Distance from you',
+              leading: const DsIconTile(OrbIcons.route),
+              value: u.formatDistance(dist),
+            ),
+          ),
+        if (_alertsOn == true && !_isSelf)
+          DsListRow(
+            key: const Key('person_customize_places'),
+            title: 'Place alerts by place',
+            leading: const DsIconTile(OrbIcons.bell),
+            chevron: true,
+            onTap: () => _push(PlaceAlertRulesScreen(memberId: m.id, memberName: m.name)),
+          ),
+        DsListRow(
+          key: const Key('person_open_trips'),
+          title: 'Trips',
+          leading: const DsIconTile(OrbIcons.car),
+          chevron: true,
+          onTap: () => _push(TripsScreen(member: m)),
+        ),
+        DsListRow(
+          key: const Key('person_open_profile'),
+          title: 'Profile and settings',
+          leading: const DsIconTile(OrbIcons.person),
+          chevron: true,
+          onTap: () => _push(MemberProfileScreen(member: m, selfUserId: widget.selfId)),
+        ),
+      ],
+    );
+  }
+}
+
+/// One of the equal tiles under the name: icon over a 12 dp word, 64 dp tall.
+class _ActionTile extends StatelessWidget {
+  const _ActionTile({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+    this.primary = false,
+    this.semanticLabel,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback onTap;
+  final bool primary;
+  final String? semanticLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
+    final Color ink = primary ? c.onAccent : c.text;
+    final BorderRadius corners = BorderRadius.circular(AppRadius.button);
+    return Semantics(
+      button: true,
+      label: semanticLabel ?? label,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: Material(
+        color: primary ? c.accent : c.raised,
+        shape: RoundedRectangleBorder(
+          borderRadius: corners,
+          side: primary ? BorderSide.none : BorderSide(color: c.borderStrong),
+        ),
+        child: InkWell(
+          borderRadius: corners,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 64),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: AppSpace.sm),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: <Widget>[
+                  Icon(icon, size: 20, color: ink),
+                  const SizedBox(height: 6),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppType.helper.copyWith(
+                      height: AppType.normalLine,
+                      fontWeight: FontWeight.w600,
+                      color: ink,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -844,14 +775,12 @@ class _MetricRow extends StatelessWidget {
     super.key,
     required this.label,
     required this.icon,
-    required this.color,
     required this.current,
     required this.previous,
   });
 
   final String label;
   final IconData icon;
-  final Color color;
 
   /// Null when the metric is not tracked (e.g. phone use not opted in).
   final int? current;
@@ -859,114 +788,118 @@ class _MetricRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final int? c = current;
+    final DsColors c = DsColors.of(context);
+    final int? n = current;
     final int p = previous ?? 0;
     // More risky events than last week is worse (red up); fewer is better.
-    final IconData arrow;
-    final Color arrowColor;
-    final String trend;
-    if (c == null || c == p) {
-      arrow = Icons.arrow_right_alt;
-      arrowColor = cs.onSurface;
-      trend = 'same as last week';
-    } else if (c > p) {
-      arrow = Icons.trending_up;
-      arrowColor = AppColors.statusRed;
-      trend = 'up from last week';
-    } else {
-      arrow = Icons.trending_down;
-      arrowColor = AppColors.statusGreen;
-      trend = 'down from last week';
-    }
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpace.sm),
-      child: Semantics(
-        label: '$label ${c ?? 'not tracked'}, $trend',
-        excludeSemantics: true,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 52),
-          padding: const EdgeInsets.symmetric(
-              horizontal: AppSpace.sm, vertical: AppSpace.xs),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppRadius.lg),
-            border: Border.all(color: cs.outlineVariant),
-          ),
-          child: Row(
-            children: <Widget>[
-              CircleAvatar(
-                radius: 16,
-                backgroundColor: color,
-                child: Icon(icon, size: 18, color: Colors.black87),
-              ),
-              const SizedBox(width: AppSpace.md),
-              Expanded(child: Text(label, style: AppType.body)),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpace.md, vertical: AppSpace.xs),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerHighest.withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(AppRadius.lg),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Text(c?.toString() ?? '–',
-                        key: const Key('metric_count'),
-                        style: AppType.body
-                            .copyWith(fontWeight: FontWeight.w800)),
-                    const SizedBox(width: AppSpace.sm),
-                    Icon(arrow, color: arrowColor),
-                  ],
-                ),
-              ),
-            ],
-          ),
+    final (IconData arrow, Color arrowColor, String trend) = n == null || n == p
+        ? (OrbIcons.minus, c.muted, 'same as last week')
+        : n > p
+            ? (OrbIcons.arrowUp, c.dangerAccent, 'up from last week')
+            : (OrbIcons.arrowDown, c.success, 'down from last week');
+    return Semantics(
+      label: '$label ${n ?? 'not tracked'}, $trend',
+      excludeSemantics: true,
+      child: DsListRow(
+        title: label,
+        leading: DsIconTile(icon),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              n?.toString() ?? '–',
+              key: const Key('metric_count'),
+              style: AppType.body.copyWith(color: n == null ? c.muted : c.text),
+            ),
+            const SizedBox(width: AppSpace.sm),
+            Icon(arrow, size: 16, color: arrowColor),
+          ],
         ),
       ),
     );
   }
 }
 
-class _TodayRow extends StatelessWidget {
-  const _TodayRow({
-    required this.icon,
+enum _MomentKind { here, trip, past }
+
+/// One line of "Today".
+class _Moment {
+  const _Moment({
+    required this.at,
+    required this.time,
     required this.title,
     required this.detail,
+    required this.kind,
     required this.onTap,
+    this.extra,
   });
 
-  final IconData icon;
-  final String title;
-  final String detail;
+  final DateTime at;
+  final String time;
+  final String Function(UnitSystem u) title;
+  final String Function(UnitSystem u) detail;
+
+  /// Said by screen readers only.
+  final String? extra;
+  final _MomentKind kind;
   final VoidCallback onTap;
+}
+
+class _TodayRow extends StatelessWidget {
+  const _TodayRow({required this.moment, required this.units, required this.timeWidth});
+
+  final _Moment moment;
+  final UnitSystem units;
+  final double timeWidth;
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(AppRadius.md),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: kMinTarget),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: AppSpace.xs),
-          child: Row(
-            children: <Widget>[
-              Icon(icon, color: cs.onSurfaceVariant),
-              const SizedBox(width: AppSpace.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(title, style: AppType.body),
-                    Text(detail,
-                        style: AppType.secondary
-                            .copyWith(color: cs.onSurfaceVariant)),
-                  ],
+    final DsColors c = DsColors.of(context);
+    final _Moment m = moment;
+    final TextStyle plain = AppType.secondary.copyWith(height: AppType.normalLine, color: c.muted);
+    final bool trip = m.kind == _MomentKind.trip;
+    return Semantics(
+      button: true,
+      label: '${m.time}: ${m.title(units)}. ${m.detail(units)}${m.extra == null ? '' : '. ${m.extra}'}',
+      excludeSemantics: true,
+      onTap: m.onTap,
+      child: InkWell(
+        onTap: m.onTap,
+        borderRadius: BorderRadius.circular(AppRadius.sm),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 50),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 9),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Container(
+                  width: 10,
+                  height: 10,
+                  margin: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: switch (m.kind) {
+                      _MomentKind.here => c.accentInk,
+                      _MomentKind.trip => c.infoAccent,
+                      _MomentKind.past => c.faint,
+                    },
+                    borderRadius: BorderRadius.circular(trip ? 3 : AppRadius.pill),
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(width: AppSpace.s10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(m.title(units), style: plain.copyWith(fontWeight: FontWeight.w600, color: c.text)),
+                      Text(m.detail(units), style: plain),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppSpace.s10),
+                SizedBox(width: timeWidth, child: Text(m.time, style: plain)),
+              ],
+            ),
           ),
         ),
       ),

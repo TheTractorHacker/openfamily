@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../models/circle.dart';
 import '../models/member.dart';
 import '../utils/family_pulse.dart';
+import '../utils/person_lines.dart';
 import '../models/place.dart';
 import '../screens/chat_screen.dart';
 import '../services/person_launcher.dart';
@@ -15,9 +16,10 @@ import '../services/member_day_service.dart';
 import 'person_panel.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
 import '../theme/app_theme.dart';
+import 'ago_text.dart';
 import 'attention_center.dart';
+import 'map_strip.dart';
 import 'private_circle_widgets.dart';
-import '../utils/member_status.dart';
 import '../services/perf/perf_monitor.dart';
 import 'ds/ds.dart';
 import '../services/driving_presence.dart';
@@ -42,6 +44,29 @@ class LocationTabView extends StatefulWidget {
   /// whether a sheet covers the lower map.
   static bool isTwoPaneSize(Size s) =>
       s.width >= 720 || (s.width > s.height * 1.2 && s.width >= 560);
+
+  /// The sheet as the tab opens: handle, actions, People / Places and three rows (mockup:
+  /// 359 of 771 dp). A short screen or large text caps it at half the tab.
+  static const double _restPx = 359;
+
+  /// The sheet with a person open: the map keeps the top third (mockup: 576 of 844 dp).
+  static const double personFraction = 576 / 844;
+
+  /// Resting height of the sheet as a fraction of a tab body of [height].
+  static double restFraction(double height, double textScale) =>
+      (_restPx * textScale.clamp(1.0, 2.0) / height).clamp(0.2, 0.5);
+
+  /// How much of the map's lower part the sheet covers, in dp (0 beside a panel).
+  static double sheetCover(Size body, double textScale, {bool person = false}) => isTwoPaneSize(body)
+      ? 0
+      : body.height * (person ? personFraction : restFraction(body.height, textScale));
+
+  /// Where the floating top row starts: 48 dp as in the mockup, or 8 dp under a taller status
+  /// bar. Short windows only keep clear of the bar.
+  static double topInset(BuildContext context) {
+    final double safe = MediaQuery.paddingOf(context).top;
+    return MediaQuery.sizeOf(context).height < 560 ? safe + AppSpace.sm : math.max(48, safe + AppSpace.sm);
+  }
 
   const LocationTabView({
     super.key,
@@ -165,7 +190,7 @@ class LocationTabView extends StatefulWidget {
   final VoidCallback? onJoinCircle;
   final VoidCallback? onOpenPlaces;
 
-  /// Floating chip under the top row (the map's "Following" pill).
+  /// Notices under the top row; with a person open, what sits next to the back button.
   final Widget? topOverlay;
 
   @override
@@ -173,9 +198,8 @@ class LocationTabView extends StatefulWidget {
 }
 
 class _LocationTabViewState extends State<LocationTabView> {
-  /// Sheet heights, as fractions of the tab body.
-  static const double _peekPx = 188;
-  static const double _half = 0.5;
+  /// The smallest sheet: handle, actions, People / Places and one row.
+  static const double _peekPx = 194;
 
   final DraggableScrollableController _sheet = DraggableScrollableController();
 
@@ -211,7 +235,7 @@ class _LocationTabViewState extends State<LocationTabView> {
     if (widget.circles != old.circles || widget.selectedCircleId != old.selectedCircleId) _circlesTick.value++;
     if (widget.personId != old.personId) {
       _selectedId = widget.personId;
-      if (_selectedId != null) _openSheetFor();
+      _selectedId != null ? _openSheetFor() : _restSheet();
     }
     if (_soloOpened || !_isSolo) return;
     _soloOpened = true;
@@ -235,6 +259,7 @@ class _LocationTabViewState extends State<LocationTabView> {
   @override
   void dispose() {
     _circlesTick.dispose();
+    _circlesOpen.dispose();
     _sheet.dispose();
     _panelScroll.dispose();
     _extent.dispose();
@@ -254,20 +279,51 @@ class _LocationTabViewState extends State<LocationTabView> {
   void _closePerson() {
     setState(() => _selectedId = null);
     widget.onClosePerson?.call();
+    _restSheet();
+  }
+
+  /// The person left the roster (another circle, removed): their view has nothing to show.
+  void _closeLater() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _selectedId != null && _personMember() == null) _closePerson();
+    });
+  }
+
+  /// The system back button closes the person view first. Another tab on top handles its own back.
+  void _onBack(bool didPop, Object? _) {
+    if (didPop || _selectedId == null) return;
+    if (TickerMode.getValuesNotifier(context).value.enabled) _closePerson();
   }
 
   /// Lifts the sheet so the person's card is readable with the map above it.
   void _openSheetFor() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_sheet.isAttached) return;
-      if (_sheet.size >= 0.55) return;
+      if (_sheet.size >= LocationTabView.personFraction) return;
       _sheet.animateTo(
-        0.6,
+        math.min(LocationTabView.personFraction, _full),
         duration: const Duration(milliseconds: 280),
         curve: Curves.easeOutCubic,
       );
     });
   }
+
+  /// Back to the People list: the sheet returns to its resting height.
+  void _restSheet() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _selectedId != null || !_sheet.isAttached) return;
+      if (_sheet.size <= _rest) return;
+      _sheet.animateTo(
+        _rest,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  /// Resting and fully open heights of this layout, as fractions (set in build).
+  double _rest = 0.5;
+  double _full = 0.9;
 
   Member? _personMember() {
     final String? id = _selectedId;
@@ -303,139 +359,152 @@ class _LocationTabViewState extends State<LocationTabView> {
         ));
   }
 
-  void _showCircles() {
-    final BrandTheme brand = BrandTheme.of(context);
+  /// The pill's chevron points up while the sheet is open.
+  final ValueNotifier<bool> _circlesOpen = ValueNotifier<bool>(false);
+
+  Future<void> _showCircles() async {
     widget.onRefreshCircles?.call();
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (BuildContext ctx) {
-        // Rebuilt whenever the refreshed list arrives while the sheet is open.
-        return ValueListenableBuilder<int>(
-          valueListenable: _circlesTick,
-          builder: (BuildContext ctx, int _, Widget? __) {
-        final List<Circle> circles = widget.circles;
-        return SafeArea(
-          child: DsSheetScaffold(
-            title: 'Your circles',
-            // The page gutter (16 dp, 12 narrow), like the lists in the app's pages.
-            gutter: DsRowScope.insetFor(ctx),
-            child: DsRowScope(
-              inset: DsRowScope.insetFor(ctx),
-              child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  if (circles.isEmpty)
-                    DsListRow(
-                      title: widget.circleName,
-                      leading: DsListRow.iconTile(ctx, Icons.groups_outlined),
-                      trailing: _shownCheck(brand),
-                      onTap: () => Navigator.of(ctx).pop(),
-                    ),
-                  if (circles.length > 1 && widget.onSelectCircle != null)
-                    DsListRow(
-                      title: 'All circles',
-                      subtitle: 'Everyone from every circle',
-                      leading: DsListRow.iconTile(ctx, Icons.public),
-                      trailing: widget.selectedCircleId == 'all'
-                          ? _shownCheck(brand)
-                          : null,
-                      onTap: () {
-                        Navigator.of(ctx).pop();
-                        widget.onSelectCircle?.call('all');
-                      },
-                    ),
-                  for (final Circle c in circles)
-                    DsListRow(
-                      title: c.name,
-                      // Facts only; the check says "shown on the map", and the
-                      // map header badge is the one place for Private + server.
-                      subtitle: dsMeta(<String?>[
-                        '${c.memberCount} '
-                            '${c.memberCount == 1 ? 'person' : 'people'}',
-                        if (c.isAdmin) 'Admin',
-                        if (!c.sharingEnabled) 'Sharing paused',
-                      ]),
-                      leading: _circleLeading(ctx, c),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          if (_isActive(c)) _shownCheck(brand),
-                          if (widget.onOpenCircle != null)
-                            // The (i) glyph lines up with the chevrons of the
-                            // action rows under it (its 48 dp box overhangs the
-                            // row's side padding by 12 dp).
-                            Transform.translate(
-                              offset: const Offset(12, 0),
-                              child: IconButton(
-                                key: ValueKey<String>('circle-info-${c.id}'),
-                                tooltip: 'Open details for ${c.name}',
-                                constraints: const BoxConstraints(
-                                  minWidth: kMinTarget,
-                                  minHeight: kMinTarget,
-                                ),
-                                icon: const Icon(Icons.info_outline),
-                                onPressed: () {
-                                  Navigator.of(ctx).pop();
-                                  widget.onOpenCircle!.call(c);
-                                },
-                              ),
-                            ),
-                        ],
-                      ),
-                      chevron: !_isActive(c) &&
-                          widget.onSelectCircle == null &&
-                          widget.onOpenCircle == null,
-                      onTap: () {
-                        Navigator.of(ctx).pop();
-                        if (widget.onSelectCircle != null) {
-                          widget.onSelectCircle!.call(c.id);
-                        } else if (!_isActive(c)) {
-                          widget.onOpenCircle?.call(c);
-                        }
-                      },
-                    ),
-                  // Actions: the same row as a circle, under a hairline.
-                  if (circles.isNotEmpty || widget.onOpenCircle != null)
-                    Divider(
-                      height: 1,
-                      indent: DsRowScope.insetFor(ctx),
-                      endIndent: DsRowScope.insetFor(ctx),
-                    ),
-                  if (_activeCircle != null && widget.onOpenCircle != null)
-                    DsListRow(
-                      title: 'Details for ${_activeCircle!.name}',
-                      leading: DsListRow.iconTile(
-                        ctx,
-                        Icons.manage_accounts_outlined,
-                      ),
-                      chevron: true,
-                      onTap: () {
-                        Navigator.of(ctx).pop();
-                        widget.onOpenCircle!.call(_activeCircle!);
-                      },
-                    ),
-                  DsListRow(
-                    title: 'Create or join a circle',
-                    leading: DsListRow.iconTile(ctx, Icons.add),
-                    chevron: true,
-                    onTap: () {
-                      Navigator.of(ctx).pop();
-                      widget.onManageCircles?.call();
-                    },
-                  ),
-                  const SizedBox(height: AppSpace.sm),
-                ],
+    _circlesOpen.value = true;
+    await showDsSheet<void>(
+      context,
+      // Rebuilt whenever the refreshed list arrives while the sheet is open.
+      builder: (BuildContext ctx) => ValueListenableBuilder<int>(
+        valueListenable: _circlesTick,
+        builder: (BuildContext ctx, int _, Widget? __) => _circlesSheet(ctx),
+      ),
+    );
+    if (mounted) _circlesOpen.value = false;
+  }
+
+  Widget _circlesSheet(BuildContext ctx) {
+    final DsColors c = DsColors.of(ctx);
+    final List<Circle> circles = widget.circles;
+    return DsSheet(
+      title: 'Your circles',
+      children: <Widget>[
+        Text(
+          'Choose who the map shows.',
+          style: AppType.secondary.copyWith(height: 19 / 13, color: c.muted),
+        ),
+        DsRowGroup(
+          nested: true,
+          metrics: DsRowMetrics.roomy,
+          children: <Widget>[
+            if (circles.isEmpty)
+              DsListRow(
+                title: widget.circleName,
+                leading: const DsIconTile(OrbIcons.people, tone: DsTileTone.accent),
+                trailing: _shownCheck(c),
+                onTap: () => Navigator.of(ctx).pop(),
               ),
+            if (circles.length > 1 && widget.onSelectCircle != null)
+              DsListRow(
+                title: 'All circles',
+                subtitle: 'Everyone from every circle',
+                leading: DsIconTile(
+                  OrbIcons.globe,
+                  tone: widget.selectedCircleId == 'all' ? DsTileTone.accent : DsTileTone.neutral,
+                ),
+                trailing: widget.selectedCircleId == 'all' ? _shownCheck(c) : null,
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  widget.onSelectCircle?.call('all');
+                },
+              ),
+            for (final Circle x in circles) _circleRow(ctx, c, x),
+          ],
+        ),
+        DsRowGroup(
+          nested: true,
+          metrics: DsRowMetrics.roomy,
+          children: <Widget>[
+            if (_activeCircle != null && widget.onOpenCircle != null)
+              DsListRow(
+                title: 'Details for ${_activeCircle!.name}',
+                leading: const DsIconTile(OrbIcons.gear),
+                chevron: true,
+                onTap: () {
+                  final Circle active = _activeCircle!;
+                  Navigator.of(ctx).pop();
+                  widget.onOpenCircle!.call(active);
+                },
+              ),
+            DsListRow(
+              title: 'Create or join a circle',
+              leading: const DsIconTile(OrbIcons.plus),
+              chevron: true,
+              onTap: () {
+                Navigator.of(ctx).pop();
+                widget.onManageCircles?.call();
+              },
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _circleRow(BuildContext ctx, DsColors c, Circle x) {
+    final bool active = _isActive(x);
+    final Widget row = DsListRow(
+      title: x.name,
+      subtitle: dsMeta(<String?>[
+        '${x.memberCount} ${x.memberCount == 1 ? 'person' : 'people'}',
+        if (x.isAdmin) 'Admin',
+        if (!x.sharingEnabled) 'Sharing paused',
+        if (active) 'On the map now',
+      ]),
+      leading: _circleLeading(c, x, active),
+      trailing: active || widget.onOpenCircle != null
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (active) _shownCheck(c),
+                if (active && widget.onOpenCircle != null) const SizedBox(width: AppSpace.md),
+                // Room for the (i), which lies over the row.
+                if (widget.onOpenCircle != null) const SizedBox(width: 34, height: 44),
+              ],
+            )
+          : null,
+      chevron: !active && widget.onSelectCircle == null && widget.onOpenCircle == null,
+      onTap: () {
+        Navigator.of(ctx).pop();
+        if (widget.onSelectCircle != null) {
+          widget.onSelectCircle!.call(x.id);
+        } else if (!active) {
+          widget.onOpenCircle?.call(x);
+        }
+      },
+    );
+    if (widget.onOpenCircle == null) return row;
+    return Stack(
+      children: <Widget>[
+        row,
+        // Lines up with the chevrons of the card below, with its full 48 dp to tap.
+        PositionedDirectional(
+          end: 5,
+          top: 0,
+          bottom: 0,
+          width: 48,
+          child: Center(
+            child: SizedBox.square(
+              dimension: 48,
+              child: Center(
+                child: DsIconButton(
+                  key: ValueKey<String>('circle-info-${x.id}'),
+                  plain: true,
+                  icon: OrbIcons.info,
+                  tooltip: 'More about ${x.name}',
+                  onPressed: () {
+                    Navigator.of(ctx).pop();
+                    widget.onOpenCircle!.call(x);
+                  },
+                ),
               ),
             ),
           ),
-        );
-          },
-        );
-      },
+        ),
+      ],
     );
   }
 
@@ -459,84 +528,94 @@ class _LocationTabViewState extends State<LocationTabView> {
   }
 
   /// The trailing check of the circle shown on the map.
-  Widget _shownCheck(BrandTheme brand) => Icon(
-        Icons.check,
-        color: brand.accentInk,
+  Widget _shownCheck(DsColors c) => Icon(
+        OrbIcons.checkW22,
+        size: 20,
+        color: c.accentInk,
         semanticLabel: 'Shown on the map',
       );
 
-  Widget _circleLeading(BuildContext ctx, Circle c) {
-    final String? icon = c.icon;
-    if (icon == null) return DsListRow.iconTile(ctx, Icons.groups_outlined);
-    return SizedBox(
-      width: 40,
-      height: 40,
-      child: Center(child: Text(icon, style: const TextStyle(fontSize: 24))),
+  Widget _circleLeading(DsColors c, Circle x, bool active) {
+    final String? icon = x.icon;
+    if (icon == null) {
+      return DsIconTile(OrbIcons.people, tone: active ? DsTileTone.accent : DsTileTone.neutral);
+    }
+    return Container(
+      width: 36,
+      height: 36,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: active ? c.accentSoft : c.raised,
+        borderRadius: BorderRadius.circular(AppRadius.tile),
+      ),
+      child: Text(icon, textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: 18)),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     PerfMonitor.instance.countBuild('LocationTabView');
-    final BrandTheme brand = BrandTheme.of(context);
-    return Scaffold(
-      resizeToAvoidBottomInset: false,
-      body: LayoutBuilder(
-        builder: (BuildContext context, BoxConstraints box) {
-          if (isTwoPane(box)) return _buildTwoPane(context, box);
-          final double h = box.maxHeight;
-          final double minSize = (_peekPx / h).clamp(0.12, 0.4);
-          // Leave the top row (settings / circle pill) visible when fully open.
-          final double full = (1 - (MediaQuery.paddingOf(context).top + 72) / h)
-              .clamp(0.5, 0.92);
-          _soloTarget = math.min(0.6, full);
-          final double textScale = MediaQuery.textScalerOf(
-            context,
-          ).scale(1).clamp(1.0, 2.0);
-          // Capped so the docked buttons stay below the map centre at huge text.
-          final double peek = (minSize * textScale).clamp(minSize, math.max(minSize, 0.38));
-          return Stack(
-            children: <Widget>[
-              Positioned.fill(child: _map),
-              _buildTop(context),
-              _buildFloating(context, h, peek),
-              _buildSpeedChip(context, h, peek),
-              NotificationListener<DraggableScrollableNotification>(
-                onNotification: (DraggableScrollableNotification n) {
-                  _extent.value = n.extent;
-                  return false;
-                },
-                child: DraggableScrollableSheet(
-                  controller: _sheet,
-                  initialChildSize: _isSolo ? math.max(peek, _soloTarget) : peek,
-                  minChildSize: peek,
-                  maxChildSize: full,
-                  snap: true,
-                  snapSizes: <double>[if (peek < _half - 0.05) _half],
-                  builder: (BuildContext ctx, ScrollController sc) {
-                    return DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: brand.sheet,
-                        borderRadius: AppRadius.sheet,
-                        boxShadow: const <BoxShadow>[
-                          BoxShadow(
-                            color: Color(0x40000000),
-                            blurRadius: 16,
-                            offset: Offset(0, -2),
-                          ),
-                        ],
-                      ),
-                      child: ClipRRect(
-                        borderRadius: AppRadius.sheet,
-                        child: _buildSheetBody(ctx, sc),
-                      ),
-                    );
+    final DsColors c = DsColors.of(context);
+    return PopScope<Object?>(
+      canPop: _selectedId == null,
+      onPopInvokedWithResult: _onBack,
+      child: Scaffold(
+        resizeToAvoidBottomInset: false,
+        body: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints box) {
+            if (isTwoPane(box)) return _buildTwoPane(context, box);
+            final double h = box.maxHeight;
+            final double textScale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 2.0);
+            final double minSize = (_peekPx / h).clamp(0.12, 0.4);
+            // Capped so a peeking sheet leaves most of the map at huge text.
+            final double peek = (minSize * textScale).clamp(minSize, math.max(minSize, 0.38));
+            // The top row (settings, circle, back) stays visible when fully open.
+            _full = (1 - (LocationTabView.topInset(context) + 46 + AppSpace.md) / h).clamp(0.5, 0.92);
+            _rest = math.max(peek, LocationTabView.restFraction(h, textScale));
+            _soloTarget = math.max(_rest, math.min(0.6, _full));
+            final double stop =
+                _selectedId == null ? _rest : math.min(LocationTabView.personFraction, _full);
+            return Stack(
+              children: <Widget>[
+                Positioned.fill(child: _map),
+                _buildTop(context),
+                _buildFloating(context, h, peek),
+                _buildSpeedChip(context, h, peek),
+                NotificationListener<DraggableScrollableNotification>(
+                  onNotification: (DraggableScrollableNotification n) {
+                    _extent.value = n.extent;
+                    return false;
                   },
+                  child: DraggableScrollableSheet(
+                    controller: _sheet,
+                    initialChildSize: _isSolo ? _soloTarget : _rest,
+                    minChildSize: peek,
+                    maxChildSize: _full,
+                    snap: true,
+                    snapSizes: <double>[if (stop > peek + 0.02 && stop < _full - 0.02) stop],
+                    builder: (BuildContext ctx, ScrollController sc) {
+                      return DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: AppRadius.sheet,
+                          boxShadow: c.isDark ? null : kFloatShadow,
+                        ),
+                        child: Material(
+                          color: c.card,
+                          shape: const RoundedRectangleBorder(borderRadius: AppRadius.sheet),
+                          clipBehavior: Clip.antiAlias,
+                          child: CustomPaint(
+                            foregroundPainter: _SheetEdge(c.border),
+                            child: DsSurface(child: _buildSheetBody(ctx, sc)),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                 ),
-              ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -549,7 +628,7 @@ class _LocationTabViewState extends State<LocationTabView> {
   final ScrollController _panelScroll = ScrollController();
 
   Widget _buildTwoPane(BuildContext context, BoxConstraints box) {
-    final BrandTheme brand = BrandTheme.of(context);
+    final DsColors c = DsColors.of(context);
     final double panelW = (box.maxWidth * 0.38).clamp(340.0, 440.0);
     final EdgeInsets pad = MediaQuery.paddingOf(context);
     return Row(
@@ -561,31 +640,26 @@ class _LocationTabViewState extends State<LocationTabView> {
               _buildTop(context),
               if (_selectedId == null)
                 Positioned(
-                  left: AppSpace.md,
-                  right: AppSpace.md,
+                  right: AppSpace.lg,
                   bottom: AppSpace.md + pad.bottom,
-                  child: _floatingRow(context),
+                  child: _sideButtons(),
                 ),
             ],
           ),
         ),
         SizedBox(
           width: panelW,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: brand.sheet,
-              border: Border(
-                left: BorderSide(
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                ),
-              ),
-            ),
+          child: Material(
+            color: c.card,
+            shape: Border(left: BorderSide(color: c.border)),
             // The panel is full height, so it clears the status bar itself.
-            child: _buildSheetBody(
-              context,
-              _panelScroll,
-              handle: false,
-              topInset: pad.top + AppSpace.sm,
+            child: DsSurface(
+              child: _buildSheetBody(
+                context,
+                _panelScroll,
+                handle: false,
+                topInset: pad.top + AppSpace.md,
+              ),
             ),
           ),
         ),
@@ -599,74 +673,108 @@ class _LocationTabViewState extends State<LocationTabView> {
       left: 0,
       right: 0,
       child: SafeArea(
+        top: false,
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpace.md,
-            AppSpace.sm,
-            AppSpace.md,
-            0,
-          ),
-          child: Column(
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  DsMapButton(
-                    icon: Icons.settings_outlined,
-                    tooltip: 'Settings',
-                    onPressed: widget.onOpenSettings,
-                  ),
-                  const SizedBox(width: AppSpace.sm),
-                  Expanded(
-                    child: Center(
-                      child: _CirclePill(
-                        name: widget.circleName,
-                        sharingPaused: widget.circleSharingPaused,
-                        pulse: familyPulse(
-                          widget.membersListenable?.value ?? widget.members,
-                          selfId: widget.selfId,
-                        ),
-                        onTap: _showCircles,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpace.sm),
-                  // Hidden unless something needs attention (then it adds its own gap).
-                  const AttentionButton(onMap: true),
-                  DsMapButton(
-                    icon: Icons.person_add_alt_1_outlined,
-                    tooltip: 'Invite someone',
-                    onPressed: widget.onInvite,
-                  ),
-                ],
-              ),
-              if (_activeCircle?.isPrivate == true)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpace.sm),
-                  child: PrivateCircleBadge(serverMember: _activeCircle?.e2eeServerMember == true, serverAssist: _activeCircle?.serverAssist == true),
-                ),
-              if (widget.circleSharingPaused)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpace.sm),
-                  child: _CircleSharingPausedBanner(
-                    circleName: widget.circleName,
-                    onResume: widget.onResumeCircleSharing,
-                  ),
-                ),
-              if (widget.locationOff)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpace.sm),
-                  child: _LocationOffBanner(onEnable: widget.onEnableLocation),
-                ),
-              if (widget.topOverlay != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpace.sm),
-                  child: widget.topOverlay,
-                ),
-            ],
-          ),
+          padding: EdgeInsets.fromLTRB(AppSpace.lg, LocationTabView.topInset(context), AppSpace.lg, 0),
+          child: _selectedId != null ? _personTop() : _mainTop(context),
         ),
       ),
+    );
+  }
+
+  /// With a person open only the way back stays over the map.
+  Widget _personTop() => Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          DsIconButton(
+            key: const Key('person_close'),
+            icon: OrbIcons.back,
+            tooltip: 'Back to everyone',
+            size: 46,
+            floating: true,
+            onPressed: _closePerson,
+          ),
+          const SizedBox(width: AppSpace.md),
+          Expanded(child: widget.topOverlay ?? const SizedBox.shrink()),
+        ],
+      );
+
+  Widget _mainTop(BuildContext context) {
+    final Circle? active = _activeCircle;
+    return Column(
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            DsMapButton(
+              icon: OrbIcons.sliders,
+              tooltip: 'Settings',
+              onPressed: widget.onOpenSettings,
+            ),
+            const SizedBox(width: AppSpace.md),
+            Expanded(child: Center(child: _pill())),
+            const SizedBox(width: AppSpace.md),
+            // Hidden unless something needs attention (then it adds its own gap).
+            const AttentionButton(onMap: true),
+            DsMapButton(
+              icon: OrbIcons.personAdd,
+              tooltip: 'Invite people',
+              onPressed: widget.onInvite,
+            ),
+          ],
+        ),
+        if (active?.isPrivate == true)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpace.sm),
+            child: PrivateCircleBadge(
+              serverMember: active?.e2eeServerMember == true,
+              serverAssist: active?.serverAssist == true,
+            ),
+          ),
+        if (widget.circleSharingPaused)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpace.s10),
+            child: MapStrip(
+              message: 'Sharing paused. People in ${widget.circleName} can\'t see where you are.',
+              actionLabel: 'Resume',
+              onAction: widget.onResumeCircleSharing,
+            ),
+          ),
+        if (widget.locationOff)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpace.s10),
+            child: MapStrip(
+              message: 'Location sharing is off, so your family can\'t see where you are.',
+              actionLabel: 'Enable',
+              onAction: widget.onEnableLocation,
+            ),
+          ),
+        if (widget.topOverlay != null)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpace.s10),
+            child: widget.topOverlay,
+          ),
+      ],
+    );
+  }
+
+  /// The circle switcher. Its dot follows the live roster.
+  Widget _pill() {
+    Widget pill(List<Member> ms) => ValueListenableBuilder<bool>(
+          valueListenable: _circlesOpen,
+          builder: (BuildContext _, bool open, __) => _CirclePill(
+            name: widget.circleName,
+            open: open,
+            sharingPaused: widget.circleSharingPaused,
+            pulse: familyPulse(ms, selfId: widget.selfId),
+            onTap: _showCircles,
+          ),
+        );
+    final ValueListenable<List<Member>>? live = widget.membersListenable;
+    if (live == null) return pill(widget.members);
+    return VisibleValueBuilder<List<Member>>(
+      valueListenable: live,
+      builder: (BuildContext _, List<Member> ms, __) => pill(ms),
     );
   }
 
@@ -683,32 +791,28 @@ class _LocationTabViewState extends State<LocationTabView> {
         bottom: (raw < peek ? peek : raw) * h + AppSpace.md,
         child: LiveSpeedBuilder(
           member: m,
-          builder: (BuildContext _, double? mps, UnitSystem u) {
+          builder: (BuildContext context, double? mps, UnitSystem u) {
             // The one driving rule: no chip for "Stopped", an unknown speed
             // or a car tag that no longer holds.
             final double? shown = m.drivingView(liveSpeedMps: mps).speedMps;
             if (shown == null) return const SizedBox.shrink();
+            final DsColors c = DsColors.of(context);
             return DecoratedBox(
               key: const Key('person_speed_chip'),
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.92),
-                borderRadius: BorderRadius.circular(AppRadius.lg),
-                boxShadow: const <BoxShadow>[
-                  BoxShadow(color: Color(0x33000000), blurRadius: 8),
-                ],
+                color: c.card,
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                border: Border.all(color: c.borderStrong),
+                boxShadow: kFloatShadow,
               ),
               child: Padding(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpace.md, vertical: AppSpace.sm),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpace.md, vertical: AppSpace.s10),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    const Icon(Icons.directions_car,
-                        size: 20, color: Colors.black87),
+                    Icon(OrbIcons.car, size: 20, color: c.textSecondary),
                     const SizedBox(width: AppSpace.sm),
-                    Text(u.formatSpeed(shown),
-                        style: AppType.body.copyWith(
-                            color: Colors.black87, fontWeight: FontWeight.w700)),
+                    Text(u.formatSpeed(shown), style: AppType.body.copyWith(color: c.text)),
                   ],
                 ),
               ),
@@ -721,19 +825,18 @@ class _LocationTabViewState extends State<LocationTabView> {
 
   Widget _buildFloating(BuildContext context, double h, double peek) {
     if (_selectedId != null) return const SizedBox.shrink();
-    // The row itself is built once per tab rebuild and passed as the
-    // builder's `child`, so a drag frame only repositions it.
-    final Widget row = _floatingRow(context);
+    // The buttons are built once per tab rebuild and passed as the
+    // builder's `child`, so a drag frame only repositions them.
     return ValueListenableBuilder<double>(
       valueListenable: _extent,
-      child: row,
+      child: _sideButtons(),
       builder: (BuildContext context, double raw, Widget? child) {
-        final double extent = raw < peek ? peek : raw;
+        // Before the first drag the sheet sits at its resting height.
+        final double extent = raw == 0 ? (_isSolo ? _soloTarget : _rest) : math.max(raw, peek);
         final bool visible = extent < 0.62;
         return Positioned(
-          left: AppSpace.md,
-          right: AppSpace.md,
-          bottom: extent * h + AppSpace.sm,
+          right: AppSpace.lg,
+          bottom: extent * h + AppSpace.md,
           child: IgnorePointer(
             ignoring: !visible,
             child: AnimatedOpacity(
@@ -747,74 +850,53 @@ class _LocationTabViewState extends State<LocationTabView> {
     );
   }
 
-  Widget _floatingRow(BuildContext context) {
-    // Life360-style docking: the quick actions sit at the left edge and the
-    // layers / recenter buttons at the right edge, both just above the
-    // sheet. The middle stays empty so the map's centre and markers are
-    // never covered.
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: <Widget>[
-        Expanded(
-          child: Align(
-            alignment: Alignment.bottomLeft,
-            // Scales down rather than wrapping or overflowing at large text.
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.bottomLeft,
-              child: Row(
-                key: const ValueKey<String>('map-quick-actions'),
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  _QuickAction(
-                    label: 'Check in',
-                    icon: Icons.check_circle_outline,
-                    onPressed: widget.onCheckIn,
-                  ),
-                  if (widget.onOpenSharing != null) ...<Widget>[
-                    const SizedBox(width: AppSpace.sm),
-                    _QuickAction(
-                      label: 'Share',
-                      icon: Icons.share_location,
-                      onPressed: widget.onOpenSharing,
-                      semanticLabel:
-                          'Check in, pause sharing or share live location',
-                    ),
-                  ],
-                  const SizedBox(width: AppSpace.sm),
-                  _QuickAction(
-                    label: 'SOS',
-                    icon: Icons.warning_amber_rounded,
-                    danger: true,
-                    onPressed: widget.onSos,
-                    semanticLabel: 'Send an SOS to your circle',
-                  ),
-                ],
-              ),
-            ),
+  /// Layers and recenter, just above the sheet at the right edge, so the map's centre and its
+  /// people are never covered.
+  Widget _sideButtons() => Column(
+        key: const ValueKey<String>('map-side-buttons'),
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          DsMapButton(
+            icon: widget.satellite ? OrbIcons.map : OrbIcons.layers,
+            tooltip: widget.satellite ? 'Switch to standard map' : 'Switch to satellite',
+            onPressed: widget.onToggleSatellite,
           ),
-        ),
-        const SizedBox(width: AppSpace.sm),
-        Column(
-          key: const ValueKey<String>('map-side-buttons'),
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            DsMapButton(
-              icon: widget.satellite ? Icons.map : Icons.layers,
-              tooltip: widget.satellite
-                  ? 'Switch to standard map'
-                  : 'Switch to satellite',
-              onPressed: widget.onToggleSatellite,
-            ),
-            const SizedBox(height: AppSpace.sm),
-            DsMapButton(
-              icon: Icons.my_location,
-              tooltip: 'Center on my location',
-              onPressed: widget.onLocate,
-            ),
+          const SizedBox(height: AppSpace.sm),
+          DsMapButton(
+            icon: OrbIcons.locate,
+            tooltip: 'Center on my location',
+            onPressed: widget.onLocate,
+          ),
+        ],
+      );
+
+  /// Check in, Share and SOS at the top of the sheet: on screen at every sheet height.
+  Widget _quickActions() {
+    Widget button(String label, VoidCallback? onPressed, {bool danger = false, String? semanticLabel}) => Expanded(
+          child: DsPillButton(
+            label: label,
+            onPressed: onPressed,
+            style: danger ? DsPillStyle.danger : DsPillStyle.tonal,
+            height: 44,
+            fontSize: 14,
+            padding: AppSpace.sm,
+            semanticLabel: semanticLabel,
+          ),
+        );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
+      child: Row(
+        key: const ValueKey<String>('map-quick-actions'),
+        children: <Widget>[
+          button('Check in', widget.onCheckIn),
+          if (widget.onOpenSharing != null) ...<Widget>[
+            const SizedBox(width: AppSpace.sm),
+            button('Share', widget.onOpenSharing, semanticLabel: 'Check in, pause sharing or share live location'),
           ],
-        ),
-      ],
+          const SizedBox(width: AppSpace.sm),
+          button('SOS', widget.onSos, danger: true, semanticLabel: 'Send an SOS to your circle'),
+        ],
+      ),
     );
   }
 
@@ -829,7 +911,6 @@ class _LocationTabViewState extends State<LocationTabView> {
             key: ValueKey<String>('person-panel-${m.id}'),
             member: m,
             controller: sc,
-            onClose: _closePerson,
             selfId: widget.selfId,
             myPosition: _myPosition(),
             handle: handle,
@@ -847,12 +928,15 @@ class _LocationTabViewState extends State<LocationTabView> {
           valueListenable: live,
           builder: (BuildContext _, List<Member> __, Widget? ___) {
             final Member? m = _personMember();
-            return m == null ? _peopleBody(context, sc, handle, topInset) : panel(m);
+            if (m != null) return panel(m);
+            _closeLater();
+            return _peopleBody(context, sc, handle, topInset);
           },
         );
       }
       final Member? m = _personMember();
       if (m != null) return panel(m);
+      _closeLater();
     }
     return _peopleBody(context, sc, handle, topInset);
   }
@@ -862,21 +946,26 @@ class _LocationTabViewState extends State<LocationTabView> {
     return CustomScrollView(
       controller: sc,
       slivers: <Widget>[
-        SliverToBoxAdapter(
-          child: Column(
+        // Stays put while the list scrolls: SOS is always one tap away, and so is the handle.
+        PinnedHeaderSliver(
+          child: ColoredBox(
+            color: DsColors.of(context).card,
+            child: Column(
             children: <Widget>[
               if (handle) const DsDragHandle() else SizedBox(height: topInset),
-              _SheetTabChips(
+              const SizedBox(height: 2),
+              _quickActions(),
+              const SizedBox(height: AppSpace.s10),
+              DsSegmentedTabs(
                 labels: const <String>['People', 'Places'],
-                icons: const <IconData>[
-                  Icons.groups_rounded,
-                  Icons.place_rounded,
-                ],
                 selected: _tab,
                 onChanged: (int i) => setState(() => _tab = i),
+                height: 34,
+                track: DsColors.of(context).nav,
+                outlined: false,
               ),
-              const SizedBox(height: AppSpace.sm),
             ],
+          ),
           ),
         ),
         if (_tab == 0)
@@ -885,7 +974,7 @@ class _LocationTabViewState extends State<LocationTabView> {
           ..._placesSlivers(context),
         SliverToBoxAdapter(
           child: SizedBox(
-            height: MediaQuery.paddingOf(context).bottom + AppSpace.xxxl,
+            height: MediaQuery.paddingOf(context).bottom + AppSpace.xl,
           ),
         ),
       ],
@@ -914,25 +1003,24 @@ class _LocationTabViewState extends State<LocationTabView> {
   /// location frame for one person rebuilds one row, not the whole list.
   final Map<String, _RowMemo> _rows = <String, _RowMemo>{};
 
-  Widget _personRow(Member m) {
+  Widget _personRow(Member m, bool last) {
     final bool self = m.id == widget.selfId;
     final bool paused = self && widget.sharingPaused;
-    final bool selected = m.id == _selectedId;
     final _RowMemo? memo = _rows[m.id];
     if (memo != null &&
         identical(memo.member, m) &&
         memo.paused == paused &&
-        memo.selected == selected) {
+        memo.last == last) {
       return memo.widget;
     }
     final Widget w = _PersonRow(
       key: ValueKey<String>('person-${m.id}'),
-      member: m,
+      member: self && !m.isSelf ? m.copyWith(isSelf: true) : m,
       paused: paused,
-      selected: selected,
+      last: last,
       onTap: () => _select(m),
     );
-    _rows[m.id] = _RowMemo(m, paused, selected, w);
+    _rows[m.id] = _RowMemo(m, paused, last, w);
     return w;
   }
 
@@ -942,12 +1030,7 @@ class _LocationTabViewState extends State<LocationTabView> {
       return <Widget>[
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpace.md,
-              0,
-              AppSpace.md,
-              AppSpace.sm,
-            ),
+            padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.sm, AppSpace.lg, AppSpace.sm),
             child: DsOfflineBanner(
               message: widget.error!,
               onRetry: widget.onRetry,
@@ -970,7 +1053,7 @@ class _LocationTabViewState extends State<LocationTabView> {
       return <Widget>[
         SliverToBoxAdapter(
           child: DsEmptyState(
-            icon: Icons.groups_outlined,
+            icon: OrbIcons.people,
             title: 'You are not in a circle yet',
             message: 'Join with an invite code to see your people here.',
             actionLabel: 'Join a circle',
@@ -988,12 +1071,7 @@ class _LocationTabViewState extends State<LocationTabView> {
       if (widget.error != null)
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpace.md,
-              0,
-              AppSpace.md,
-              AppSpace.sm,
-            ),
+            padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.sm, AppSpace.lg, AppSpace.sm),
             child: DsOfflineBanner(
               message: widget.error!,
               onRetry: widget.onRetry,
@@ -1002,7 +1080,7 @@ class _LocationTabViewState extends State<LocationTabView> {
         ),
       SliverList.builder(
         itemCount: ms.length,
-        itemBuilder: (BuildContext ctx, int i) => _personRow(ms[i]),
+        itemBuilder: (BuildContext ctx, int i) => _personRow(ms[i], i == ms.length - 1),
       ),
       SliverToBoxAdapter(
         child: ms.length <= 1 && widget.hasFamily
@@ -1011,13 +1089,16 @@ class _LocationTabViewState extends State<LocationTabView> {
                     () async => widget.onInvite?.call(),
                 onShowCode: () => widget.onInvite?.call(),
               )
-            : DsListRow(
-                title: 'Add a person',
-                leading: DsListRow.iconTile(
-                  context,
-                  Icons.person_add_alt_1_outlined,
+            // Below the last person's space: the resting sheet ends with the people.
+            : Padding(
+                padding: const EdgeInsets.only(top: AppSpace.xl),
+                child: _SheetRow(
+                  icon: OrbIcons.personAdd,
+                  title: 'Add a person',
+                  subtitle: 'Send an invite to this circle',
+                  last: true,
+                  onTap: widget.onInvite,
                 ),
-                onTap: widget.onInvite,
               ),
       ),
     ];
@@ -1050,7 +1131,7 @@ class _LocationTabViewState extends State<LocationTabView> {
             );
             if (places.isEmpty) {
               return DsEmptyState(
-                icon: Icons.place_outlined,
+                icon: OrbIcons.pin,
                 title: 'No places yet',
                 message:
                     'Add Home, School or Work to see who arrives and '
@@ -1062,22 +1143,17 @@ class _LocationTabViewState extends State<LocationTabView> {
             return Column(
               children: <Widget>[
                 for (final Place p in places)
-                  DsListRow(
+                  _SheetRow(
+                    icon: _placeGlyph(p),
                     title: p.name,
-                    subtitle: p.address.isEmpty
-                        ? '${p.radiusLabel} radius'
-                        : p.address,
-                    leading: DsListRow.iconTile(ctx, p.icon),
-                    chevron: true,
+                    subtitle: p.address.isEmpty ? '${p.radiusLabel} radius' : p.address,
                     onTap: widget.onOpenPlaces,
                   ),
-                DsListRow(
+                _SheetRow(
+                  icon: OrbIcons.pinAdd,
                   title: 'Manage places',
-                  leading: DsListRow.iconTile(
-                    ctx,
-                    Icons.add_location_alt_outlined,
-                  ),
-                  chevron: true,
+                  subtitle: 'Add or edit places',
+                  last: true,
                   onTap: widget.onOpenPlaces,
                 ),
               ],
@@ -1089,262 +1165,111 @@ class _LocationTabViewState extends State<LocationTabView> {
   }
 }
 
-/// Life360-style row of rounded chips under the sheet handle: the active one
-/// is filled dark, the others float as light cards.
-class _SheetTabChips extends StatelessWidget {
-  const _SheetTabChips({
-    required this.labels,
-    required this.icons,
-    required this.selected,
-    required this.onChanged,
-  });
+/// The icon of a saved place, in the app's own icon set.
+IconData _placeGlyph(Place p) => switch (p.type) {
+      'home' => OrbIcons.home,
+      'work' => OrbIcons.briefcase,
+      'school' => OrbIcons.school,
+      'gym' => OrbIcons.gym,
+      _ => p.icon.fontFamily == OrbIcons.pin.fontFamily ? p.icon : OrbIcons.pin,
+    };
 
-  final List<String> labels;
-  final List<IconData> icons;
-  final int selected;
-  final ValueChanged<int> onChanged;
+/// The 1 px line along the rounded top of the sheet.
+class _SheetEdge extends CustomPainter {
+  const _SheetEdge(this.color);
+
+  final Color color;
 
   @override
-  Widget build(BuildContext context) {
-    final BrandTheme brand = BrandTheme.of(context);
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg),
-      child: Row(
-        children: <Widget>[
-          for (int i = 0; i < labels.length; i++) ...<Widget>[
-            if (i > 0) const SizedBox(width: AppSpace.sm),
-            Expanded(
-              child: Semantics(
-                button: true,
-                selected: i == selected,
-                label: labels[i],
-                excludeSemantics: true,
-                onTap: () => onChanged(i),
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => onChanged(i),
-                  child: AnimatedContainer(
-                    duration: AppMotion.of(context, AppMotion.fast),
-                    constraints: const BoxConstraints(minHeight: kMinTarget),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpace.md,
-                      vertical: AppSpace.sm,
-                    ),
-                    decoration: BoxDecoration(
-                      color: i == selected ? cs.onSurface : brand.paper,
-                      borderRadius: BorderRadius.circular(18),
-                      boxShadow: i == selected ? null : kFloatShadow,
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: <Widget>[
-                        Icon(
-                          icons[i],
-                          size: 20,
-                          color: i == selected ? cs.surface : cs.onSurface,
-                        ),
-                        const SizedBox(width: AppSpace.sm),
-                        Flexible(
-                          child: Text(
-                            labels[i],
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppType.body.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color:
-                                  i == selected ? cs.surface : cs.onSurface,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
+  void paint(Canvas canvas, Size size) {
+    const double r = AppRadius.xl;
+    final Path outer = Path()
+      ..addRRect(RRect.fromLTRBAndCorners(0, 0, size.width, size.height + r,
+          topLeft: const Radius.circular(r), topRight: const Radius.circular(r)));
+    final Path inner = Path()
+      ..addRRect(RRect.fromLTRBAndCorners(0, 1, size.width, size.height + r,
+          topLeft: const Radius.elliptical(r, r - 1), topRight: const Radius.elliptical(r, r - 1)));
+    canvas.drawPath(Path.combine(PathOperation.difference, outer, inner), Paint()..color = color);
   }
+
+  @override
+  bool shouldRepaint(_SheetEdge old) => old.color != color;
 }
 
-/// Circle-switcher pill: circle name plus a chevron. With a single circle it
-/// still shows the name (and still opens the list so Create/Join is
-/// reachable).
+/// Circle-switcher button: the circle's name and a chevron (up while the list is open). With a
+/// single circle it still shows the name (and still opens the list so Create/Join is
+/// reachable). A small amber dot in front of the name says that sharing is paused or that
+/// someone's phone went quiet; a screen reader hears it in words (see [familyPulse]).
 class _CirclePill extends StatelessWidget {
   const _CirclePill({
     required this.name,
     required this.onTap,
+    this.open = false,
     this.sharingPaused = false,
     this.pulse,
   });
 
   final String name;
+  final bool open;
   final bool sharingPaused;
 
-  /// The live line (see [familyPulse]); null keeps "Location sharing: on".
+  /// How everyone is doing; null keeps "Location sharing: on".
   final FamilyPulse? pulse;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final BrandTheme brand = BrandTheme.of(context);
-    return Semantics(
-      button: true,
-      label: 'Circle: $name. '
-          '${sharingPaused || pulse == null ? 'Location sharing: ${sharingPaused ? 'paused' : 'on'}' : pulse!.text}'
-          '. Switch circle or open details',
-      excludeSemantics: true,
-      onTap: onTap,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(AppRadius.pill),
-          boxShadow: kFloatShadow,
-        ),
-        child: Material(
-          color: brand.sheet,
-          shape: const StadiumBorder(),
-          child: InkWell(
-            customBorder: const StadiumBorder(),
-            onTap: onTap,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: kMinTarget),
-              child: Padding(
-                padding: const EdgeInsets.only(
-                  left: AppSpace.lg,
-                  right: AppSpace.sm,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Flexible(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: AppSpace.xs,
+    final DsColors c = DsColors.of(context);
+    final BorderRadius corners = BorderRadius.circular(AppRadius.md);
+    final bool alert = sharingPaused || (pulse?.needsAttention ?? false);
+    return DsTapTarget(
+      child: Semantics(
+        button: true,
+        label: 'Circle: $name. '
+            '${sharingPaused || pulse == null ? 'Location sharing: ${sharingPaused ? 'paused' : 'on'}' : pulse!.text}'
+            '. Switch circle or open details',
+        excludeSemantics: true,
+        onTap: onTap,
+        child: DecoratedBox(
+          decoration: BoxDecoration(borderRadius: corners, boxShadow: kFloatShadow),
+          child: Material(
+            color: c.card,
+            shape: RoundedRectangleBorder(borderRadius: corners, side: BorderSide(color: c.borderStrong)),
+            child: InkWell(
+              borderRadius: corners,
+              onTap: onTap,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 17, vertical: AppSpace.xs),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      if (alert) ...<Widget>[
+                        Container(
+                          key: const Key('circle-pill-alert'),
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(color: c.warningAccent, shape: BoxShape.circle),
                         ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Text(
-                              name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppType.headline,
-                            ),
-                            Text(
-                              sharingPaused
-                                  ? 'Location sharing: paused'
-                                  : pulse?.text ?? 'Location sharing: on',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppType.secondary.copyWith(
-                                fontSize: 12,
-                                color: sharingPaused || (pulse?.needsAttention ?? false)
-                                    ? AppColors.statusOrange
-                                    : Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant,
-                              ),
-                            ),
-                          ],
+                        const SizedBox(width: AppSpace.sm),
+                      ],
+                      Flexible(
+                        child: Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppType.body.copyWith(color: c.text),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: AppSpace.xs),
-                    Icon(Icons.keyboard_arrow_down, color: brand.accentInk),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Shown when the user turned sharing off in the selected circle: the circle's
-/// people are still listed, but they cannot see you there.
-class _CircleSharingPausedBanner extends StatelessWidget {
-  const _CircleSharingPausedBanner({
-    required this.circleName,
-    required this.onResume,
-  });
-
-  final String circleName;
-  final VoidCallback? onResume;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      container: true,
-      label: 'Sharing paused for $circleName',
-      child: Material(
-        color: BrandTheme.of(context).sheet,
-        elevation: 3,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpace.lg,
-            vertical: AppSpace.sm,
-          ),
-          child: Row(
-            children: <Widget>[
-              const Icon(Icons.pause_circle_outline,
-                  color: AppColors.statusOrange),
-              const SizedBox(width: AppSpace.md),
-              Expanded(
-                child: Text(
-                  'Sharing paused. People in $circleName can\'t see where '
-                  'you are.',
-                  style: AppType.secondary.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      const SizedBox(width: AppSpace.sm),
+                      Icon(open ? OrbIcons.chevronUp : OrbIcons.chevronDownW20, size: 16, color: c.text),
+                    ],
                   ),
                 ),
               ),
-              TextButton(onPressed: onResume, child: const Text('Resume')),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _LocationOffBanner extends StatelessWidget {
-  const _LocationOffBanner({required this.onEnable});
-
-  final VoidCallback? onEnable;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: BrandTheme.of(context).sheet,
-      elevation: 3,
-      borderRadius: BorderRadius.circular(AppRadius.lg),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpace.lg,
-          vertical: AppSpace.sm,
-        ),
-        child: Row(
-          children: <Widget>[
-            const Icon(Icons.location_off, color: AppColors.statusOrange),
-            const SizedBox(width: AppSpace.md),
-            Expanded(
-              child: Text(
-                'Location sharing is off, so your family can\'t see where '
-                'you are.',
-                style: AppType.secondary.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
             ),
-            TextButton(onPressed: onEnable, child: const Text('Enable')),
-          ],
+          ),
         ),
       ),
     );
@@ -1352,83 +1277,82 @@ class _LocationOffBanner extends StatelessWidget {
 }
 
 class _RowMemo {
-  const _RowMemo(this.member, this.paused, this.selected, this.widget);
+  const _RowMemo(this.member, this.paused, this.last, this.widget);
   final Member member;
   final bool paused;
-  final bool selected;
+  final bool last;
   final Widget widget;
 }
 
-/// Avatar with a small battery-level badge on its corner, as in Life360.
-class _AvatarWithBattery extends StatelessWidget {
-  const _AvatarWithBattery({required this.member});
+/// Frame of every row in the sheet: the 16 dp gutter, a minimum height and the hairline that
+/// starts and ends on the gutter.
+class _RowFrame extends StatelessWidget {
+  const _RowFrame({required this.minHeight, required this.last, required this.onTap, required this.child});
 
-  final Member member;
+  final double minHeight;
+  final bool last;
+  final VoidCallback? onTap;
+  final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    final int pct = member.batteryPercent;
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final bool charging = member.showsCharging;
-    final bool low = pct > 0 && pct <= 20 && !charging;
-    return SizedBox(
-      width: 52,
-      height: 52,
-      child: Stack(
-        clipBehavior: Clip.none,
-        alignment: Alignment.center,
+  Widget build(BuildContext context) => Column(
+        mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          StatusAvatar(member: member, size: 44),
-          if (pct > 0)
-            Positioned(
-              bottom: -2,
-              left: 0,
-              child: ExcludeSemantics(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: cs.surface,
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                    border: Border.all(color: cs.outlineVariant),
-                  ),
+          MergeSemantics(
+            child: Semantics(
+              button: onTap != null,
+              child: InkWell(
+                onTap: onTap,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: minHeight),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 1,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Icon(
-                          charging
-                              ? Icons.bolt
-                              : low
-                                  ? Icons.battery_alert_rounded
-                                  : Icons.battery_full_rounded,
-                          key: charging
-                              ? const Key('person_row_charging')
-                              : null,
-                          size: 11,
-                          color: charging
-                              ? AppColors.statusGreen
-                              : low
-                                  ? AppColors.statusRed
-                                  : cs.onSurface,
-                        ),
-                        const SizedBox(width: 2),
-                        Text(
-                          '$pct%',
-                          style: AppType.secondary.copyWith(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: low ? AppColors.statusRed : cs.onSurface,
-                          ),
-                        ),
-                      ],
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.sm),
+                    child: child,
                   ),
                 ),
               ),
             ),
+          ),
+          if (!last)
+            Divider(height: 1, indent: AppSpace.lg, endIndent: AppSpace.lg, color: DsColors.of(context).divider),
+        ],
+      );
+}
+
+/// A place, "Manage places" or "Add a person": 44 dp icon tile, title, one line, chevron.
+class _SheetRow extends StatelessWidget {
+  const _SheetRow({required this.icon, required this.title, required this.onTap, this.subtitle, this.last = false});
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final bool last;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
+    return _RowFrame(
+      minHeight: 68,
+      last: last,
+      onTap: onTap,
+      child: Row(
+        children: <Widget>[
+          DsIconTile(icon, size: 44, color: c.accentInk),
+          const SizedBox(width: AppSpace.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(title, style: AppType.body.copyWith(height: AppType.normalLine, color: c.text)),
+                if (subtitle != null)
+                  Text(subtitle!, style: AppType.helper.copyWith(height: AppType.normalLine, color: c.muted)),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpace.md),
+          Icon(OrbIcons.chevronRight, size: 16, color: c.faint),
         ],
       ),
     );
@@ -1440,13 +1364,13 @@ class _PersonRow extends StatelessWidget {
     super.key,
     required this.member,
     required this.paused,
-    required this.selected,
+    required this.last,
     required this.onTap,
   });
 
   final Member member;
   final bool paused;
-  final bool selected;
+  final bool last;
   final VoidCallback onTap;
 
   @override
@@ -1454,134 +1378,94 @@ class _PersonRow extends StatelessWidget {
     PerfMonitor.instance.countBuild('PersonRow');
     // A driving member's speed text follows the live fix; everyone else's
     // row has nothing live in it.
-    if (member.movement != MovementType.car) return _row(context, null, null);
+    if (member.movement != MovementType.car) return _row(context, null, UnitSystem.imperial);
     return LiveSpeedBuilder(
       member: member,
-      builder: (BuildContext ctx, double? mps, UnitSystem units) =>
-          _row(ctx, mps, units),
+      builder: (BuildContext ctx, double? mps, UnitSystem units) => _row(ctx, mps, units),
     );
   }
 
-  Widget _row(BuildContext context, double? mps, UnitSystem? units) {
-    final String status = memberStatusLine(
-      member,
-      sharingPaused: paused,
-      speedMps: mps,
-      units: units ?? UnitSystem.imperial,
-    );
-    final String? battery = memberBatteryAlert(member);
-    final String? updated = memberUpdatedLabel(member);
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final Color wash = selected
-        ? BrandTheme.of(context).accent.withValues(alpha: 0.09)
-        : Colors.transparent;
-    return ColoredBox(
-      color: wash,
-      child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        DsListRow(
-          title: member.name,
-          subtitle: status,
-          selected: selected,
-          wash: false,
-          semanticLabel:
-              '${member.name}. $status.${battery == null ? '' : ' $battery.'}${member.showsCharging ? ' Charging.' : ''}',
-          leading: _AvatarWithBattery(member: member),
-          onTap: onTap,
-          trailing: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              if (battery != null)
-                DsStatusChip(
-                  label: battery,
-                  icon: Icons.battery_alert,
-                  color: AppColors.statusRed,
+  Widget _row(BuildContext context, double? mps, UnitSystem units) {
+    final DsColors c = DsColors.of(context);
+    final PersonLines lines = personLines(member, sharingPaused: paused, speedMps: mps, units: units);
+    return _RowFrame(
+      minHeight: 72,
+      last: last,
+      onTap: onTap,
+      child: Row(
+        children: <Widget>[
+          StatusAvatar(member: member, size: 44, plain: true, fontSize: 16),
+          const SizedBox(width: AppSpace.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(member.displayName, style: AppType.body.copyWith(height: AppType.normalLine, color: c.text)),
+                Text(
+                  lines.main,
+                  style: AppType.secondary.copyWith(height: AppType.normalLine, color: c.textSecondary),
                 ),
-              if (updated != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpace.xs),
-                  child: Text(
-                    updated,
-                    style: AppType.secondary.copyWith(
-                      fontSize: 12,
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-            ],
+                if (lines.detail != null)
+                  Text(lines.detail!, style: AppType.helper.copyWith(height: AppType.normalLine, color: c.muted)),
+              ],
+            ),
           ),
-        ),
-      ],
-    ),
+          const SizedBox(width: AppSpace.md),
+          _RowEnd(member: member),
+        ],
+      ),
     );
   }
 }
 
-/// Compact floating action: a small pill (icon + short label) used for the
-/// map's Check in / Share / SOS shortcuts.
-class _QuickAction extends StatelessWidget {
-  const _QuickAction({
-    required this.label,
-    required this.icon,
-    required this.onPressed,
-    this.danger = false,
-    this.semanticLabel,
-  });
+/// Battery level over the age of the last report. A low battery is red, a charging phone has a
+/// bolt.
+class _RowEnd extends StatelessWidget {
+  const _RowEnd({required this.member});
 
-  final String label;
-  final IconData icon;
-  final VoidCallback? onPressed;
-  final bool danger;
-  final String? semanticLabel;
+  final Member member;
 
   @override
   Widget build(BuildContext context) {
-    final BrandTheme brand = BrandTheme.of(context);
-    final Color bg = danger ? AppColors.sosRed : brand.sheet;
-    final Color fg = danger ? Colors.white : brand.accentInk;
-    return Semantics(
-      button: true,
-      label: semanticLabel ?? label,
-      excludeSemantics: true,
-      onTap: onPressed,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(AppRadius.pill),
-          boxShadow: kFloatShadow,
-        ),
-        child: Material(
-          color: bg,
-          shape: const StadiumBorder(),
-          child: InkWell(
-            customBorder: const StadiumBorder(),
-            onTap: onPressed,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: kMinTarget),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Icon(icon, size: 18, color: fg),
-                    const SizedBox(width: 6),
-                    Text(
-                      label,
-                      maxLines: 1,
-                      style: AppType.body.copyWith(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: fg,
-                      ),
-                    ),
-                  ],
+    final DsColors c = DsColors.of(context);
+    final TextStyle style = AppType.helper.copyWith(height: AppType.normalLine, color: c.muted);
+    final int pct = member.batteryPercent;
+    final bool charging = member.showsCharging;
+    final bool low = pct > 0 && pct <= 20 && !charging;
+    final DateTime? seen = member.lastSeen;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (pct > 0)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (charging || low) ...<Widget>[
+                Icon(
+                  charging ? OrbIcons.bolt : OrbIcons.batteryLow,
+                  key: charging ? const Key('person_row_charging') : null,
+                  size: 12,
+                  color: charging ? c.success : c.dangerLink,
                 ),
+                const SizedBox(width: AppSpace.xxs),
+              ],
+              Text(
+                '$pct%',
+                semanticsLabel: 'Battery $pct%${charging ? ', charging' : low ? ', low' : ''}',
+                style: low ? style.copyWith(fontWeight: FontWeight.w600, color: c.dangerLink) : style,
               ),
-            ),
+            ],
           ),
-        ),
-      ),
+        if (seen != null)
+          MinuteBuilder(
+            builder: (BuildContext _, DateTime now) {
+              final String ago = agoLabel(seen, now);
+              return Text(ago, semanticsLabel: 'Updated $ago', style: style);
+            },
+          ),
+      ],
     );
   }
 }

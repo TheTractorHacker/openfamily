@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'ds/ds.dart';
 
 /// Shown in the People list when you are the only person in the circle, which
 /// is the moment a family app is least useful. One tap sends an invite link
@@ -39,69 +40,37 @@ class _InviteHeroCardState extends State<InviteHeroCard> {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final TextTheme text = Theme.of(context).textTheme;
+    final DsColors c = DsColors.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpace.md,
-        AppSpace.sm,
-        AppSpace.md,
-        AppSpace.md,
-      ),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(24),
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: <Color>[
-              cs.primary.withValues(alpha: 0.22),
-              cs.primary.withValues(alpha: 0.06),
-            ],
-          ),
-          border: Border.all(color: cs.primary.withValues(alpha: 0.35)),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpace.lg),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              const _EmptySeats(),
-              const SizedBox(height: AppSpace.md),
-              Text(
-                'Your family isn’t on the map yet',
-                style: text.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: AppSpace.xs),
-              Text(
-                'Send one link. It installs Orbitly and puts them in your '
-                'circle, no codes to type.',
-                style: text.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
-              ),
-              const SizedBox(height: AppSpace.lg),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: _busy ? null : _send,
-                  icon: _busy
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.send_rounded),
-                  label: const Text('Send invite link'),
-                ),
-              ),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton(
-                  onPressed: _busy ? null : widget.onShowCode,
-                  child: const Text('Show code or QR instead'),
-                ),
-              ),
-            ],
-          ),
+      padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.md, AppSpace.lg, AppSpace.md),
+      child: DsCard(
+        tone: DsCardTone.nested,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            const Align(alignment: AlignmentDirectional.centerStart, child: _EmptySeats()),
+            const SizedBox(height: AppSpace.md),
+            Text('Your family isn’t on the map yet', style: AppType.heading.copyWith(color: c.text)),
+            const SizedBox(height: AppSpace.xs),
+            Text(
+              'Send one link. It installs Orbitly and puts them in your '
+              'circle, no codes to type.',
+              style: AppType.secondary.copyWith(height: 1.5, color: c.muted),
+            ),
+            const SizedBox(height: AppSpace.lg),
+            DsBusyButton(
+              label: 'Send invite link',
+              icon: OrbIcons.send,
+              busy: _busy,
+              height: 52,
+              onPressed: _send,
+            ),
+            const SizedBox(height: AppSpace.xs),
+            DsPillButton.text(
+              label: 'Show code or QR instead',
+              onPressed: _busy ? null : widget.onShowCode,
+            ),
+          ],
         ),
       ),
     );
@@ -114,7 +83,7 @@ class _EmptySeats extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme cs = Theme.of(context).colorScheme;
+    final DsColors c = DsColors.of(context);
     const double size = 44;
     const double step = 30;
     return ExcludeSemantics(
@@ -131,15 +100,14 @@ class _EmptySeats extends StatelessWidget {
                   height: size,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: cs.surface,
+                    color: c.raised,
                     border: Border.all(
-                      color: cs.primary.withValues(alpha: 0.7),
-                      width: 2,
+                      color: c.borderStrong,
                     ),
                   ),
                   child: Icon(
-                    i == 0 ? Icons.add_rounded : Icons.person_outline_rounded,
-                    color: cs.primary,
+                    i == 0 ? OrbIcons.plus : OrbIcons.person,
+                    color: c.accentInk,
                     size: 22,
                   ),
                 ),
