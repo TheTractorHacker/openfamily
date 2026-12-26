@@ -211,15 +211,22 @@ class _CodeCard extends StatelessWidget {
                   color: const Color(0xFFFAFAFA),
                   borderRadius: BorderRadius.circular(AppRadius.lg),
                 ),
-                child: QrImageView(
-                  data: link,
-                  size: 168,
-                  padding: EdgeInsets.zero,
-                  backgroundColor: const Color(0xFFFAFAFA),
-                  eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Color(0xFF0A0A0A)),
-                  dataModuleStyle: const QrDataModuleStyle(
-                    dataModuleShape: QrDataModuleShape.square,
-                    color: Color(0xFF0A0A0A),
+                // The painter rounds each module to half a pixel, which made a 168 code 174 wide.
+                // Drawn at twice the size and scaled down it stays within the quiet zone.
+                child: SizedBox.square(
+                  dimension: 168,
+                  child: FittedBox(
+                    child: QrImageView(
+                      data: link,
+                      size: 336,
+                      padding: EdgeInsets.zero,
+                      backgroundColor: const Color(0xFFFAFAFA),
+                      eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Color(0xFF0A0A0A)),
+                      dataModuleStyle: const QrDataModuleStyle(
+                        dataModuleShape: QrDataModuleShape.square,
+                        color: Color(0xFF0A0A0A),
+                      ),
+                    ),
                   ),
                 ),
               ),

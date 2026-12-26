@@ -12,6 +12,7 @@ import 'package:openfamily/services/api_client.dart';
 import 'package:openfamily/services/e2ee/e2ee_crypto.dart';
 import 'package:openfamily/services/e2ee/key_backup.dart';
 import 'package:openfamily/services/error_copy.dart';
+import 'package:openfamily/theme/app_theme.dart';
 import 'package:openfamily/widgets/ds/ds.dart';
 
 import '../support/fake_security_api.dart';
@@ -319,7 +320,7 @@ void main() {
         ..fail = const ApiException(0, 'Could not reach the server.');
       await tester.pumpWidget(_wrap(SecurityScreen(api: api)));
       await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.cloud_off), findsOneWidget);
+      expect(find.byIcon(OrbIcons.cloudOff), findsOneWidget);
       await tester.tap(find.text('Try again'));
       await tester.pumpAndSettle();
       expect(find.descendant(of: find.widgetWithText(DsListRow, 'Two-factor authentication'), matching: find.text('Off')),

@@ -43,8 +43,7 @@ import 'services/storage_self_check.dart';
 import 'services/token_storage.dart';
 import 'theme/app_theme.dart';
 import 'widgets/biometric_app_lock.dart';
-import 'widgets/dot_grid.dart';
-import 'widgets/openfamily_brand.dart';
+import 'widgets/onboarding_ui.dart';
 
 /// Global navigator key so non-widget code (e.g. [ApiClient]) can navigate on
 /// session expiry.
@@ -387,36 +386,21 @@ class _SplashScreen extends StatelessWidget {
   const _SplashScreen();
 
   @override
-  Widget build(BuildContext context) {
-    final BrandTheme brand = BrandTheme.of(context);
-    return Scaffold(
-      body: DotGridBackground(
-        child: Center(
+  Widget build(BuildContext context) => const Scaffold(
+        body: Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            children: [
-              const OpenFamilyMark(size: 104),
-              const SizedBox(height: 16),
-              Text(
-                'Orbitly',
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.5,
-                    ),
-              ),
-              const SizedBox(height: 28),
-              SizedBox(
-                width: 24,
-                height: 24,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  color: brand.accent,
-                ),
+            children: <Widget>[
+              OrbitlyTile(),
+              SizedBox(height: AppSpace.s14),
+              DsTitle('Orbitly', center: true, style: AppType.rootTitle),
+              SizedBox(height: 28),
+              SizedBox.square(
+                dimension: 24,
+                child: CircularProgressIndicator(strokeWidth: 2.5, semanticsLabel: 'Loading'),
               ),
             ],
           ),
         ),
-      ),
-    );
-  }
+      );
 }

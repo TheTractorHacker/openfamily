@@ -609,7 +609,7 @@ class ChargingBadge extends StatelessWidget {
       ),
       child: Center(
         child: Icon(
-          Icons.bolt,
+          OrbIcons.bolt,
           size: size * 0.7,
           color: DsColors.of(context).success,
         ),

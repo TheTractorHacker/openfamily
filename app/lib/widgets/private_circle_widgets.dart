@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../services/e2ee/private_runtime.dart';
 import '../theme/app_theme.dart';
+import 'ds/ds.dart';
 
 /// Small chip shown on the map/circle header of a Private (end-to-end
 /// encrypted) circle. Honest wording: members' phones can read positions, the
@@ -23,7 +24,7 @@ class PrivateCircleBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final BrandTheme brand = BrandTheme.of(context);
+    final DsColors c = DsColors.of(context);
     return Semantics(
       label: serverMember
           ? 'Private circle with a trusted server member. The Orbitly server can read locations in this circle.'
@@ -34,17 +35,18 @@ class PrivateCircleBadge extends StatelessWidget {
       excludeSemantics: true,
       child: Container(
         key: const ValueKey<String>('private-circle-badge'),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        constraints: const BoxConstraints(minHeight: 28),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: AppSpace.xs),
         decoration: BoxDecoration(
-          color: brand.sheet,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: brand.accentInk.withValues(alpha: 0.4)),
+          color: c.card,
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          border: Border.all(color: c.borderStrong),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Icon(serverMember || serverAssist ? Icons.dns_outlined : Icons.lock_outline, size: 15, color: brand.accentInk),
-            const SizedBox(width: 5),
+            Icon(serverMember || serverAssist ? OrbIcons.server : OrbIcons.lock, size: 14, color: c.accentInk),
+            const SizedBox(width: 6),
             // Short words: the chip sits under the circle switcher and must never push into it.
             Flexible(
               child: Text(
@@ -55,7 +57,7 @@ class PrivateCircleBadge extends StatelessWidget {
                         : (compact ? 'Encrypted' : 'End-to-end encrypted'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: brand.accentInk),
+                style: AppType.helper.copyWith(fontWeight: FontWeight.w600, color: c.text),
               ),
             ),
           ],
@@ -89,33 +91,12 @@ class NotAvailableInPrivate extends StatelessWidget {
   final String? circleName;
 
   @override
-  Widget build(BuildContext context) {
-    final BrandTheme brand = BrandTheme.of(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(Icons.lock_outline, size: 40, color: brand.accentInk),
-            const SizedBox(height: 12),
-            Text(
-              '${feature.title} is not available in Private circles',
-              key: const ValueKey<String>('not-available-title'),
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              circleName == null ? feature.explanation : '${feature.explanation}\n\nCircle: $circleName',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => DsEmptyState(
+        icon: OrbIcons.lock,
+        titleKey: const ValueKey<String>('not-available-title'),
+        title: '${feature.title} is not available in Private circles',
+        message: circleName == null ? feature.explanation : '${feature.explanation}\n\nCircle: $circleName',
+      );
 }
 
 /// Shows [builder] normally, or the explicit "not available" state while the
@@ -133,10 +114,7 @@ class PrivateFeatureGate extends StatelessWidget {
       valueListenable: PrivateRuntime.primaryPrivate,
       builder: (BuildContext context, bool isPrivate, _) {
         if (!isPrivate) return builder(context);
-        return Scaffold(
-          appBar: AppBar(title: Text(feature.title)),
-          body: SafeArea(child: NotAvailableInPrivate(feature: feature)),
-        );
+        return DsScreen(title: feature.title, body: NotAvailableInPrivate(feature: feature));
       },
     );
   }
@@ -159,31 +137,14 @@ class LanesUnavailable extends StatelessWidget {
   final VoidCallback? onAction;
 
   @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            const Icon(Icons.cloud_off_outlined, size: 40),
-            const SizedBox(height: 12),
-            Text(title, key: const ValueKey<String>('lanes-unavailable-title'), textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 8),
-            Text(detail ?? 'Try again in a moment. Your data is not affected.',
-                textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium),
-            if (onRetry != null) ...<Widget>[
-              const SizedBox(height: 16),
-              FilledButton.icon(onPressed: onRetry, icon: const Icon(Icons.refresh), label: const Text('Try again')),
-            ],
-            if (onAction != null && actionLabel != null) ...<Widget>[
-              const SizedBox(height: 8),
-              OutlinedButton.icon(onPressed: onAction, icon: const Icon(Icons.key_outlined), label: Text(actionLabel!)),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => DsErrorState(
+        icon: OrbIcons.cloudOff,
+        titleKey: const ValueKey<String>('lanes-unavailable-title'),
+        title: title,
+        message: detail ?? 'Try again in a moment. Your data is not affected.',
+        onRetry: onRetry,
+        secondLabel: actionLabel,
+        secondIcon: OrbIcons.key,
+        onSecond: onAction,
+      );
 }

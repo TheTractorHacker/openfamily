@@ -157,7 +157,7 @@ class LoadStateView extends StatelessWidget {
       );
     }
     return DsErrorState(
-      icon: offline ? Icons.cloud_off : Icons.error_outline,
+      icon: offline ? OrbIcons.cloudOff : OrbIcons.errorCircle,
       title: title ?? (offline ? 'No connection' : 'Something went wrong'),
       message: error!,
       onRetry: onRetry,

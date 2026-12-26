@@ -627,7 +627,7 @@ class _SosScreenState extends State<SosScreen> {
             if (!roomy) cancel,
           ],
           // What the mockup does not draw stands under its words, which keep their place.
-          lift: -154,
+          lift: -150,
           center: CenterMessage(
             key: const ValueKey<String>('sos-queued'),
             icon: OrbIcons.warningW20,
@@ -677,8 +677,8 @@ class _SosScreenState extends State<SosScreen> {
     }
   }
 
-  Widget _page({required Widget center, List<Widget> actions = const <Widget>[], double lift = -10}) =>
-      CenteredScreen(title: 'SOS', center: center, actions: actions, lift: lift, keepActions: true);
+  Widget _page({required Widget center, List<Widget> actions = const <Widget>[], double lift = -8}) =>
+      CenteredScreen(title: 'SOS', backSize: 46, center: center, actions: actions, lift: lift, keepActions: true);
 
   Widget _countdownPage(String label) => _page(
         center: _Countdown(seconds: _countdown, onCancel: _cancel, label: label),

@@ -147,14 +147,18 @@ class _BatteryBannerState extends State<BatteryBanner> with WidgetsBindingObserv
   Widget build(BuildContext context) {
     final BatteryBannerState? s = _state;
     if (!batteryBannerVisible(s)) return const SizedBox.shrink();
-    return MapStrip(
-      key: const ValueKey<String>('battery-banner'),
-      message: 'Your updates may arrive late',
-      actionLabel: 'Fix',
-      actionKey: const ValueKey<String>('battery-banner-fix'),
-      onAction: isSamsungPhone(s!.manufacturer) ? _explain : _fix,
-      onTap: _explain,
-      tapHint: 'learn why and see all steps',
+    return Padding(
+      // The next strip on the map (a new check-in) stands apart from it.
+      padding: const EdgeInsets.only(bottom: AppSpace.sm),
+      child: MapStrip(
+        key: const ValueKey<String>('battery-banner'),
+        message: 'Your updates may arrive late',
+        actionLabel: 'Fix',
+        actionKey: const ValueKey<String>('battery-banner-fix'),
+        onAction: isSamsungPhone(s!.manufacturer) ? _explain : _fix,
+        onTap: _explain,
+        tapHint: 'learn why and see all steps',
+      ),
     );
   }
 }

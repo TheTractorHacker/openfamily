@@ -494,20 +494,7 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 const DsFieldLabel('Icon'),
-                Wrap(
-                  spacing: AppSpace.sm,
-                  runSpacing: AppSpace.sm,
-                  children: <Widget>[
-                    for (final String e in kCircleIcons)
-                      DsChoiceChip(
-                        label: e,
-                        semanticLabel: 'Icon $e',
-                        height: 48,
-                        selected: e == icon,
-                        onTap: () => setLocal(() => icon = e),
-                      ),
-                  ],
-                ),
+                CircleIconGrid(selected: icon, onSelected: (String e) => setLocal(() => icon = e)),
               ],
             ),
           ],
@@ -689,7 +676,7 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
                 : null;
     final List<Widget> privacy = state == null ? _privacy() : const <Widget>[];
     return DsScreen(
-      title: (_circle.icon != null ? '${_circle.icon} ' : '') + _circle.name,
+      title: _circle.name,
       onRefresh: _load,
       pinActions: false,
       body: state,

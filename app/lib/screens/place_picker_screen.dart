@@ -572,11 +572,9 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
                       child: Semantics(
                         label: 'Radius',
                         child: Slider(
-                          value: _radiusMeters,
-                          min: kMinPlaceRadiusMeters,
-                          max: kMaxPlaceRadiusMeters,
-                          semanticFormatterCallback: _formatRadius,
-                          onChanged: (double v) => setState(() => _radiusMeters = v),
+                          value: _sliderOf(_radiusMeters),
+                          semanticFormatterCallback: (double v) => _formatRadius(_radiusAt(v)),
+                          onChanged: (double v) => setState(() => _radiusMeters = _radiusAt(v)),
                         ),
                       ),
                     ),
@@ -604,6 +602,20 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
       ],
     );
   }
+
+  /// The slider gives small radii more room, as in the mockup: 500 ft stands at 8% of the track
+  /// (a straight scale puts it under the thumb at the very start).
+  static const double _radiusCurve = 0.68;
+
+  static double _sliderOf(double meters) => math
+      .pow(
+        ((meters - kMinPlaceRadiusMeters) / (kMaxPlaceRadiusMeters - kMinPlaceRadiusMeters)).clamp(0.0, 1.0),
+        _radiusCurve,
+      )
+      .toDouble();
+
+  static double _radiusAt(double v) =>
+      kMinPlaceRadiusMeters + (kMaxPlaceRadiusMeters - kMinPlaceRadiusMeters) * math.pow(v, 1 / _radiusCurve);
 
   /// The preset radii: five equal pills in a row, or as many lines as large text needs.
   Widget _presets() {

@@ -168,10 +168,10 @@ class PhoneOnlyActions extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         const SizedBox(height: AppSpace.sm),
-        Text('Your data stays on this phone, so the server cannot make a driving report for you.', style: AppType.secondary),
+        const Text('Your data stays on this phone, so the server cannot make a driving report for you.', style: AppType.secondary),
         const SizedBox(height: AppSpace.sm),
         Wrap(spacing: AppSpace.sm, runSpacing: AppSpace.sm, children: <Widget>[
-          DsPillButton(key: const Key('use-the-server'), label: 'Use the server', icon: Icons.dns_outlined, onPressed: onUseServer),
+          DsPillButton(key: const Key('use-the-server'), label: 'Use the server', icon: OrbIcons.server, onPressed: onUseServer),
           DsPillButton(
               key: const Key('compute-on-phone'),
               label: 'Compute reports on this phone (uses battery)',
@@ -282,7 +282,7 @@ class ProcessingNote extends StatelessWidget {
 
 /// A load or action failure of the server processing screens, in plain words: what went wrong and what to do.
 class ProcessingErrorText {
-  const ProcessingErrorText(this.title, this.message, {this.offline = false, this.icon = Icons.error_outline});
+  const ProcessingErrorText(this.title, this.message, {this.offline = false, this.icon = OrbIcons.errorCircle});
   final String title;
   final String message;
   final bool offline;
@@ -298,7 +298,7 @@ ProcessingErrorText processingErrorText(Object e, {String step = "Could not chec
   if (e is ApiException) {
     if (_noConnection(e)) {
       return const ProcessingErrorText('No connection', 'You appear to be offline. Try again when this phone is back online.',
-          offline: true, icon: Icons.cloud_off);
+          offline: true, icon: OrbIcons.cloudOff);
     }
     if (e.status == 0) return ProcessingErrorText("The server's answer could not be read", '$step ${e.message}');
     if (e.status == 429) return const ProcessingErrorText('Please wait a moment', 'Too many requests. Wait a minute and try again.');
@@ -306,7 +306,7 @@ ProcessingErrorText processingErrorText(Object e, {String step = "Could not chec
     if (e.status == 403 && e.message.toLowerCase().contains('approv')) {
       return const ProcessingErrorText('Waiting for approval',
           'This phone is waiting to be approved in this circle. A circle admin approves it once; pull down to check again after that.',
-          icon: Icons.hourglass_top);
+          icon: OrbIcons.hourglass);
     }
     if (e.status == 404) {
       return const ProcessingErrorText('Circle not found', 'This circle could not be found. You may have left it or it was deleted.');
@@ -314,11 +314,11 @@ ProcessingErrorText processingErrorText(Object e, {String step = "Could not chec
     return ProcessingErrorText('Could not load server processing', '$step The server said: ${e.message}');
   }
   final LocalKeyException? k = localKeyProblemOf(e);
-  if (k != null) return ProcessingErrorText("This phone's encryption key cannot be opened right now", k.message, icon: Icons.key_off_outlined);
+  if (k != null) return ProcessingErrorText("This phone's encryption key cannot be opened right now", k.message, icon: OrbIcons.key);
   if (e is StateError && e.message.toLowerCase().contains('approv')) {
     return const ProcessingErrorText('Waiting for approval',
         'This phone is waiting to be approved in this circle. A circle admin approves it once; pull down to check again after that.',
-        icon: Icons.hourglass_top);
+        icon: OrbIcons.hourglass);
   }
   if (e is StateError && e.message.isNotEmpty) return ProcessingErrorText('Could not finish', e.message);
   if (e is FormatException || e is TypeError) {

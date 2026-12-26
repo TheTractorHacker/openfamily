@@ -18,6 +18,7 @@ import 'package:latlong2/latlong.dart' show LatLng;
 import '../theme/app_theme.dart';
 import 'ago_text.dart';
 import 'attention_center.dart';
+import 'circle_ds.dart';
 import 'map_strip.dart';
 import 'private_circle_widgets.dart';
 import '../services/perf/perf_monitor.dart';
@@ -454,7 +455,7 @@ class _LocationTabViewState extends State<LocationTabView> {
         if (!x.sharingEnabled) 'Sharing paused',
         if (active) 'On the map now',
       ]),
-      leading: _circleLeading(c, x, active),
+      leading: CircleTile(circle: x, size: 36, accent: active),
       trailing: active || widget.onOpenCircle != null
           ? Row(
               mainAxisSize: MainAxisSize.min,
@@ -534,23 +535,6 @@ class _LocationTabViewState extends State<LocationTabView> {
         color: c.accentInk,
         semanticLabel: 'Shown on the map',
       );
-
-  Widget _circleLeading(DsColors c, Circle x, bool active) {
-    final String? icon = x.icon;
-    if (icon == null) {
-      return DsIconTile(OrbIcons.people, tone: active ? DsTileTone.accent : DsTileTone.neutral);
-    }
-    return Container(
-      width: 36,
-      height: 36,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: active ? c.accentSoft : c.raised,
-        borderRadius: BorderRadius.circular(AppRadius.tile),
-      ),
-      child: Text(icon, textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: 18)),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -962,7 +946,8 @@ class _LocationTabViewState extends State<LocationTabView> {
                 onChanged: (int i) => setState(() => _tab = i),
                 // As drawn: a little taller above the places than above the people.
                 height: _tab == 0 ? 34 : 38,
-                track: DsColors.of(context).nav,
+                // White in light, like the sheet: the well colour keeps the track visible there.
+                track: DsColors.of(context).isDark ? DsColors.of(context).nav : DsColors.of(context).inset,
                 outlined: false,
               ),
             ],

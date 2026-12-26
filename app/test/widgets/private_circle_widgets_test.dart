@@ -37,7 +37,7 @@ void main() {
     testWidgets('the badge says end-to-end encrypted', (WidgetTester t) async {
       await t.pumpWidget(_wrap(const Scaffold(body: PrivateCircleBadge())));
       expect(find.text('End-to-end encrypted'), findsOneWidget);
-      expect(find.byIcon(Icons.lock_outline), findsOneWidget);
+      expect(find.byIcon(OrbIcons.lock), findsOneWidget);
     });
 
     testWidgets('a circle with server help never claims end-to-end for everyone', (WidgetTester t) async {

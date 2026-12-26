@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:openfamily/services/biometric_service.dart';
+import 'package:openfamily/theme/app_theme.dart';
 import 'package:openfamily/widgets/biometric_app_lock.dart';
+import 'package:openfamily/widgets/ds/ds.dart';
 
 void main() {
   testWidgets('does not lock a session when biometric unlock is disabled',
@@ -65,7 +67,7 @@ void main() {
       findsOneWidget,
     );
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Unlock'));
+    await tester.tap(find.widgetWithText(DsPillButton, 'Unlock'));
     await tester.pumpAndSettle();
     expect(authenticator.authenticationCalls, 2);
 
@@ -74,6 +76,31 @@ void main() {
     expect(logoutCalls, 1);
     expect(find.text('Orbitly is locked'), findsNothing);
   });
+
+  for (final (String name, ThemeData theme) in <(String, ThemeData)>[
+    ('dark', buildDarkTheme()),
+    ('light', buildLightTheme()),
+  ]) {
+    testWidgets('the lock page is readable in the $name theme', (WidgetTester tester) async {
+      await _pumpLock(
+        tester,
+        theme: theme,
+        service: BiometricService(
+          authenticator: _FakeAuthenticator(authenticated: false),
+          preferenceStore: _MemoryPreferenceStore(true),
+        ),
+      );
+      final DsColors c = theme.extension<DsColors>()!;
+      final Finder title = find.text('Orbitly is locked');
+      final Material page = tester.widget<Material>(find.ancestor(of: title, matching: find.byType(Material)).first);
+      expect(page.color, c.page);
+      for (final String words in <String>['Orbitly is locked', 'Authenticate to view your private family map.']) {
+        final Color ink = tester.widget<Text>(find.text(words)).style!.color!;
+        expect(contrastRatio(ink, page.color!), greaterThan(4.5), reason: words);
+      }
+      expect(find.text('Private map').hitTestable(), findsNothing);
+    });
+  }
 
   testWidgets('clears a stale opt-in when there is no valid session',
       (WidgetTester tester) async {
@@ -412,9 +439,11 @@ Future<void> _pumpLock(
   bool hasStoredSession = true,
   Object? storedSessionError,
   Future<void> Function()? onLogout,
+  ThemeData? theme,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
+      theme: theme,
       home: BiometricAppLock(
         service: service,
         hasStoredSession: () async {

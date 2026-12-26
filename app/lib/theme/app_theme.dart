@@ -461,6 +461,8 @@ ThemeData _buildTheme({
         side: BorderSide(color: c.border),
       ),
     ),
+    datePickerTheme: _datePicker(c, buttonShape),
+    timePickerTheme: _timePicker(c, buttonShape),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: c.card,
       modalBackgroundColor: c.card,
@@ -581,6 +583,67 @@ ThemeData _buildTheme({
       valueIndicatorColor: c.raised,
       valueIndicatorTextStyle: AppType.label.copyWith(color: c.text),
     ),
+  );
+}
+
+/// The system date picker in the look of the app's dialogs.
+DatePickerThemeData _datePicker(DsColors c, OutlinedBorder button) {
+  WidgetStateProperty<Color?> fill() => WidgetStateProperty.resolveWith(
+      (Set<WidgetState> s) => s.contains(WidgetState.selected) ? c.accent : Colors.transparent);
+  WidgetStateProperty<Color?> ink(Color normal) => WidgetStateProperty.resolveWith((Set<WidgetState> s) =>
+      s.contains(WidgetState.selected) ? c.onAccent : (s.contains(WidgetState.disabled) ? c.faint : normal));
+  return DatePickerThemeData(
+    backgroundColor: c.card,
+    surfaceTintColor: Colors.transparent,
+    elevation: 0,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(AppRadius.card),
+      side: BorderSide(color: c.border),
+    ),
+    dividerColor: c.divider,
+    headerBackgroundColor: c.card,
+    headerForegroundColor: c.text,
+    headerHeadlineStyle: AppType.pageTitle,
+    headerHelpStyle: AppType.label,
+    weekdayStyle: AppType.helper.copyWith(fontWeight: FontWeight.w600, color: c.muted),
+    dayStyle: AppType.text,
+    dayBackgroundColor: fill(),
+    dayForegroundColor: ink(c.text),
+    todayBackgroundColor: fill(),
+    todayForegroundColor: ink(c.accentInk),
+    todayBorder: BorderSide(color: c.accentInk),
+    yearStyle: AppType.text,
+    yearBackgroundColor: fill(),
+    yearForegroundColor: ink(c.text),
+    cancelButtonStyle: TextButton.styleFrom(foregroundColor: c.textSecondary, shape: button),
+    confirmButtonStyle: TextButton.styleFrom(foregroundColor: c.accentInk, shape: button),
+  );
+}
+
+/// The system time picker in the look of the app's dialogs.
+TimePickerThemeData _timePicker(DsColors c, OutlinedBorder button) {
+  Color pick(Set<WidgetState> s, Color on, Color off) => s.contains(WidgetState.selected) ? on : off;
+  return TimePickerThemeData(
+    backgroundColor: c.card,
+    elevation: 0,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(AppRadius.card),
+      side: BorderSide(color: c.border),
+    ),
+    helpTextStyle: AppType.label.copyWith(color: c.muted),
+    hourMinuteShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.button)),
+    hourMinuteColor: WidgetStateColor.resolveWith((Set<WidgetState> s) => pick(s, c.accentSoft, c.raised)),
+    hourMinuteTextColor: WidgetStateColor.resolveWith((Set<WidgetState> s) => pick(s, c.accentSoftText, c.text)),
+    dayPeriodShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.md)),
+    dayPeriodBorderSide: BorderSide(color: c.borderStrong),
+    dayPeriodColor: WidgetStateColor.resolveWith((Set<WidgetState> s) => pick(s, c.accentSoft, Colors.transparent)),
+    dayPeriodTextColor: WidgetStateColor.resolveWith((Set<WidgetState> s) => pick(s, c.accentSoftText, c.muted)),
+    dialBackgroundColor: c.raised,
+    dialHandColor: c.accent,
+    dialTextColor: WidgetStateColor.resolveWith((Set<WidgetState> s) => pick(s, c.onAccent, c.text)),
+    entryModeIconColor: c.muted,
+    cancelButtonStyle: TextButton.styleFrom(foregroundColor: c.textSecondary, shape: button),
+    confirmButtonStyle: TextButton.styleFrom(foregroundColor: c.accentInk, shape: button),
   );
 }
 

@@ -4,6 +4,7 @@ import '../services/api_client.dart';
 import '../services/notification_prefs_service.dart';
 import '../services/place_alert_rules_service.dart';
 import 'place_alert_rules_screen.dart';
+import '../theme/app_theme.dart' show OrbIcons;
 import '../widgets/ds/ds.dart';
 import '../widgets/settings_parts.dart';
 import 'security_widgets.dart' show LoadStateView, errorText;
@@ -223,7 +224,7 @@ class NotificationPrefsEntryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DsListRow(
-      leading: DsListRow.iconTile(context, Icons.notifications_outlined),
+      leading: DsListRow.iconTile(context, OrbIcons.bell),
       title: 'Notifications',
       subtitle: 'Choose which alerts you get about $memberName',
       chevron: true,

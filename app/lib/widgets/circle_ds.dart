@@ -4,6 +4,7 @@ import '../models/circle.dart';
 import '../models/member.dart';
 import '../theme/app_theme.dart';
 import '../utils/member_status.dart' show formatClock;
+import 'circle_widgets.dart' show kCircleIcons;
 import 'ds/ds.dart';
 import 'member_avatar_bubble.dart';
 
@@ -120,7 +121,24 @@ class CirclePersonAvatar extends StatelessWidget {
 /// "3 people", "1 person".
 String circlePeople(int n) => '$n ${n == 1 ? 'person' : 'people'}';
 
-/// Icon tile of a circle: its own emoji, or the people glyph.
+/// The icons a circle can have (emoji on the server) as line icons, with their names.
+const Map<String, (IconData, String)> _circleGlyphs = <String, (IconData, String)>{
+  '\u{1F46A}': (OrbIcons.people, 'Family'),
+  '\u{1F3E0}': (OrbIcons.homeRoof, 'Home'),
+  '\u{1F46B}': (OrbIcons.friends, 'Friends'),
+  '\u{1F393}': (OrbIcons.school, 'School'),
+  '\u26BD': (OrbIcons.ball, 'Ball'),
+  '\u{1F392}': (OrbIcons.backpack, 'Backpack'),
+  '\u{1F436}': (OrbIcons.paw, 'Pet'),
+  '\u{1F333}': (OrbIcons.tree, 'Outdoors'),
+  '\u2708\uFE0F': (OrbIcons.plane, 'Travel'),
+  '\u{1F4BC}': (OrbIcons.briefcase, 'Work'),
+  '\u{1F389}': (OrbIcons.party, 'Party'),
+  '\u2764\uFE0F': (OrbIcons.heart, 'Heart'),
+};
+
+/// Icon tile of a circle: its icon as a line icon, the people glyph without one, or the emoji
+/// itself when it is one this app does not draw.
 class CircleTile extends StatelessWidget {
   const CircleTile({super.key, required this.circle, this.size = 44, this.accent = true});
 
@@ -131,9 +149,11 @@ class CircleTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final DsColors c = DsColors.of(context);
-    if (circle.icon == null) {
+    final String? emoji = circle.icon;
+    final IconData? glyph = emoji == null ? OrbIcons.people : _circleGlyphs[emoji]?.$1;
+    if (glyph != null) {
       return DsIconTile(
-        OrbIcons.people,
+        glyph,
         size: size,
         iconSize: size >= 44 ? 22 : 20,
         tone: accent ? DsTileTone.accent : DsTileTone.neutral,
@@ -148,7 +168,67 @@ class CircleTile extends StatelessWidget {
           color: accent ? c.accentSoft : c.raised,
           borderRadius: BorderRadius.circular(size >= 40 ? AppRadius.md : AppRadius.tile),
         ),
-        child: Text(circle.icon!, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: size * 0.5)),
+        child: Text(emoji!, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: size * 0.5)),
+      ),
+    );
+  }
+}
+
+/// The icon a circle can have (an emoji on the server) as line icons, six in a row.
+class CircleIconGrid extends StatelessWidget {
+  const CircleIconGrid({super.key, required this.selected, required this.onSelected});
+
+  final String? selected;
+
+  /// Null while the circle is being made.
+  final ValueChanged<String>? onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
+    return LayoutBuilder(builder: (BuildContext context, BoxConstraints box) {
+      // Six across, fewer where a button would get narrower than 48 dp.
+      final int n = box.maxWidth >= 6 * 48 + 5 * AppSpace.sm ? 6 : 4;
+      final double width = (box.maxWidth - (n - 1) * AppSpace.sm) / n;
+      return Wrap(
+        spacing: AppSpace.sm,
+        runSpacing: AppSpace.sm,
+        children: <Widget>[
+          for (final String icon in kCircleIcons) SizedBox(width: width - 0.001, child: _button(context, c, icon)),
+        ],
+      );
+    });
+  }
+
+  Widget _button(BuildContext context, DsColors c, String icon) {
+    final bool on = icon == selected;
+    final (IconData, String)? d = _circleGlyphs[icon];
+    final VoidCallback? tap = onSelected == null ? null : () => onSelected!(icon);
+    final Color color = on ? c.accentInk : c.textSecondary;
+    return Semantics(
+      container: true,
+      button: true,
+      selected: on,
+      enabled: tap != null,
+      label: 'Icon ${d?.$2 ?? icon}',
+      excludeSemantics: true,
+      onTap: tap,
+      child: Material(
+        color: on ? c.selected : DsSurface.controlFill(context),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.button),
+          side: BorderSide(color: on ? c.accentInk : c.borderStrong, width: on ? 2 : 1),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: tap,
+          child: SizedBox(
+            height: 52,
+            child: Center(
+              child: d == null ? Text(icon, style: const TextStyle(fontSize: 22)) : Icon(d.$1, size: 22, color: color),
+            ),
+          ),
+        ),
       ),
     );
   }

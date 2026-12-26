@@ -217,6 +217,7 @@ class _UpgradeWarning extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final TextStyle style = DefaultTextStyle.of(context).style;
     final List<String> lines =
         ProcessingCopy.upgradeBody.split('\n').where((String l) => l.isNotEmpty).toList();
     return Column(
@@ -235,11 +236,11 @@ class _UpgradeWarning extends StatelessWidget {
                     child: ExcludeSemantics(child: Text('\u2022')),
                   ),
                 ),
-                Expanded(child: Text(lines[i].substring(2))),
+                Expanded(child: Para(lines[i].substring(2), style: style)),
               ],
             )
           else
-            Text(lines[i]),
+            Para(lines[i], style: style),
         ],
       ],
     );

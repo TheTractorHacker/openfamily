@@ -185,8 +185,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         const _PageData(
           icon: OrbIcons.shieldCheck,
           title: 'Check in and get help',
-          body: 'Tap the + button on the map and choose Check In to let your '
-              'circle know you are okay. In an emergency, open the Safety tab '
+          body: 'Tap Check in under the map to let your '
+              'circle know you are okay. In an emergency, tap SOS next to it, or open the Safety tab '
               'and use SOS to alert everyone in your circle at once.\n\nYou '
               'can replay this walkthrough any time from Settings.',
         ),

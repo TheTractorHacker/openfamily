@@ -9,6 +9,8 @@ import 'package:openfamily/services/e2ee/processing_controller.dart';
 
 import '../support/fake_processing_controller.dart';
 import 'package:openfamily/theme/app_theme.dart';
+import 'package:openfamily/widgets/circle_ds.dart';
+import 'package:openfamily/widgets/circle_widgets.dart';
 import 'package:openfamily/widgets/ds/ds.dart';
 
 class FakeCircleService implements CircleService {
@@ -195,13 +197,37 @@ void main() {
     await tester.tap(find.byTooltip('Edit circle name and icon'));
     await tester.pumpAndSettle();
     expect(find.text('Icon'), findsOneWidget);
-    await tester.tap(find.bySemanticsLabel('Icon 🐶'));
+    await tester.tap(find.bySemanticsLabel('Icon Pet'));
     await tester.pump();
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(svc.calls, contains('icon:🐶'));
     expect(svc.calls.where((String c) => c.startsWith('update:') && c != 'update:null'), isEmpty);
-    expect(find.textContaining('🐶'), findsWidgets);
+    // The page has the new icon: it is the chosen one when the dialog is opened again.
+    await tester.tap(find.byTooltip('Edit circle name and icon'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<CircleIconGrid>(find.byType(CircleIconGrid)).selected,
+      '🐶',
+    );
+  });
+
+  testWidgets('a circle icon is drawn as the same line icon everywhere, an unknown one as its emoji',
+      (WidgetTester tester) async {
+    Widget tile(String? icon) => _app(Scaffold(
+          body: CircleTile(
+            circle: Circle(id: 'x', name: 'X', icon: icon, role: 'admin', sharingEnabled: true, memberCount: 1),
+          ),
+        ));
+    for (final String e in kCircleIcons) {
+      await tester.pumpWidget(tile(e));
+      expect(find.byType(DsIconTile), findsOneWidget, reason: e);
+      expect(find.text(e), findsNothing, reason: e);
+    }
+    await tester.pumpWidget(tile('🚀'));
+    expect(find.text('🚀'), findsOneWidget);
+    await tester.pumpWidget(tile(null));
+    expect(find.byIcon(OrbIcons.people), findsOneWidget);
   });
 
   testWidgets('admin sees management controls; member does not',

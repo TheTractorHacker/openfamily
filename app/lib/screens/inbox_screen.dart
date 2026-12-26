@@ -179,37 +179,42 @@ class InboxBanner extends StatelessWidget {
       builder: (BuildContext context, int count, _) {
         final InboxItem? item = InboxStore.instance.newestUnseen;
         if (count == 0 || item == null) return const SizedBox.shrink();
-        final ColorScheme cs = Theme.of(context).colorScheme;
+        final DsColors c = DsColors.of(context);
         return Padding(
           padding: const EdgeInsets.only(bottom: AppSpace.sm),
-          child: Material(
-            color: cs.secondaryContainer,
-            borderRadius: BorderRadius.circular(AppRadius.pill),
-            child: InkWell(
-              key: const ValueKey<String>('inbox-banner'),
-              borderRadius: BorderRadius.circular(AppRadius.pill),
-              onTap: onOpen,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpace.lg,
-                  vertical: AppSpace.sm,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Icon(Icons.location_on_outlined,
-                        size: 18, color: cs.onSecondaryContainer),
-                    const SizedBox(width: AppSpace.sm),
-                    Flexible(
-                      child: Text(
-                        count > 1 ? '${item.title} (+${count - 1})' : item.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppType.secondary
-                            .copyWith(color: cs.onSecondaryContainer),
-                      ),
+          child: Semantics(
+            button: true,
+            child: Material(
+              color: c.card,
+              clipBehavior: Clip.antiAlias,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadius.md),
+                side: BorderSide(color: c.borderStrong),
+              ),
+              child: InkWell(
+                key: const ValueKey<String>('inbox-banner'),
+                onTap: onOpen,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 46),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: AppSpace.s14, vertical: AppSpace.xs),
+                    child: Row(
+                      children: <Widget>[
+                        Icon(OrbIcons.pin, size: 18, color: c.accentInk),
+                        const SizedBox(width: AppSpace.s10),
+                        Expanded(
+                          child: Text(
+                            count > 1 ? '${item.title} (+${count - 1})' : item.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppType.secondary.copyWith(height: AppType.normalLine, color: c.text),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpace.s10),
+                        Icon(OrbIcons.chevronRight, size: 16, color: c.faint),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),

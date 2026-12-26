@@ -303,7 +303,11 @@ class CenteredScreen extends StatelessWidget {
     this.showBack,
     this.lift = 0,
     this.keepActions = false,
+    this.backSize = 44,
   });
+
+  /// See [DsPageHeader.backSize].
+  final double backSize;
 
   final String title;
   final Widget center;
@@ -331,6 +335,7 @@ class CenteredScreen extends StatelessWidget {
       header: header,
       trailing: trailing,
       showBack: showBack,
+      backSize: backSize,
       actions: actions,
       body: !own
           ? _scroll(pinned)

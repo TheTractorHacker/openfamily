@@ -49,6 +49,20 @@ Future<void> _expectChipsHittable(WidgetTester t) async {
 }
 
 void main() {
+  testWidgets('the radius slider starts at 500 ft, 8% along, and covers the whole range', (WidgetTester t) async {
+    await _pump(t);
+    Slider slider() => t.widget<Slider>(find.byType(Slider));
+    expect(slider().value, closeTo(0.08, 0.005));
+    expect(slider().semanticFormatterCallback!(slider().value), '500 ft');
+    slider().onChanged!(0);
+    await t.pump();
+    expect(find.text('250 ft'), findsNWidgets(2), reason: 'the value and its pill');
+    slider().onChanged!(1);
+    await t.pump();
+    expect(find.text('2 mi'), findsNWidgets(2), reason: 'the value and its pill');
+    expect(slider().value, closeTo(1, 1e-9));
+  });
+
   for (final double scale in <double>[1, 2]) {
     testWidgets('radius chips reachable, no overlap, keyboard closed x$scale', (
       WidgetTester t,

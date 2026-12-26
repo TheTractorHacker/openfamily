@@ -43,10 +43,20 @@ class _StateBody extends StatelessWidget {
     required this.title,
     required this.message,
     this.iconColor,
+    this.titleKey,
     this.actionLabel,
     this.onAction,
+    this.secondLabel,
+    this.secondIcon,
+    this.onSecond,
   });
 
+  final Key? titleKey;
+
+  /// A quieter button under the first one.
+  final String? secondLabel;
+  final IconData? secondIcon;
+  final VoidCallback? onSecond;
   final IconData icon;
   final Color? iconColor;
   final String title;
@@ -69,7 +79,15 @@ class _StateBody extends StatelessWidget {
             children: <Widget>[
               DsHeroIcon(icon, size: 72, iconSize: 32, color: iconColor ?? c.muted),
               const SizedBox(height: AppSpace.lg),
-              Text(title, textAlign: TextAlign.center, style: AppType.title.copyWith(color: c.text)),
+              Semantics(
+                header: true,
+                child: Text(
+                  title,
+                  key: titleKey,
+                  textAlign: TextAlign.center,
+                  style: AppType.title.copyWith(color: c.text),
+                ),
+              ),
               if (message != null) ...<Widget>[
                 const SizedBox(height: AppSpace.sm),
                 Text(message!, textAlign: TextAlign.center, style: AppType.text.copyWith(color: c.textSecondary)),
@@ -77,6 +95,10 @@ class _StateBody extends StatelessWidget {
               if (actionLabel != null && onAction != null) ...<Widget>[
                 const SizedBox(height: AppSpace.xl),
                 DsPillButton(label: actionLabel!, onPressed: onAction),
+              ],
+              if (secondLabel != null && onSecond != null) ...<Widget>[
+                const SizedBox(height: AppSpace.s10),
+                DsPillButton.secondary(label: secondLabel!, icon: secondIcon, onPressed: onSecond),
               ],
             ],
           ),
@@ -93,9 +115,12 @@ class DsEmptyState extends StatelessWidget {
     required this.title,
     this.message,
     this.icon = OrbIcons.mail,
+    this.titleKey,
     this.actionLabel,
     this.onAction,
   });
+
+  final Key? titleKey;
 
   final String title;
   final String? message;
@@ -107,6 +132,7 @@ class DsEmptyState extends StatelessWidget {
   Widget build(BuildContext context) => _StateBody(
     icon: icon,
     title: title,
+    titleKey: titleKey,
     message: message,
     actionLabel: actionLabel,
     onAction: onAction,
@@ -119,8 +145,19 @@ class DsErrorState extends StatelessWidget {
     required this.message,
     this.title = 'Something went wrong',
     this.icon = OrbIcons.errorCircle,
+    this.titleKey,
     this.onRetry,
+    this.secondLabel,
+    this.secondIcon,
+    this.onSecond,
   });
+
+  final Key? titleKey;
+
+  /// Another way out, under "Try again" (for example "Encryption keys").
+  final String? secondLabel;
+  final IconData? secondIcon;
+  final VoidCallback? onSecond;
 
   final IconData icon;
   final String title;
@@ -132,9 +169,13 @@ class DsErrorState extends StatelessWidget {
     icon: icon,
     iconColor: DsColors.of(context).warningAccent,
     title: title,
+    titleKey: titleKey,
     message: message,
     actionLabel: onRetry == null ? null : 'Try again',
     onAction: onRetry,
+    secondLabel: secondLabel,
+    secondIcon: secondIcon,
+    onSecond: onSecond,
   );
 }
 

@@ -396,7 +396,9 @@ class _State extends State<FamilyDrivingReportScreen> {
         valueListenable: PrivateRuntime.primaryPrivate,
         builder: (BuildContext context, bool isPrivate, _) {
           if (!isPrivate || _scopeNormal) return _buildScreen(context);
-          if (_lanesLoading && _lanes == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+          if (_lanesLoading && _lanes == null) {
+            return const DsScreen(title: 'Driving', root: true, children: <Widget>[DsSkeletonList(rows: 4)]);
+          }
           if (_lanes == null) {
             // Never a dead end: the lanes could not be read just now (offline, keys still loading). Say so and retry.
             return DsScreen(
@@ -644,7 +646,7 @@ class _State extends State<FamilyDrivingReportScreen> {
                   : 'Could not refresh. Showing the last report.'),
           onRetry: _reload,
         ),
-      if (_loading) const LinearProgressIndicator(minHeight: 3),
+      if (_loading) const LinearProgressIndicator(minHeight: 4),
       if (sharingPaused)
         const DrivingNoticeCard(
           icon: OrbIcons.pauseCircle,

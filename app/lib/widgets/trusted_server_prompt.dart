@@ -161,6 +161,7 @@ class _PrivateModeChoiceDialogState extends State<PrivateModeChoiceDialog> {
     final DsColors c = DsColors.of(context);
     return DsDialog(
       title: 'Make this a private circle?',
+      insetPadding: const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.xxl),
       padding: const EdgeInsets.fromLTRB(AppSpace.lg, AppSpace.xl, AppSpace.lg, AppSpace.md),
       gap: AppSpace.s10,
       actions: <Widget>[
@@ -180,10 +181,13 @@ class _PrivateModeChoiceDialogState extends State<PrivateModeChoiceDialog> {
         _option(const Key('choice-trusted'), PrivateModeChoice.trusted, 'Server can read (trusted)', 'Recommended by your server admin'),
         _option(const Key('choice-strict'), PrivateModeChoice.strict, 'Strict end-to-end encryption', 'The server can never read this circle'),
         if (_choice == PrivateModeChoice.trusted) ...<Widget>[
-          const DsNotice(
+          DsNotice(
             tone: DsNoticeTone.warning,
             icon: OrbIcons.warningSlim,
-            child: Text(kTrustedServerWarning, key: Key('choice-warning')),
+            child: ExactLines(
+              lineHeight: MediaQuery.textScalerOf(context).scale(13) * 1.5,
+              child: const Text(kTrustedServerWarning, key: Key('choice-warning')),
+            ),
           ),
           const DsParagraph(
             'Choosing this does not allow anything yet. Next you review it on the Server processing screen, and every member '

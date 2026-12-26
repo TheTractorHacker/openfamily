@@ -80,6 +80,9 @@ void main() {
       await t.pumpAndSettle();
     }
     expect(find.text('Check in and get help'), findsOneWidget);
+    // The map has a Check in button and no + button.
+    expect(find.textContaining('Tap Check in under the map'), findsOneWidget);
+    expect(find.textContaining('+ button'), findsNothing);
     await t.tap(find.text('Done'));
     await t.pumpAndSettle();
     expect(find.text('Check in and get help'), findsNothing);

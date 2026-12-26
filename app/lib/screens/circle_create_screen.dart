@@ -5,6 +5,7 @@ import '../services/e2ee/new_circle_setup.dart';
 import '../services/e2ee/processing_controller.dart';
 import '../services/circle_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/circle_ds.dart';
 import '../widgets/circle_mode_picker.dart';
 import '../widgets/circle_widgets.dart';
 import '../widgets/ds/ds.dart';
@@ -150,7 +151,7 @@ class _CircleCreateScreenState extends State<CircleCreateScreen> {
           onSubmitted: (_) => _create(),
         ),
         const DsSectionHeader('Icon'),
-        _IconGrid(selected: _icon, onSelected: _busy ? null : (String icon) => setState(() => _icon = icon)),
+        CircleIconGrid(selected: _icon, onSelected: _busy ? null : (String icon) => setState(() => _icon = icon)),
         const DsGap(20),
         CircleModePicker(
           mode: _mode,
@@ -252,79 +253,4 @@ class _CircleCreateScreenState extends State<CircleCreateScreen> {
           onTap: _busy ? null : onTap,
         ),
       );
-}
-
-/// The icon a circle can have (an emoji on the server) as line icons, six in a row.
-class _IconGrid extends StatelessWidget {
-  const _IconGrid({required this.selected, required this.onSelected});
-
-  final String? selected;
-
-  /// Null while the circle is being made.
-  final ValueChanged<String>? onSelected;
-
-  static const Map<String, (IconData, String)> _drawn = <String, (IconData, String)>{
-    '\u{1F46A}': (OrbIcons.people, 'Family'),
-    '\u{1F3E0}': (OrbIcons.homeRoof, 'Home'),
-    '\u{1F46B}': (OrbIcons.friends, 'Friends'),
-    '\u{1F393}': (OrbIcons.school, 'School'),
-    '\u26BD': (OrbIcons.ball, 'Ball'),
-    '\u{1F392}': (OrbIcons.backpack, 'Backpack'),
-    '\u{1F436}': (OrbIcons.paw, 'Pet'),
-    '\u{1F333}': (OrbIcons.tree, 'Outdoors'),
-    '\u2708\uFE0F': (OrbIcons.plane, 'Travel'),
-    '\u{1F4BC}': (OrbIcons.briefcase, 'Work'),
-    '\u{1F389}': (OrbIcons.party, 'Party'),
-    '\u2764\uFE0F': (OrbIcons.heart, 'Heart'),
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final DsColors c = DsColors.of(context);
-    return LayoutBuilder(builder: (BuildContext context, BoxConstraints box) {
-      // Six across, fewer where a button would get narrower than 48 dp.
-      final int n = box.maxWidth >= 6 * 48 + 5 * AppSpace.sm ? 6 : 4;
-      final double width = (box.maxWidth - (n - 1) * AppSpace.sm) / n;
-      return Wrap(
-        spacing: AppSpace.sm,
-        runSpacing: AppSpace.sm,
-        children: <Widget>[
-          for (final String icon in kCircleIcons) SizedBox(width: width - 0.001, child: _button(context, c, icon)),
-        ],
-      );
-    });
-  }
-
-  Widget _button(BuildContext context, DsColors c, String icon) {
-    final bool on = icon == selected;
-    final (IconData, String)? d = _drawn[icon];
-    final VoidCallback? tap = onSelected == null ? null : () => onSelected!(icon);
-    final Color color = on ? c.accentInk : c.textSecondary;
-    return Semantics(
-      container: true,
-      button: true,
-      selected: on,
-      enabled: tap != null,
-      label: 'Icon ${d?.$2 ?? icon}',
-      excludeSemantics: true,
-      onTap: tap,
-      child: Material(
-        color: on ? c.selected : DsSurface.controlFill(context),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.button),
-          side: BorderSide(color: on ? c.accentInk : c.borderStrong, width: on ? 2 : 1),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: tap,
-          child: SizedBox(
-            height: 52,
-            child: Center(
-              child: d == null ? Text(icon, style: const TextStyle(fontSize: 22)) : Icon(d.$1, size: 22, color: color),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }

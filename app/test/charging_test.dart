@@ -9,6 +9,7 @@ import 'package:openfamily/services/e2ee/last_positions.dart';
 import 'package:openfamily/services/e2ee/private_runtime.dart';
 import 'package:openfamily/services/location_reporter.dart';
 import 'package:openfamily/services/member_mapper.dart';
+import 'package:openfamily/theme/app_theme.dart';
 import 'package:openfamily/utils/member_status.dart';
 import 'package:openfamily/widgets/member_avatar_bubble.dart';
 import 'package:openfamily/widgets/member_tile.dart';
@@ -150,7 +151,7 @@ void main() {
       await tester.pumpWidget(MaterialApp(
           home: Scaffold(body: Center(child: MemberAvatarBubble(member: _member(charging: true))))));
       expect(find.byKey(const Key('member_charging_badge')), findsOneWidget);
-      expect(find.byIcon(Icons.bolt), findsOneWidget);
+      expect(find.byIcon(OrbIcons.bolt), findsOneWidget);
 
       await tester.pumpWidget(MaterialApp(
           home: Scaffold(body: Center(child: MemberAvatarBubble(member: _member())))));

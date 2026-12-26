@@ -5,7 +5,8 @@ import 'package:flutter/material.dart';
 import '../services/biometric_service.dart';
 import '../services/token_storage.dart';
 import '../theme/app_theme.dart';
-import 'openfamily_brand.dart';
+import 'ds/ds.dart';
+import 'onboarding_ui.dart';
 
 /// Places an opaque biometric lock above the entire navigator.
 ///
@@ -423,77 +424,54 @@ class _BiometricLockView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final DsColors c = DsColors.of(context);
+    final bool busy = authenticating || loggingOut;
     return Material(
-      color: AppColors.surface,
+      color: c.page,
       child: SafeArea(
         child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 360),
-            child: Padding(
-              padding: const EdgeInsets.all(32),
-              child: checking
-                  ? const CircularProgressIndicator()
-                  : Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
+          child: checking
+              ? const CircularProgressIndicator(semanticsLabel: 'Checking the lock')
+              : ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  // Scrolls only when large text does not fit.
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.xxl),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const Center(child: OpenFamilyMark(size: 88)),
-                        const SizedBox(height: 24),
-                        Text(
-                          'Orbitly is locked',
-                          textAlign: TextAlign.center,
-                          style: Theme.of(context)
-                              .textTheme
-                              .headlineSmall
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 8),
-                        const Text(
-                          'Authenticate to view your private family map.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: AppColors.textMuted),
-                        ),
-                        if (error != null) ...[
-                          const SizedBox(height: 20),
-                          Text(
-                            error!,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: AppColors.statusRed,
-                              fontSize: 13,
-                            ),
-                          ),
+                      children: <Widget>[
+                        const Center(child: OrbitlyTile()),
+                        const SizedBox(height: AppSpace.xxl),
+                        const DsTitle('Orbitly is locked', center: true, style: AppType.pageTitle),
+                        const SizedBox(height: AppSpace.sm),
+                        const DsParagraph('Authenticate to view your private family map.', center: true),
+                        if (error != null) ...<Widget>[
+                          const SizedBox(height: AppSpace.xl),
+                          DsNotice(tone: DsNoticeTone.danger, live: true, semanticPrefix: 'Error', message: error),
                         ],
-                        const SizedBox(height: 28),
-                        FilledButton.icon(
-                          onPressed:
-                              authenticating || loggingOut ? null : onUnlock,
-                          icon: authenticating
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
+                        const SizedBox(height: AppSpace.xxl),
+                        DsPillButton(
+                          label: authenticating ? 'Authenticating\u2026' : 'Unlock',
+                          icon: OrbIcons.fingerprint,
+                          iconWidget: authenticating
+                              ? SizedBox.square(
+                                  dimension: 20,
+                                  child: CircularProgressIndicator(strokeWidth: 2, color: c.muted),
                                 )
-                              : const Icon(Icons.fingerprint),
-                          label: Text(
-                            authenticating ? 'Authenticating…' : 'Unlock',
-                          ),
+                              : null,
+                          onPressed: busy ? null : onUnlock,
                         ),
-                        const SizedBox(height: 8),
-                        TextButton(
-                          onPressed:
-                              authenticating || loggingOut ? null : onLogout,
-                          child: Text(
-                            loggingOut ? 'Logging out…' : 'Log out instead',
-                          ),
+                        const SizedBox(height: AppSpace.s10),
+                        DsPillButton.text(
+                          label: loggingOut ? 'Logging out\u2026' : 'Log out instead',
+                          height: 48,
+                          onPressed: busy ? null : onLogout,
                         ),
                       ],
                     ),
-            ),
-          ),
+                  ),
+                ),
         ),
       ),
     );

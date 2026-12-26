@@ -311,8 +311,8 @@ class _TrustPill extends StatelessWidget {
       TrustLevel.verified => ('Verified', OrbIcons.shieldCheck, Color.alphaBlend(c.accentSoft, c.page), c.accentSoftText),
       TrustLevel.verifiedChanged => ('KEY CHANGED', OrbIcons.warning, c.dangerSoft, c.dangerText),
       TrustLevel.changed => ('Key changed', OrbIcons.warning, c.warningSoft, c.warningText),
-      TrustLevel.seen => ('Not verified', OrbIcons.infoDot, c.raised, c.textSecondary),
-      TrustLevel.unseen => ('No key yet', OrbIcons.infoDot, c.raised, c.textSecondary),
+      TrustLevel.seen => ('Not verified', OrbIcons.infoDot, c.isDark ? c.raised : c.selected, c.textSecondary),
+      TrustLevel.unseen => ('No key yet', OrbIcons.infoDot, c.isDark ? c.raised : c.selected, c.textSecondary),
     };
     return Container(
       constraints: const BoxConstraints(minHeight: 28),
