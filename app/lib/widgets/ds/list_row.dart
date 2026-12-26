@@ -98,6 +98,7 @@ class DsListRow extends StatelessWidget {
     this.semanticLabel,
     this.wash = true,
     this.checked,
+    this.expanded,
     this.info,
     this.infoTitle,
     this.value,
@@ -138,6 +139,9 @@ class DsListRow extends StatelessWidget {
 
   /// Non-null makes the row one option of a mutually exclusive group (a radio): the value is whether it is chosen.
   final bool? checked;
+
+  /// Non-null for a row that folds something open under itself: whether it is open.
+  final bool? expanded;
 
   /// Paint the selected tint; false when the parent paints a bigger one.
   final bool wash;
@@ -186,6 +190,7 @@ class DsListRow extends StatelessWidget {
       button: onTap != null,
       selected: selected,
       checked: checked,
+      expanded: expanded,
       inMutuallyExclusiveGroup: checked == null ? null : true,
       label: semanticLabel,
       container: true,

@@ -42,6 +42,12 @@ class _CrashCountdownScreenState extends State<CrashCountdownScreen> {
   int _ticks = 0;
   String? _error;
 
+  /// Runs while "Close and mark me okay" does not answer yet. That button takes the place of
+  /// "I need help" the moment the alert is out, maybe under a finger that is still tapping for
+  /// help; a touch meant for the old button must not tell the circle that all is well.
+  Timer? _closeGuard;
+  bool _wasSent = false;
+
   int get _now => (widget.now ?? () => DateTime.now().millisecondsSinceEpoch)();
 
   @override
@@ -54,7 +60,29 @@ class _CrashCountdownScreenState extends State<CrashCountdownScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _closeGuard?.cancel();
     super.dispose();
+  }
+
+  void _show(CrashPending c) {
+    final bool sent = c.phase(_now) == CrashPhase.sent;
+    if (sent && !_wasSent) _guardClose();
+    _wasSent = sent;
+    setState(() => _crash = c);
+  }
+
+  void _guardClose() {
+    _closeGuard?.cancel();
+    _closeGuard = Timer(const Duration(seconds: 2), () {});
+  }
+
+  void _close() {
+    if (_closeGuard?.isActive ?? false) {
+      // Still tapping: wait until the taps stop.
+      _guardClose();
+      return;
+    }
+    _mark('ok');
   }
 
   Future<void> _tick() async {
@@ -65,7 +93,7 @@ class _CrashCountdownScreenState extends State<CrashCountdownScreen> {
       if (Navigator.of(context).canPop()) Navigator.of(context).pop();
       return;
     }
-    setState(() => _crash = c);
+    _show(c);
     _ticks++;
     final int now = _now;
     final CrashPhase phase = c.phase(now);
@@ -118,7 +146,7 @@ class _CrashCountdownScreenState extends State<CrashCountdownScreen> {
           widget.sendHelp ?? _defaultHelp;
       await h(c);
     } catch (_) {}
-    if (mounted) setState(() => _crash = c);
+    if (mounted) _show(c);
   }
 
   static Future<void> _defaultHelp(CrashPending c) async {
@@ -163,6 +191,7 @@ class _CrashCountdownScreenState extends State<CrashCountdownScreen> {
         lift: AppSpace.md,
         // The countdown does not wait for anyone to scroll.
         keepActions: true,
+        minCenter: 100,
         center: sent ? _sentWords() : _questionWords(sending, left),
         actions: sent
             ? <Widget>[
@@ -177,7 +206,7 @@ class _CrashCountdownScreenState extends State<CrashCountdownScreen> {
                   key: const Key('crash-close'),
                   label: 'Close and mark me okay',
                   height: 56,
-                  onPressed: () => _mark('ok'),
+                  onPressed: _close,
                 ),
               ]
             : <Widget>[

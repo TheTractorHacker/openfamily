@@ -102,6 +102,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
       title: 'Reset password',
       backSize: 46,
       topGap: 20,
+      notice: _error == null ? null : DsMessage(_error!, topGap: 0),
       actions: <Widget>[
         DsBusyButton(label: 'Reset password', onPressed: _submit, busy: _busy),
       ],
@@ -134,7 +135,6 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen> {
           obscure: true,
           onSubmitted: (_) => _submit(),
         ),
-        if (_error != null) ErrorMessage(_error!),
       ],
     );
   }

@@ -99,12 +99,12 @@ class DsToggleRow extends StatelessWidget {
     final DsRowScope? scope = DsRowScope.maybeOf(context);
     final DsRowMetrics m = metrics ?? scope?.metrics ?? DsRowMetrics.settings;
     final ValueChanged<bool>? cb = onChanged;
-    return Semantics(
-      toggled: value,
-      enabled: cb != null,
-      label: title,
-      container: true,
-      child: MergeSemantics(
+    // One node with the words, the state and the tap: a screen reader says "on" where it can be
+    // changed. The merge must stay outside.
+    return MergeSemantics(
+      child: Semantics(
+        toggled: value,
+        enabled: cb != null,
         child: Opacity(
           opacity: cb == null ? 0.6 : 1,
           child: Material(

@@ -504,10 +504,10 @@ class _MeaningState extends State<_Meaning> {
           fact(OrbIcons.lockTall, 'This is no longer end-to-end encryption against the server.'),
           fact(OrbIcons.people, 'It reads a circle only while every member has allowed it.'),
           fact(OrbIcons.undo, 'You can withdraw and delete the copies at any time.'),
-          Semantics(
-            button: true,
-            expanded: _open,
-            child: DsTapTarget(
+          DsTapTarget(
+            child: Semantics(
+              button: true,
+              expanded: _open,
               child: InkWell(
                 key: const Key('server-details'),
                 onTap: () => setState(() => _open = !_open),

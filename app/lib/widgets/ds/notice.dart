@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
@@ -146,23 +148,8 @@ class DsNotice extends StatelessWidget {
                 if (trailing != null) ...<Widget>[const SizedBox(width: AppSpace.sm), trailing!],
                 if (onDismiss != null) ...<Widget>[
                   const SizedBox(width: AppSpace.xs),
-                  // Its 44 dp box hangs into the padding, so it does not push the text down.
-                  SizedBox(
-                    width: 32,
-                    height: 20,
-                    child: OverflowBox(
-                      maxWidth: 44,
-                      maxHeight: 44,
-                      child: DsIconButton(
-                        plain: true,
-                        icon: OrbIcons.close,
-                        iconSize: 18,
-                        color: text,
-                        tooltip: dismissTooltip,
-                        onPressed: onDismiss,
-                      ),
-                    ),
-                  ),
+                  // Room for the cross, which lies over the corner (see below).
+                  const SizedBox(width: 32, height: 20),
                 ],
               ],
             ),
@@ -187,6 +174,29 @@ class DsNotice extends StatelessWidget {
         ),
       ),
     );
+    if (onDismiss != null) {
+      // Its 44 dp box hangs into the padding, so it does not push the text down. It belongs to the
+      // whole box: inside the row Flutter would drop every touch outside the row's own room.
+      final EdgeInsets p = padding.resolve(Directionality.of(context));
+      final double end = Directionality.of(context) == TextDirection.ltr ? p.right : p.left;
+      body = Stack(
+        children: <Widget>[
+          body,
+          PositionedDirectional(
+            end: math.max(2, end + borderWidth - 6),
+            top: math.max(2, p.top + borderWidth - 12),
+            child: DsIconButton(
+              plain: true,
+              icon: OrbIcons.close,
+              iconSize: 18,
+              color: text,
+              tooltip: dismissTooltip,
+              onPressed: onDismiss,
+            ),
+          ),
+        ],
+      );
+    }
     final BorderRadius r = BorderRadius.circular(radius);
     if (onTap != null) body = InkWell(onTap: onTap, borderRadius: r, child: body);
     return Semantics(

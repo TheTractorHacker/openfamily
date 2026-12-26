@@ -80,6 +80,7 @@ class _AlertReceivedScreenState extends State<AlertReceivedScreen> {
     };
     return DsScreen(
       title: alertKindLabel(a.kind),
+      notice: _error == null ? null : ErrorNotice(_error!),
       actions: <Widget>[
         if (_ackedAt == null)
           KeyedSubtree(
@@ -140,7 +141,6 @@ class _AlertReceivedScreenState extends State<AlertReceivedScreen> {
               ],
             ),
           ),
-        if (_error != null) ErrorNotice(_error!),
       ],
     );
   }

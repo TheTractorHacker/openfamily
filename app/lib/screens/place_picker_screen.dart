@@ -427,17 +427,16 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
     // MediaQuery (it resizes the body instead), so inside the body it is
     // always zero.
     final bool keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
-    // Large text on a short window with the keyboard up: a one-line title and a slimmer Save
-    // leave room for the field being typed in.
+    // A short window with the keyboard up: a slimmer Save (and at large text a one-line title)
+    // leave room for the field being typed in and the suggestions under it.
     final bool tight = keyboard &&
-        largeText(context, 1.4) &&
         MediaQuery.sizeOf(context).height - MediaQuery.viewInsetsOf(context).bottom < 480;
     final String title =
         widget.placeName.isEmpty ? 'Add a place' : 'Set ${widget.placeName} location';
     return DsScreen(
       title: title,
       backSize: 46,
-      header: tight
+      header: tight && largeText(context, 1.4)
           ? DsPageHeader(
               title: title,
               backSize: 46,
@@ -467,23 +466,33 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
                   Expanded(child: mapPane),
                   SizedBox(
                     width: (box.maxWidth * 0.4).clamp(360.0, 440.0),
-                    child: _panel(tight),
+                    child: _panel(tight, saveInline: tight && box.maxHeight < 180),
                   ),
                 ],
               );
             }
             // The map is 270 dp high, less on short screens (a thin strip while
-            // the keyboard is up, gone on very short screens) and the form
+            // the keyboard is up, hidden on very short screens) and the form
             // gets the rest: it scrolls, with Save pinned below it.
             final double mapH = keyboard
-                ? (box.maxHeight < 180
+                ? (box.maxHeight < 260
                     ? 0.0
                     : (box.maxHeight * 0.18).clamp(72.0, 120.0))
                 : (box.maxHeight * 0.38).clamp(160.0, 270.0);
             return Column(
               children: <Widget>[
-                if (mapH > 0) SizedBox(height: mapH, child: mapPane),
-                Expanded(child: _panel(tight)),
+                // Hidden, not removed: a suggestion picked meanwhile still moves the map.
+                SizedBox(
+                  height: mapH,
+                  child: ClipRect(
+                    child: OverflowBox(
+                      minHeight: math.max(mapH, 72),
+                      maxHeight: math.max(mapH, 72),
+                      child: mapPane,
+                    ),
+                  ),
+                ),
+                Expanded(child: _panel(tight, saveInline: tight && box.maxHeight < 180)),
               ],
             );
           },
@@ -492,9 +501,14 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
     );
   }
 
-  Widget _panel(bool tight) {
+  /// The form with Save pinned under it, or at its end ([saveInline]) where the window has no
+  /// room for both.
+  Widget _panel(bool tight, {bool saveInline = false}) {
     final DsColors c = DsColors.of(context);
     final bool search = GeocodingService.isEnabled;
+    final Widget save = tight
+        ? DsPillButton(label: 'Save place', height: 48, fontSize: largeText(context, 1.4) ? 13 : 15, onPressed: _save)
+        : FormButton(label: 'Save place', onPressed: _save);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -582,23 +596,23 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
                 ),
                 const SizedBox(height: AppSpace.xs),
                 _presets(),
+                if (saveInline) ...<Widget>[const SizedBox(height: AppSpace.md), save],
               ],
             ),
           ),
         ),
         // Pinned so the primary action is always reachable, above both the
         // keyboard and the gesture bar.
-        Padding(
-          padding: EdgeInsets.fromLTRB(
-            AppSpace.lg,
-            AppSpace.sm,
-            AppSpace.lg,
-            tight ? AppSpace.sm : dsPageBottom(context),
+        if (!saveInline)
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              AppSpace.lg,
+              AppSpace.sm,
+              AppSpace.lg,
+              tight ? AppSpace.sm : dsPageBottom(context),
+            ),
+            child: save,
           ),
-          child: tight
-              ? DsPillButton(label: 'Save place', height: 48, fontSize: 13, onPressed: _save)
-              : FormButton(label: 'Save place', onPressed: _save),
-        ),
       ],
     );
   }

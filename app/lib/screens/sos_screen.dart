@@ -593,6 +593,7 @@ class _SosScreenState extends State<SosScreen> {
         // never needs scrolling.
         final MediaQueryData media = MediaQuery.of(context);
         final bool roomy = media.size.height - media.padding.vertical >= 760 && media.textScaler.scale(10) <= 12;
+        final bool small = media.textScaler.scale(10) > 12 || media.size.height < 560;
         final Widget cancel = DsPillButton.text(
           key: const ValueKey<String>('sos-cancel-queued'),
           label: 'I\'m safe, cancel this SOS',
@@ -631,9 +632,9 @@ class _SosScreenState extends State<SosScreen> {
           center: CenterMessage(
             key: const ValueKey<String>('sos-queued'),
             icon: OrbIcons.warningW20,
-            // Large text: the words matter more than the picture.
-            iconBox: media.textScaler.scale(10) > 12 ? 56 : 96,
-            iconSize: media.textScaler.scale(10) > 12 ? 28 : 48,
+            // Large text or a short window: the words matter more than the picture.
+            iconBox: small ? 56 : 96,
+            iconSize: small ? 28 : 48,
             color: c.dangerLink,
             fill: c.danger.withValues(alpha: 0.18),
             live: true,

@@ -119,6 +119,7 @@ class _LoginScreenState extends State<LoginScreen> {
     return DsScreen(
       title: 'Sign in',
       backSize: 46,
+      notice: _error == null ? null : DsMessage(_error!, topGap: 0),
       topGap: _totpRequired ? 20 : 28,
       actions: <Widget>[
         DsBusyButton(
@@ -213,7 +214,6 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
         ],
-        if (_error != null) ErrorMessage(_error!),
       ],
     );
   }

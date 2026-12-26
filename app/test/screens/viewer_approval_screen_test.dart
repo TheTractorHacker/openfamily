@@ -170,6 +170,10 @@ void main() {
     expect(find.byKey(Key('waiting-${v2.deviceId}')), findsOneWidget);
     expect(find.text('Bridge \u00B7 key ${E2ee.shortFingerprint((await t.runAsync(() => v2.fingerprint()))!)}'), findsWidgets);
 
+    // The full fingerprint, to compare with the viewer before it gets the circle key.
+    final String full = E2ee.hex((await t.runAsync(() => v1.fingerprint()))!);
+    expect(find.descendant(of: find.byKey(Key('waiting-${v1.deviceId}')), matching: find.text(full)), findsOneWidget);
+
     // Share key: the viewer can unwrap with its own x25519 secret.
     await t.tap(find.byKey(Key('share-${v1.deviceId}')));
     await settle(t);

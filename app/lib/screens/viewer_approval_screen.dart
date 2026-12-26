@@ -441,6 +441,12 @@ class _ViewerApprovalScreenState extends State<ViewerApprovalScreen> {
             Key('waiting-${k.deviceId}'),
             k,
             <Widget>[
+              // In full, to compare with the viewer before it gets the circle key.
+              SelectableText(
+                k.fingerprint,
+                key: Key('waiting-fingerprint-${k.deviceId}'),
+                style: AppType.secondary.copyWith(fontFamily: 'monospace', color: c.textSecondary),
+              ),
               if (k.approved == false) const CircleNote('Waiting for approval by a circle admin first.'),
               if (_lanes && k.kind == 'service') const CircleNote(kBridgeLanesNote, key: Key('bridge-lanes-note')),
               if (_lanes && k.kind == 'web')

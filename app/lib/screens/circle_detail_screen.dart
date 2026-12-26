@@ -688,9 +688,11 @@ class _CircleDetailScreenState extends State<CircleDetailScreen> {
             onPressed: _busy ? null : _rename,
           ),
       ],
+      // Under the members; not before those are known.
       actions: <Widget>[
-        DsButton.secondary(label: 'Leave circle', icon: OrbIcons.logout, height: 48, onPressed: _busy ? null : _leave),
-        if (_circle.isAdmin)
+        if (state == null)
+          DsButton.secondary(label: 'Leave circle', icon: OrbIcons.logout, height: 48, onPressed: _busy ? null : _leave),
+        if (state == null && _circle.isAdmin)
           DsButton(
             label: 'Delete circle',
             icon: OrbIcons.trashWide,

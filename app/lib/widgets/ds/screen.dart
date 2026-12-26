@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import '../../theme/app_theme.dart';
 import 'text.dart';
@@ -128,8 +129,8 @@ class DsPageHeader extends StatelessWidget {
 }
 
 /// A whole mockup page: header 52 dp from the top, [children] on the 16 dp gutter with [gap]
-/// between them, and [actions] pinned at the bottom (they scroll with the page at large text,
-/// and stay above the keyboard).
+/// between them, and [actions] pinned at the bottom, above the keyboard. They scroll with the
+/// page at large text and when the window, less the keyboard, is short (see [pinsActions]).
 ///
 /// ```dart
 /// DsScreen(
@@ -142,13 +143,14 @@ class DsPageHeader extends StatelessWidget {
 /// Use [body] instead of [children] when the page needs its own scroll view or a map; the
 /// body is not given a gutter. Widen or narrow single gaps with a [DsGap] child. For a root
 /// tab set [root] (28 dp title, no back button).
-class DsScreen extends StatelessWidget {
+class DsScreen extends StatefulWidget {
   const DsScreen({
     super.key,
     required this.title,
     this.children = const <Widget>[],
     this.body,
     this.actions = const <Widget>[],
+    this.notice,
     this.actionsGap = AppSpace.s10,
     this.step,
     this.totalSteps,
@@ -183,6 +185,10 @@ class DsScreen extends StatelessWidget {
 
   /// Pinned under the content, primary first.
   final List<Widget> actions;
+
+  /// What came of pressing one of the [actions], usually an error. It stands right above them
+  /// and is brought into view when it appears, so it is never missed under the fold.
+  final Widget? notice;
   final double actionsGap;
 
   /// Onboarding step number; null outside onboarding.
@@ -223,16 +229,89 @@ class DsScreen extends StatelessWidget {
   final Key? scaffoldKey;
   final bool? resizeToAvoidBottomInset;
 
+  /// Whether a page has the room to keep its actions in view: no very large text, and enough
+  /// height left over the keyboard to still see the field being typed in and a [notice].
+  static bool pinsActions(BuildContext context, {bool notice = false}) {
+    final double keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final double room = MediaQuery.sizeOf(context).height - keyboard;
+    return !largeText(context, 1.4) && room >= (keyboard > 0 || notice ? _kKeyboardRoom : 420);
+  }
+
+  static const double _kKeyboardRoom = 480;
+
+  @override
+  State<DsScreen> createState() => _DsScreenState();
+}
+
+class _DsScreenState extends State<DsScreen> {
+  /// Keeps the notice one widget while it moves between the pinned area and the list.
+  final GlobalKey _notice = GlobalKey();
+
+  @override
+  void didUpdateWidget(DsScreen old) {
+    super.didUpdateWidget(old);
+    // Only when it appears: later the page belongs to whoever is typing or scrolling.
+    if (old.notice == null && widget.notice != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final BuildContext? c = _notice.currentContext;
+        if (c == null || !c.mounted) return;
+        Scrollable.ensureVisible(c, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final bool large = largeText(context, 1.4);
-    final bool short = MediaQuery.sizeOf(context).height < 420;
-    final bool pinned = actions.isNotEmpty && !large && !short && (pinActions ?? true);
+    final DsScreen(
+      :String title,
+      :List<Widget> children,
+      :Widget? body,
+      :List<Widget> actions,
+      :Widget? notice,
+      :double actionsGap,
+      :int? step,
+      :int? totalSteps,
+      :bool root,
+      :bool? showBack,
+      :VoidCallback? onBack,
+      :bool? close,
+      :List<Widget> trailing,
+      :double backSize,
+      :String? subtitle,
+      :Widget? header,
+      :double gap,
+      :double topGap,
+      :double gutter,
+      :double bottomPadding,
+      :double maxWidth,
+      :Key? listKey,
+      :ScrollController? controller,
+      :ScrollPhysics? physics,
+      :Future<void> Function()? onRefresh,
+      :bool? pinActions,
+      :Widget? bottomBar,
+      :Widget? floating,
+      :Color? backgroundColor,
+      :Key? scaffoldKey,
+      :bool? resizeToAvoidBottomInset,
+    ) = widget;
+    final bool pinned =
+        actions.isNotEmpty && (pinActions ?? true) && DsScreen.pinsActions(context, notice: notice != null);
+    // Read here: the Scaffold takes the keyboard out of its body's MediaQuery.
+    final double keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final bool squeezed = keyboard > 0 && MediaQuery.sizeOf(context).height - keyboard < DsScreen._kKeyboardRoom;
     final Widget actionColumn = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
-      children: dsSpaced(actions, actionsGap),
+      children: <Widget>[
+        if (notice != null) ...<Widget>[
+          KeyedSubtree(key: _notice, child: notice),
+          const SizedBox(height: AppSpace.md),
+        ],
+        ...dsSpaced(actions, actionsGap),
+      ],
     );
+    final bool tail = !pinned && (actions.isNotEmpty || notice != null);
     return Scaffold(
       key: scaffoldKey,
       backgroundColor: backgroundColor,
@@ -242,21 +321,35 @@ class DsScreen extends StatelessWidget {
       body: Builder(builder: (BuildContext context) {
         final double bottom = dsPageBottom(context, bottomPadding);
         Widget? content = body;
-        if (content == null) {
+        if (content != null && tail) {
+          // The body gives way: as high as it needs, with the actions after it.
+          content = SingleChildScrollView(
+            padding: EdgeInsets.only(bottom: bottom),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                content,
+                Padding(padding: EdgeInsets.fromLTRB(gutter, AppSpace.md, gutter, 0), child: actionColumn),
+              ],
+            ),
+          );
+        } else if (content == null) {
           content = ListView(
             key: listKey,
             controller: controller,
             physics: physics ?? (onRefresh == null ? null : const AlwaysScrollableScrollPhysics()),
             padding: EdgeInsets.fromLTRB(gutter, topGap, gutter, pinned ? gap : bottom),
+            // A notice at the end must be built to be scrolled to and read out.
+            scrollCacheExtent: tail && notice != null ? const ScrollCacheExtent.pixels(100000) : null,
             children: <Widget>[
               ...dsSpaced(children, gap),
-              if (actions.isNotEmpty && !pinned) ...<Widget>[
+              if (tail) ...<Widget>[
                 SizedBox(height: gap > AppSpace.md ? gap : AppSpace.md),
                 actionColumn,
               ],
             ],
           );
-          if (onRefresh != null) content = RefreshIndicator(onRefresh: onRefresh!, child: content);
+          if (onRefresh != null) content = RefreshIndicator(onRefresh: onRefresh, child: content);
         }
         return SafeArea(
           top: false,
@@ -268,7 +361,13 @@ class DsScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
                   Padding(
-                    padding: EdgeInsets.fromLTRB(gutter, dsPageTop(context), gutter, 0),
+                    padding: EdgeInsets.fromLTRB(
+                      gutter,
+                      // The typing needs the room more than the top of the page does.
+                      squeezed ? MediaQuery.paddingOf(context).top + AppSpace.md : dsPageTop(context),
+                      gutter,
+                      0,
+                    ),
                     child: header ??
                         DsPageHeader(
                           title: title,
@@ -284,7 +383,7 @@ class DsScreen extends StatelessWidget {
                   if (step != null)
                     Padding(
                       padding: EdgeInsets.fromLTRB(gutter, AppSpace.md, gutter, 0),
-                      child: OnboardingStepIndicator(currentStep: step!, totalSteps: totalSteps, inset: 0),
+                      child: OnboardingStepIndicator(currentStep: step, totalSteps: totalSteps, inset: 0),
                     ),
                   Expanded(
                     child: MediaQuery.removePadding(

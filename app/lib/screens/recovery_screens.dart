@@ -100,6 +100,7 @@ class _RecoverySetupScreenState extends State<RecoverySetupScreen> {
       backSize: 46,
       topGap: _step == _Step.words ? 12 : 20,
       listKey: ValueKey<_Step>(_step),
+      notice: _error == null || _step != _Step.quiz ? null : DsMessage(_error!, topGap: 0),
       actions: _actions(),
       children: _content(),
     );
@@ -182,7 +183,6 @@ class _RecoverySetupScreenState extends State<RecoverySetupScreen> {
               enableSuggestions: false,
               textInputAction: i < 2 ? TextInputAction.next : TextInputAction.done,
             ),
-          if (_error != null) ErrorMessage(_error!),
         ];
       case _Step.working:
         return const <Widget>[Center(child: Padding(padding: EdgeInsets.all(AppSpace.xxl), child: CircularProgressIndicator()))];
@@ -342,6 +342,7 @@ class _RestoreScreenState extends State<RestoreScreen> {
       title: 'Restore',
       backSize: 46,
       topGap: 20,
+      notice: _error == null ? null : DsMessage(_error!, key: const Key('restore-error'), topGap: 0),
       actions: <Widget>[
         DsButton(label: _busy ? 'Restoring... this can take a few seconds' : 'Restore', onPressed: _busy ? null : _restore),
       ],
@@ -365,7 +366,6 @@ class _RestoreScreenState extends State<RestoreScreen> {
           label: 'Passphrase (only if you set one)',
           obscure: true,
         ),
-        if (_error != null) ErrorMessage(_error!, key: const Key('restore-error')),
       ],
     );
   }

@@ -179,4 +179,38 @@ void main() {
     await restored.restore();
     expect(restored.inviteCircleId, 'b');
   });
+
+  test('a pick from another screen of a circle this list does not know yet loads the list first', () async {
+    final sel = CircleSelection(store: _MemStore());
+    sel.update(<Circle>[_c('a', primary: true)]);
+    int loads = 0;
+    Future<void> reload() async {
+      loads++;
+      sel.update(<Circle>[_c('a', primary: true), _c('new')]);
+    }
+
+    expect(await sel.selectFresh('new', reload), (found: true, changed: true));
+    expect(sel.effectiveId, 'new');
+    // Known by now: no second load.
+    expect(await sel.selectFresh('a', reload), (found: true, changed: true));
+    expect(loads, 1);
+
+    // "All circles" while only one was known.
+    final one = CircleSelection(store: _MemStore())..update(<Circle>[_c('a', primary: true)]);
+    final r = await one.selectFresh(kAllCircles, () async => one.update(<Circle>[_c('a', primary: true), _c('new')]));
+    expect(r, (found: true, changed: true));
+    expect(one.isAll, isTrue);
+  });
+
+  test('a pick that cannot be found says so, and a later pick wins over a slow one', () async {
+    final sel = CircleSelection(store: _MemStore())..update(<Circle>[_c('a', primary: true), _c('b')]);
+    expect(await sel.selectFresh('gone', () async {}), (found: false, changed: false));
+    expect(sel.effectiveId, 'a');
+    final r = await sel.selectFresh('new', () async {
+      sel.update(<Circle>[_c('a', primary: true), _c('b'), _c('new')]);
+      sel.select('b');
+    });
+    expect(r, (found: true, changed: false));
+    expect(sel.effectiveId, 'b');
+  });
 }

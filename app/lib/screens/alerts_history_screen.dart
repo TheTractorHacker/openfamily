@@ -126,6 +126,7 @@ class _AlertsHistoryScreenState extends State<AlertsHistoryScreen> {
     return DsScreen(
       title: 'Alert history',
       onRefresh: _load,
+      notice: _moreError == null ? null : ErrorNotice(_moreError!),
       actions: <Widget>[
         if (_next != null)
           _loadingMore
@@ -148,7 +149,6 @@ class _AlertsHistoryScreenState extends State<AlertsHistoryScreen> {
           ),
         ],
         const BodyText.note('Open one of your own alerts to see who received it.'),
-        if (_moreError != null) ErrorNotice(_moreError!),
       ],
     );
   }

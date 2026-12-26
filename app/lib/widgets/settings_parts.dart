@@ -250,15 +250,13 @@ class _SettingsExpandRowState extends State<SettingsExpandRow> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Semantics(
+        DsListRow(
+          title: widget.title,
+          subtitle: widget.subtitle,
+          minHeight: widget.minHeight,
           expanded: _open,
-          child: DsListRow(
-            title: widget.title,
-            subtitle: widget.subtitle,
-            minHeight: widget.minHeight,
-            trailing: Icon(_open ? OrbIcons.chevronUp : OrbIcons.chevronDownW20, size: 18, color: c.faint),
-            onTap: () => setState(() => _open = !_open),
-          ),
+          trailing: Icon(_open ? OrbIcons.chevronUp : OrbIcons.chevronDownW20, size: 18, color: c.faint),
+          onTap: () => setState(() => _open = !_open),
         ),
         if (_open)
           for (final Widget w in widget.children) ...<Widget>[

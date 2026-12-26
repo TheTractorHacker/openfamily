@@ -130,7 +130,7 @@ class _CirclesScreenState extends State<CirclesScreen> {
 
   /// What fills the page instead of the list: loading, a failure, or nothing yet.
   Widget? _state() {
-    if (_loading && _circles == null) return const DsSkeletonList(rows: 4);
+    if (_loading && _circles == null) return const SingleChildScrollView(child: DsSkeletonList(rows: 4));
     final CircleException? err = _error;
     if (err != null && _circles == null) {
       return DsErrorState(

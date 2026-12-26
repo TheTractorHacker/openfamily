@@ -327,6 +327,15 @@ void main() {
       await t.tap(find.text('I wrote them down'));
       await t.pump();
 
+      // On a small phone the keyboard leaves room for a whole field and its label.
+      t.view.physicalSize = const Size(320, 568);
+      t.view.viewInsets = const FakeViewPadding(bottom: 253);
+      await t.pump();
+      expect(t.getSize(find.byType(ListView)).height, greaterThan(180));
+      t.view.resetViewInsets();
+      tall(t);
+      await t.pump();
+
       // Wrong answers are rejected and nothing is registered.
       await t.enterText(find.byKey(const Key('quiz-0')), 'wrong');
       await t.enterText(find.byKey(const Key('quiz-1')), 'wrong');

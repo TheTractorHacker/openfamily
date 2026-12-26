@@ -35,70 +35,72 @@ class TrustedServerPrompt extends StatelessWidget {
       child: Container(
         key: const Key('trusted-server-prompt'),
         margin: const EdgeInsets.only(bottom: AppSpace.md),
-        padding: const EdgeInsets.all(AppSpace.s14),
         decoration: BoxDecoration(
           color: c.warningSoft,
           borderRadius: BorderRadius.circular(AppRadius.lg),
           border: Border.all(color: c.warningBorder),
         ),
-        child: DsSurface(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Icon(OrbIcons.server, size: 20, color: c.warningAccent),
-                  const SizedBox(width: AppSpace.s10),
-                  Expanded(
-                    child: Text(
-                      'Your server admin suggests trusting the server',
-                      style: AppType.text.copyWith(height: 1.4, fontWeight: FontWeight.w700, color: c.warningText),
+        child: Stack(
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.all(AppSpace.s14),
+              child: DsSurface(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Icon(OrbIcons.server, size: 20, color: c.warningAccent),
+                        const SizedBox(width: AppSpace.s10),
+                        Expanded(
+                          child: Text(
+                            'Your server admin suggests trusting the server',
+                            style: AppType.text.copyWith(height: 1.4, fontWeight: FontWeight.w700, color: c.warningText),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpace.s10),
+                        // Room for the cross, which lies over the corner.
+                        const SizedBox(width: 34, height: 32),
+                      ],
                     ),
-                  ),
-                  const SizedBox(width: AppSpace.s10),
-                  // The 44 dp button hangs into the padding, as in the mockup.
-                  SizedBox(
-                    width: 34,
-                    height: 32,
-                    child: OverflowBox(
-                      alignment: AlignmentDirectional.bottomStart,
-                      minWidth: 44,
-                      maxWidth: 44,
-                      minHeight: 44,
-                      maxHeight: 44,
-                      child: DsIconButton(
-                        key: const Key('trusted-server-prompt-dismiss'),
-                        plain: true,
-                        icon: OrbIcons.closeW20,
-                        iconSize: 18,
-                        color: c.warningText,
-                        tooltip: 'Dismiss',
-                        onPressed: onDismiss,
-                      ),
+                    const SizedBox(height: AppSpace.s10),
+                    DsParagraph(
+                      'Nothing has changed and nothing is shared: the server cannot read your data unless you allow it. If you want '
+                      'it to, you decide for your own data on the Server processing screen and confirm it there. You can say no and '
+                      'keep your data on your phone.',
+                      small: true,
+                      color: c.warningText,
                     ),
-                  ),
-                ],
+                    const SizedBox(height: AppSpace.s10),
+                    DsButton(
+                      key: const Key('trusted-server-prompt-open'),
+                      label: 'Review',
+                      height: 44,
+                      fontSize: 14,
+                      radius: AppRadius.button,
+                      onPressed: onOpen,
+                    ),
+                  ],
+                ),
               ),
-              const SizedBox(height: AppSpace.s10),
-              DsParagraph(
-                'Nothing has changed and nothing is shared: the server cannot read your data unless you allow it. If you want '
-                'it to, you decide for your own data on the Server processing screen and confirm it there. You can say no and '
-                'keep your data on your phone.',
-                small: true,
+            ),
+            // Over the whole card, not in the title row: there Flutter would drop every touch
+            // outside the room the row gives it.
+            PositionedDirectional(
+              top: 2,
+              end: 4,
+              child: DsIconButton(
+                key: const Key('trusted-server-prompt-dismiss'),
+                plain: true,
+                icon: OrbIcons.closeW20,
+                iconSize: 18,
                 color: c.warningText,
+                tooltip: 'Dismiss',
+                onPressed: onDismiss,
               ),
-              const SizedBox(height: AppSpace.s10),
-              DsButton(
-                key: const Key('trusted-server-prompt-open'),
-                label: 'Review',
-                height: 44,
-                fontSize: 14,
-                radius: AppRadius.button,
-                onPressed: onOpen,
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

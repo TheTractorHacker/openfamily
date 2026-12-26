@@ -151,6 +151,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
       step: 1,
       totalSteps: 6,
       actionsGap: AppSpace.xs,
+      notice: _error == null ? null : DsMessage(_error!, topGap: 0),
       actions: <Widget>[
         DsBusyButton(label: 'Continue', busy: _submitting, onPressed: _submit),
         AuthSwitchLine(
@@ -194,7 +195,6 @@ class _SignUpScreenState extends State<SignUpScreen> {
           keyboardType: TextInputType.text,
           textCapitalization: TextCapitalization.characters,
         ),
-        if (_error != null) ErrorMessage(_error!),
       ],
     );
   }

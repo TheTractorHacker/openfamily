@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../theme/app_theme.dart';
 import '../utils/member_status.dart' show formatClock;
@@ -292,6 +293,7 @@ class BlockCard extends StatelessWidget {
 
 /// A page whose [center] stands in the middle of the free space, with [actions] at the bottom.
 /// Large text or a short window makes everything scroll together, so nothing is squeezed.
+/// With [keepActions] that happens only when the actions leave less than [minCenter] for the words.
 class CenteredScreen extends StatelessWidget {
   const CenteredScreen({
     super.key,
@@ -303,6 +305,7 @@ class CenteredScreen extends StatelessWidget {
     this.showBack,
     this.lift = 0,
     this.keepActions = false,
+    this.minCenter = 160,
     this.backSize = 44,
   });
 
@@ -325,33 +328,46 @@ class CenteredScreen extends StatelessWidget {
   /// [actions] stay in view at any text size, for the buttons that cannot wait for scrolling.
   final bool keepActions;
 
+  /// The least height the words get while [keepActions] holds, at normal text size; larger text
+  /// asks for more. With less the whole page scrolls as one, so the title is always seen first.
+  final double minCenter;
+
   @override
   Widget build(BuildContext context) {
-    // The same rule as DsScreen, which leaves its actions out when it does not pin them.
-    final bool pinned = MediaQuery.textScalerOf(context).scale(16) <= 16 * 1.4 && MediaQuery.sizeOf(context).height >= 420;
-    final bool own = !pinned && keepActions && MediaQuery.sizeOf(context).height >= 320;
+    final bool pinned = DsScreen.pinsActions(context);
+    final double min = minCenter * (MediaQuery.textScalerOf(context).scale(16) / 16).clamp(1.0, 1.4);
     return DsScreen(
       title: title,
       header: header,
       trailing: trailing,
       showBack: showBack,
       backSize: backSize,
-      actions: actions,
-      body: !own
+      // Otherwise they are part of the body.
+      actions: pinned && !keepActions ? actions : const <Widget>[],
+      body: !keepActions || actions.isEmpty
           ? _scroll(pinned)
-          : Column(
-              children: <Widget>[
-                Expanded(child: _scroll(true)),
-                Builder(
-                  builder: (BuildContext context) => Padding(
-                    padding: EdgeInsets.fromLTRB(AppSpace.gutter, AppSpace.s10, AppSpace.gutter, dsPageBottom(context)),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: dsSpaced(actions, AppSpace.s10),
+          : LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints box) => SingleChildScrollView(
+                child: _WordsOverActions(
+                  height: box.maxHeight,
+                  minWords: min,
+                  children: <Widget>[
+                    _scroll(true),
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        AppSpace.gutter,
+                        pinned ? AppSpace.sm : AppSpace.s10,
+                        AppSpace.gutter,
+                        dsPageBottom(context),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: dsSpaced(actions, AppSpace.s10),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-              ],
+              ),
             ),
     );
   }
@@ -362,7 +378,7 @@ class CenteredScreen extends StatelessWidget {
           padding: EdgeInsets.fromLTRB(AppSpace.gutter, 0, AppSpace.gutter, bottom),
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              minHeight: (box.maxHeight - bottom).clamp(0, double.infinity),
+              minHeight: box.hasBoundedHeight ? (box.maxHeight - bottom).clamp(0, double.infinity) : 0,
               minWidth: double.infinity,
             ),
             child: Column(
@@ -372,7 +388,7 @@ class CenteredScreen extends StatelessWidget {
                 Padding(
                   padding: EdgeInsets.only(
                     bottom: lift > 0 ? lift : 0,
-                    top: lift < 0 && box.maxHeight > 540 && pinned ? -lift : 0,
+                    top: lift < 0 && box.hasBoundedHeight && box.maxHeight > 540 && pinned ? -lift : 0,
                   ),
                   child: center,
                 ),
@@ -391,6 +407,70 @@ class CenteredScreen extends StatelessWidget {
           ),
         );
       });
+}
+
+/// Two children, the words over the actions, in a page of [height]. The actions take what they
+/// need; the words get the rest and scroll in it. When that is less than [minWords], the words
+/// take their full height instead and the page around both has to scroll.
+class _WordsOverActions extends MultiChildRenderObjectWidget {
+  const _WordsOverActions({required this.height, required this.minWords, required super.children});
+
+  final double height;
+  final double minWords;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderWordsOverActions(height, minWords);
+
+  @override
+  void updateRenderObject(BuildContext context, covariant RenderObject renderObject) {
+    (renderObject as _RenderWordsOverActions).update(height, minWords);
+  }
+}
+
+class _WordsParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderWordsOverActions extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _WordsParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _WordsParentData> {
+  _RenderWordsOverActions(this._height, this._minWords);
+
+  double _height;
+  double _minWords;
+
+  void update(double height, double minWords) {
+    if (height == _height && minWords == _minWords) return;
+    _height = height;
+    _minWords = minWords;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderObject child) {
+    if (child.parentData is! _WordsParentData) child.parentData = _WordsParentData();
+  }
+
+  @override
+  void performLayout() {
+    final double width = constraints.maxWidth;
+    final RenderBox words = firstChild!;
+    final RenderBox actions = lastChild!;
+    actions.layout(BoxConstraints.tightFor(width: width), parentUsesSize: true);
+    final double rest = _height - actions.size.height;
+    words.layout(
+      rest >= _minWords ? BoxConstraints.tightFor(width: width, height: rest) : BoxConstraints.tightFor(width: width),
+      parentUsesSize: true,
+    );
+    (actions.parentData! as _WordsParentData).offset = Offset(0, words.size.height);
+    size = constraints.constrain(Size(width, words.size.height + actions.size.height));
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+
+  @override
+  void paint(PaintingContext context, Offset offset) => defaultPaint(context, offset);
 }
 
 /// Icon in a tinted circle, a big title and a sentence: the middle of a [CenteredScreen].

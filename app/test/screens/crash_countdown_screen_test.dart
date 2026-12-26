@@ -120,4 +120,43 @@ void main() {
     );
     await tester.pumpWidget(const SizedBox());
   });
+
+  for (final Size size in const <Size>[Size(360, 640), Size(390, 844), Size(412, 915)]) {
+    testWidgets('a late tap on "I need help" never marks the person okay at $size', (WidgetTester tester) async {
+      await seed();
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      await loadShotFonts();
+      final List<String> statuses = <String>[];
+      await tester.pumpWidget(MaterialApp(
+        home: CrashCountdownScreen(
+          now: () => now,
+          haptics: false,
+          send: (_) async => 'id-9',
+          markStatus: (String id, String status) async => statuses.add(status),
+        ),
+      ));
+      await tester.pump(const Duration(milliseconds: 100));
+      final Offset help = tester.getCenter(find.byKey(const Key('crash-help')));
+      now += 31000;
+      for (int i = 0; i < 20 && find.text('Alert sent').evaluate().isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('Alert sent'), findsOneWidget);
+      // Someone who keeps tapping for help, past the first two seconds.
+      for (int i = 0; i < 6; i++) {
+        await tester.tapAt(help);
+        await tester.pump(const Duration(milliseconds: 600));
+      }
+      expect(statuses, isEmpty);
+      expect(find.text('Alert sent'), findsOneWidget);
+      // Once the taps stopped the button works.
+      await tester.pump(const Duration(milliseconds: 2100));
+      await tester.tap(find.byKey(const Key('crash-close')));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(statuses, <String>['ok']);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 }

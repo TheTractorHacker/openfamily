@@ -688,15 +688,13 @@ class _DetailsState extends State<_Details> {
 
   @override
   Widget build(BuildContext context) => DsRowGroup(metrics: DsRowMetrics.roomy, dividers: false, children: <Widget>[
-        Semantics(
+        DsListRow(
+          key: const Key('link-details'),
+          title: 'Details',
+          subtitle: 'A longer number to compare. The new phone shows it under Encryption keys, Advanced.',
           expanded: _open,
-          child: DsListRow(
-            key: const Key('link-details'),
-            title: 'Details',
-            subtitle: 'A longer number to compare. The new phone shows it under Encryption keys, Advanced.',
-            trailing: Icon(_open ? OrbIcons.chevronUp : OrbIcons.chevronDownW20, size: 18, color: DsColors.of(context).muted),
-            onTap: () => setState(() => _open = !_open),
-          ),
+          trailing: Icon(_open ? OrbIcons.chevronUp : OrbIcons.chevronDownW20, size: 18, color: DsColors.of(context).muted),
+          onTap: () => setState(() => _open = !_open),
         ),
         if (_open)
           Padding(

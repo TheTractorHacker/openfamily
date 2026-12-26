@@ -334,12 +334,10 @@ class _SwitchCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Semantics(
-            container: true,
-            toggled: value,
-            enabled: cb != null,
-            label: title,
-            child: MergeSemantics(
+          MergeSemantics(
+            child: Semantics(
+              toggled: value,
+              enabled: cb != null,
               child: Material(
                 type: MaterialType.transparency,
                 child: InkWell(

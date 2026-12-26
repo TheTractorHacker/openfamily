@@ -1064,11 +1064,18 @@ class _MapScreenState extends State<MapScreen>
   }
 
   /// The Circle tab's "Switch" asked for another circle.
-  void _onCircleRequested() {
+  Future<void> _onCircleRequested() async {
     final String? id = CircleSelection.requested.value;
     if (id == null) return;
     CircleSelection.requested.value = null;
-    _selectCircle(id);
+    final ({bool found, bool changed}) r = await _selection.selectFresh(id, _loadCircles);
+    if (!mounted) return;
+    if (r.changed) _applySelection(userPicked: true);
+    if (!r.found) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not load that circle. Try again in a moment.')),
+      );
+    }
   }
 
   /// Pushes the current selection to the family service and the header.

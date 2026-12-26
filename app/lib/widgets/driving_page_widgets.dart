@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../utils/self_label.dart';
 import 'package:flutter/material.dart';
 
@@ -173,7 +175,12 @@ class DrivingHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final Widget title = Semantics(
       header: true,
-      child: Text('Driving', style: AppType.rootTitle.copyWith(color: DsColors.of(context).text)),
+      // One line: "Driving" must never break inside the word.
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: AlignmentDirectional.centerStart,
+        child: Text('Driving', maxLines: 1, style: AppType.rootTitle.copyWith(color: DsColors.of(context).text)),
+      ),
     );
     final Widget mode = DsSegmented<String>(
       options: const <String, String>{'week': 'Week', 'month': 'Month'},
@@ -185,7 +192,8 @@ class DrivingHeader extends StatelessWidget {
       for (final Widget w in trailing) ...<Widget>[const SizedBox(width: AppSpace.sm), w],
     ];
     return LayoutBuilder(builder: (BuildContext context, BoxConstraints box) {
-      if (largeText(context, 1.15) || box.maxWidth < 340) {
+      // The title, the 140 dp switch and about 56 dp for each button.
+      if (largeText(context, 1.15) || box.maxWidth < math.max(340, 246 + 56 * trailing.length)) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[

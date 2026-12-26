@@ -220,6 +220,8 @@ class _CheckInScreenState extends State<CheckInScreen> {
           .copyWith(keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag),
       child: DsScreen(
         title: 'Check in',
+        // Not over the places: whoever tapped one far down the list would not see it.
+        notice: _error == null ? null : ErrorNotice(_error!),
         actions: <Widget>[
           DsBusyButton(
             label: typed.isEmpty ? 'Check in' : 'Check in at $typed',
@@ -253,7 +255,6 @@ class _CheckInScreenState extends State<CheckInScreen> {
               ),
             ],
           ),
-          if (_error != null) ErrorNotice(_error!),
           ..._places(c),
         ],
       ),

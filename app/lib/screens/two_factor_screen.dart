@@ -245,12 +245,12 @@ class _TwoFactorScreenState extends State<TwoFactorScreen> {
       step: step,
       totalSteps: step == null ? null : 3,
       topGap: step == null ? 20 : AppSpace.md,
+      notice: _error == null ? null : DsMessage(_error!, topGap: 0),
       actions: <Widget>[action],
       children: <Widget>[
         DsTitle(heading),
         if (subtitle != null) DsParagraph(subtitle),
         ...children,
-        if (_error != null) ErrorMessage(_error!),
       ],
     );
   }

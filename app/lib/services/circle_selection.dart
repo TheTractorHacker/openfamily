@@ -74,6 +74,9 @@ class CircleSelection extends ChangeNotifier {
   /// stored.
   String? _preferred;
   bool _userPicked = false;
+
+  /// Counts the picks, so that a slow [selectFresh] notices a newer one.
+  int _pick = 0;
   bool _restored = false;
 
   List<Circle> get circles => _circles;
@@ -155,6 +158,7 @@ class CircleSelection extends ChangeNotifier {
     if (id != kAllCircles && !_circles.any((Circle c) => c.id == id)) {
       return false;
     }
+    _pick++;
     _userPicked = true;
     _preferred = id;
     if (_selected == id) {
@@ -165,6 +169,24 @@ class CircleSelection extends ChangeNotifier {
     _persist();
     notifyListeners();
     return true;
+  }
+
+  bool _knows(String id) => id == kAllCircles ? _circles.length > 1 : _circles.any((Circle c) => c.id == id);
+
+  /// [select] for a pick made on another screen, whose list may be newer than this one (a circle
+  /// just created or joined there): an unknown [id] is looked up with [reload] first, which is
+  /// expected to call [update]. [changed] as in [select]; [found] is false when the circle is
+  /// still not there. A later pick wins over one that is still loading.
+  Future<({bool found, bool changed})> selectFresh(String id, Future<void> Function() reload) async {
+    final int pick = ++_pick;
+    final String? before = effectiveId;
+    if (!_knows(id)) {
+      await reload();
+      if (pick != _pick) return (found: true, changed: false);
+      if (!_knows(id)) return (found: false, changed: false);
+    }
+    // The reload may already have brought a remembered pick back.
+    return (found: true, changed: select(id) || effectiveId != before);
   }
 
   /// Drops temporary circles whose expiry has passed at [now] (the server has
