@@ -3,11 +3,17 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../models/emergency_contact.dart';
+import '../services/alert_reach.dart';
+import '../services/alert_service.dart';
 import '../services/api_client.dart';
 import '../services/driving/crash_pending.dart';
+import '../services/person_launcher.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/nobody_told.dart';
 import '../widgets/safety_kit.dart';
+import 'alert_status_screen.dart' show EmergencyCallButton;
 
 /// Full-screen "Are you OK?" prompt shown after a probable crash. Counts down
 /// (30 s); "I'm OK" cancels, "I need help" sends right away, and when the
@@ -21,14 +27,22 @@ class CrashCountdownScreen extends StatefulWidget {
     this.sendHelp,
     this.now,
     this.haptics = true,
+    this.dialer = const EmergencyDialer(),
+    this.loadContacts,
+    this.launcher,
   });
 
   /// Test seams. Defaults use the signed-in account session.
-  final Future<String?> Function(CrashPending crash)? send;
+  final Future<CrashSent?> Function(CrashPending crash)? send;
   final Future<void> Function(String crashId, String status)? markStatus;
-  final Future<void> Function(CrashPending crash)? sendHelp;
+
+  /// Returns the server's answer to the help alert.
+  final Future<Object?> Function(CrashPending crash)? sendHelp;
   final int Function()? now;
   final bool haptics;
+  final EmergencyDialer dialer;
+  final Future<List<EmergencyContact>> Function()? loadContacts;
+  final UriLauncher? launcher;
 
   @override
   State<CrashCountdownScreen> createState() => _CrashCountdownScreenState();
@@ -41,6 +55,9 @@ class _CrashCountdownScreenState extends State<CrashCountdownScreen> {
   int _lastAttempt = 0;
   int _ticks = 0;
   String? _error;
+
+  /// "I need help" also sends a help alert, which can reach people the crash alert does not.
+  bool _helpReached = false;
 
   /// Runs while "Close and mark me okay" does not answer yet. That button takes the place of
   /// "I need help" the moment the alert is out, maybe under a finger that is still tapping for
@@ -115,8 +132,8 @@ class _CrashCountdownScreenState extends State<CrashCountdownScreen> {
     _sending = true;
     _lastAttempt = now;
     try {
-      final String? id = await (widget.send ?? _defaultSend)(c);
-      if (id != null) await CrashPendingStore.markSent(id);
+      final CrashSent? sent = await (widget.send ?? _defaultSend)(c);
+      if (sent != null) await CrashPendingStore.markSent(sent);
       if (mounted) setState(() => _error = null);
     } on SessionExpiredException {
       // Handled by the app's session gate.
@@ -129,10 +146,8 @@ class _CrashCountdownScreenState extends State<CrashCountdownScreen> {
     }
   }
 
-  static Future<String?> _defaultSend(CrashPending c) async {
-    final dynamic r = await ApiClient.post('/crash-alerts', body: c.toRequestBody());
-    return r is Map && r['id'] is String ? r['id'] as String : null;
-  }
+  static Future<CrashSent?> _defaultSend(CrashPending c) async =>
+      CrashSent.tryParse(await ApiClient.post('/crash-alerts', body: c.toRequestBody()));
 
   Future<void> _ok() async {
     await CrashPendingStore.cancel();
@@ -145,15 +160,14 @@ class _CrashCountdownScreenState extends State<CrashCountdownScreen> {
     try {
       // Goes through the normal help-alert pipeline too, so it shows in the
       // alerts history for the whole circle.
-      final Future<void> Function(CrashPending) h =
-          widget.sendHelp ?? _defaultHelp;
-      await h(c);
+      final Object? answer = await (widget.sendHelp ?? _defaultHelp)(c);
+      _helpReached = (alertRecipients(answer) ?? 0) > 0;
     } catch (_) {}
     if (mounted) _show(c);
   }
 
-  static Future<void> _defaultHelp(CrashPending c) async {
-    await ApiClient.post('/alerts/help', body: <String, dynamic>{
+  static Future<Object?> _defaultHelp(CrashPending c) async {
+    return ApiClient.post('/alerts/help', body: <String, dynamic>{
       if (c.lat != null) 'lat': c.lat,
       if (c.lon != null) 'lon': c.lon,
       'note': 'Possible crash detected by their phone',
@@ -184,6 +198,7 @@ class _CrashCountdownScreenState extends State<CrashCountdownScreen> {
     final CrashPhase phase = c?.phase(_now) ?? CrashPhase.counting;
     final bool sent = phase == CrashPhase.sent;
     final bool sending = phase == CrashPhase.sending;
+    final bool nobody = sent && c!.nobodyTold && !_helpReached;
     final int left = c?.secondsLeft(_now) ?? CrashPending.countdown.inSeconds;
     return PopScope(
       canPop: false,
@@ -195,8 +210,25 @@ class _CrashCountdownScreenState extends State<CrashCountdownScreen> {
         // The countdown does not wait for anyone to scroll.
         keepActions: true,
         minCenter: 100,
-        center: sent ? _sentWords() : _questionWords(sending, left),
-        actions: sent
+        center: sent ? _sentWords(nobody) : _questionWords(sending, left),
+        actions: nobody
+            ? <Widget>[
+                EmergencyCallButton(dialer: widget.dialer, onPressed: _callEmergency),
+                EmergencyContactOffers(
+                  smsText: 'I may have been in a crash and need help.',
+                  lat: c.lat,
+                  lon: c.lon,
+                  loadContacts: widget.loadContacts,
+                  launcher: widget.launcher,
+                ),
+                DsPillButton.text(
+                  key: const Key('crash-close'),
+                  label: 'Close and mark me okay',
+                  height: 48,
+                  onPressed: _close,
+                ),
+              ]
+            : sent
             ? <Widget>[
                 DsPillButton(
                   key: const Key('crash-false-alarm'),
@@ -292,7 +324,16 @@ class _CrashCountdownScreenState extends State<CrashCountdownScreen> {
     );
   }
 
-  Widget _sentWords() {
+  Future<void> _callEmergency() async {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    if (!await widget.dialer.dial()) {
+      messenger.showSnackBar(const SnackBar(
+        content: Text('Could not open the phone app. Dial your local emergency number yourself.'),
+      ));
+    }
+  }
+
+  Widget _sentWords(bool nobody) {
     final DsColors c = DsColors.of(context);
     return Semantics(
       container: true,
@@ -304,13 +345,27 @@ class _CrashCountdownScreenState extends State<CrashCountdownScreen> {
             width: 104,
             height: 104,
             alignment: Alignment.center,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: c.accentSoft),
-            child: Icon(OrbIcons.checkCircle, size: 56, color: c.accentInk),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: nobody ? c.danger.withValues(alpha: 0.18) : c.accentSoft,
+            ),
+            child: Icon(
+              nobody ? OrbIcons.warningW20 : OrbIcons.checkCircle,
+              size: 56,
+              color: nobody ? c.dangerLink : c.accentInk,
+            ),
           ),
           const SizedBox(height: 18),
-          _title('Alert sent'),
+          _title(nobody ? NobodyToldPage.title : 'Alert sent'),
           const SizedBox(height: 18),
-          const BodyText('Your circle was told about a possible crash.', size: 16, center: true, maxWidth: 310),
+          BodyText(
+            nobody
+                ? 'There is nobody in your circles who can get the crash alert right now.'
+                : 'Your circle was told about a possible crash.',
+            size: 16,
+            center: true,
+            maxWidth: 310,
+          ),
           const SizedBox(height: 18),
           const SafetyNotice(
             icon: OrbIcons.warning,

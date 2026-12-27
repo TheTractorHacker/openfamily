@@ -38,7 +38,7 @@ import { GroupSwitcher } from "./groupSwitcher";
 import { MemberCard } from "./MemberCard";
 import { MemberList } from "./memberList";
 import { getAdminMemberAvatar, getFamilyMemberAvatar } from "../lib/api";
-import type { MyFamily } from "../lib/types";
+import { loadMyGroups, tagMembers, type MyGroup } from "../lib/myGroups";
 import { useMemberAvatarUrls } from "../lib/useMemberAvatarUrls";
 import {
   applyLocationUpdate,
@@ -46,13 +46,14 @@ import {
   applyPresenceUpdate,
   avatarVersionFrom,
   deriveMember,
+  inGroup,
   parseTs,
   refreshStaleness,
   STALE_AFTER_MS,
 } from "./status";
 import type { Group, LatLng, Member, Place, RawMember, StreamFrame } from "./types";
 import { placeBubbleIcon } from "./placeBubble";
-import { placesFromApi } from "./placeMapping";
+import { circlePlacesFromApi, placesFromApi } from "./placeMapping";
 
 /** Default OSM tile URL — privacy-first, matching the app. Swap for a self-hosted server. */
 export const DEFAULT_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
@@ -170,7 +171,7 @@ function buildMembers(raws: RawMember[], colors: Map<string, string>, now: numbe
   return raws.map((r) => {
     const fid = r.family_id ?? "";
     const fname = r.family_name ?? "Unknown";
-    return deriveMember(
+    const member = deriveMember(
       r,
       fid,
       fname,
@@ -178,6 +179,7 @@ function buildMembers(raws: RawMember[], colors: Map<string, string>, now: numbe
       memberColors.get(r.id ?? "") ?? "#8fd400",
       now,
     );
+    return r.group_ids ? { ...member, groupIds: r.group_ids } : member;
   });
 }
 
@@ -207,7 +209,7 @@ async function fetchJson<T>(url: string, token?: string): Promise<T> {
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(url, { headers });
-  if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
+  if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status} ${res.statusText}`), { status: res.status });
   return (await res.json()) as T;
 }
 
@@ -343,7 +345,7 @@ export function MapView(props: MapViewProps): JSX.Element {
 
   // --- visible members for the current group filter ---
   const visibleMembers = useMemo(
-    () => (groupFilter == null ? members : members.filter((m) => m.familyId === groupFilter)),
+    () => (groupFilter == null ? members : members.filter((m) => inGroup(m, groupFilter))),
     [members, groupFilter],
   );
 
@@ -418,7 +420,9 @@ export function MapView(props: MapViewProps): JSX.Element {
 
   const countsById = useMemo(() => {
     const m = new Map<string, number>();
-    for (const mem of members) m.set(mem.familyId, (m.get(mem.familyId) ?? 0) + 1);
+    for (const mem of members) {
+      for (const id of mem.groupIds ?? [mem.familyId]) m.set(id, (m.get(id) ?? 0) + 1);
+    }
     return m;
   }, [members]);
 
@@ -430,6 +434,8 @@ export function MapView(props: MapViewProps): JSX.Element {
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let retries = 0;
     const base = resolveBase(apiBase);
+    // The family-scoped rows do not name their group; the live snapshot needs the same tags as the first load.
+    let tagRows = (rows: RawMember[]): RawMember[] => rows;
 
     const connect = async (): Promise<void> => {
       let wsToken = token;
@@ -468,7 +474,7 @@ export function MapView(props: MapViewProps): JSX.Element {
         const now = Date.now();
         if (frame.type === "members") {
           const f = frame as Extract<StreamFrame, { type: "members" }>;
-          setFetchedMembers(buildMembers(f.members, colorsRef.current, now));
+          setFetchedMembers(buildMembers(tagRows(f.members), colorsRef.current, now));
         } else if (frame.type === "location") {
           const f = frame as Extract<StreamFrame, { type: "location" }>;
           setFetchedMembers((prev) =>
@@ -519,17 +525,21 @@ export function MapView(props: MapViewProps): JSX.Element {
         let places: Place[];
         let placesFailed: string | null = null;
         if (scope === "family") {
-          // App-parity surface: one group (the caller's own circle), its
-          // members, and its shared places.
-          const [fam, mems] = await Promise.all([
-            fetchJson<MyFamily>(`${base}/family`, token),
+          // App-parity surface: the caller's own family (their circles when
+          // they have no family), its members, and its shared places.
+          const [mine, mems] = await Promise.all([
+            loadMyGroups(
+              () => fetchJson<MyGroup>(`${base}/family`, token),
+              () => fetchJson<MyGroup[]>(`${base}/circles`, token),
+            ),
             fetchJson<RawMember[]>(`${base}/family/members`, token),
           ]);
-          g = [{ id: fam.id, name: fam.name, created_at: fam.created_at }];
-          raw = mems.map((m) => ({ ...m, family_id: fam.id, family_name: fam.name }));
+          g = mine.groups;
+          tagRows = (rows) => tagMembers(rows, mine);
+          raw = tagRows(mems);
           // Places are secondary: if they fail the members still show, with a notice.
           places = await fetchJson<unknown>(`${base}/family/places`, token)
-            .then((rows) => placesFromApi(rows, fam.name))
+            .then((rows) => (mine.byCircle ? circlePlacesFromApi(rows) : placesFromApi(rows, mine.groups[0]?.name)))
             .catch((e: unknown) => {
               placesFailed = e instanceof Error ? e.message : "request failed";
               return [];

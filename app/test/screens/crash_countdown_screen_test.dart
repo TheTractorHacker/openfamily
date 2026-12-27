@@ -37,7 +37,7 @@ void main() {
               haptics: false,
               send: (CrashPending p) async {
                 sent.add(p);
-                return 'id';
+                return const CrashSent('id');
               },
             ),
           )),
@@ -71,7 +71,7 @@ void main() {
       home: CrashCountdownScreen(
         now: () => now,
         haptics: false,
-        send: (CrashPending p) async => 'id-9',
+        send: (CrashPending p) async => const CrashSent('id-9'),
         markStatus: (String id, String status) async =>
             statuses.add('$id:$status'),
       ),
@@ -111,7 +111,7 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await loadShotFonts();
     await tester.pumpWidget(MaterialApp(
-      home: CrashCountdownScreen(now: () => now, haptics: false, send: (_) async => 'id'),
+      home: CrashCountdownScreen(now: () => now, haptics: false, send: (_) async => const CrashSent('id')),
     ));
     await tester.pump(const Duration(milliseconds: 100));
     expect(
@@ -123,13 +123,13 @@ void main() {
 
   testWidgets('opened on an alert already sent, closing works at once', (WidgetTester tester) async {
     await seed();
-    await CrashPendingStore.markSent('id-9');
+    await CrashPendingStore.markSent(const CrashSent('id-9'));
     final List<String> statuses = <String>[];
     await tester.pumpWidget(MaterialApp(
       home: CrashCountdownScreen(
         now: () => now,
         haptics: false,
-        send: (_) async => 'id-9',
+        send: (_) async => const CrashSent('id-9'),
         markStatus: (String id, String status) async => statuses.add(status),
       ),
     ));
@@ -152,7 +152,7 @@ void main() {
         home: CrashCountdownScreen(
           now: () => now,
           haptics: false,
-          send: (_) async => 'id-9',
+          send: (_) async => const CrashSent('id-9'),
           markStatus: (String id, String status) async => statuses.add(status),
         ),
       ));

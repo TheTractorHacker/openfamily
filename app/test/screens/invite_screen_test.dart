@@ -11,19 +11,11 @@ import 'package:openfamily/services/server_config.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:openfamily/services/api_client.dart';
-import 'package:openfamily/services/invite_service.dart';
 import 'package:openfamily/theme/app_theme.dart';
 
 import 'dart:convert';
 
-// Real bodies captured from the API (POST /family/invites, POST
-// /circles/{id}/invites) on a throwaway stack built from this repo.
-const String _familyInviteBody =
-    '{"id":"ff261466-f217-4ba3-b6ac-912499bcc453","code":"4AL52AWU",'
-    '"family_id":"bb0a8263-127d-4c0a-b364-8b3d85f99d4b",'
-    '"created_by":"b2504f8b-0efb-4b0a-9f50-84c630b0be19","role":"member",'
-    '"max_uses":1,"uses":0,"expires_at":"2026-11-02T15:05:01.151071Z",'
-    '"created_at":"2026-10-26T15:05:01.151301Z"}';
+// Real body captured from the API (POST /circles/{id}/invites) on a throwaway stack built from this repo.
 const String _circleInviteBody =
     '{"id":"5bb84471-8f51-43b6-a4f9-655a6fbee49b","code":"5WZWJJLD",'
     '"circle_id":"bb0a8263-127d-4c0a-b364-8b3d85f99d4b","role":"member",'
@@ -35,23 +27,12 @@ Widget _app(Widget child) =>
 
 void main() {
   _qrTests();
-  test('parses the real family invite JSON', () {
-    final Map<String, dynamic> j =
-        jsonDecode(_familyInviteBody) as Map<String, dynamic>;
-    expect(InviteService.parseInviteCode(j), '4AL52AWU');
-  });
-
   test('parses the real circle invite JSON', () {
     final CircleInvite inv = CircleInvite.fromJson(
         jsonDecode(_circleInviteBody) as Map<String, dynamic>);
     expect(inv.code, '5WZWJJLD');
     expect(inv.maxUses, 5);
     expect(inv.expiresAt, isNotNull);
-  });
-
-  test('a reply without a code is a clear error, not a cast crash', () {
-    expect(() => InviteService.parseInviteCode(<String, dynamic>{'id': 'x'}),
-        throwsFormatException);
   });
 
   testWidgets('shows the code and Copy first; share is optional',
@@ -99,7 +80,7 @@ void main() {
     )));
     await t.tap(find.text('Create invite code'));
     await t.pumpAndSettle();
-    expect(find.textContaining('Only a family admin'), findsOneWidget);
+    expect(find.textContaining('Only a circle admin'), findsOneWidget);
     await t.tap(find.text('Try again'));
     await t.pumpAndSettle();
     expect(find.text('ZZZZ2222'), findsOneWidget);

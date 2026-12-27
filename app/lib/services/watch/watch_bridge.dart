@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../models/alert.dart';
 import '../../models/circle.dart';
 import '../../models/member.dart';
+import '../alert_reach.dart';
 import '../alert_service.dart';
 import '../api_client.dart';
 import '../chat_service.dart';
@@ -156,9 +157,10 @@ class ApiWatchActions implements WatchActions {
   Future<void> sos() async {
     final ({double? lat, double? lon}) h = await _here();
     final Map<String, dynamic> body = <String, dynamic>{if (h.lat != null && h.lon != null) ...<String, dynamic>{'lat': h.lat, 'lon': h.lon}};
-    await ApiClient.post('/alerts/sos', body: body);
+    final dynamic r = await ApiClient.post('/alerts/sos', body: body);
     unawaited(PrivateRuntime.instance.sealAlertPosition('sos', h.lat, h.lon));
     LocationReporter.startSosBurst();
+    if (nobodyTold(r)) throw const NobodyToldException();
   }
 
   @override
@@ -168,8 +170,9 @@ class ApiWatchActions implements WatchActions {
       'note': "I'm OK",
       if (h.lat != null && h.lon != null) ...<String, dynamic>{'lat': h.lat, 'lon': h.lon},
     };
-    await ApiClient.post('/alerts/check-in', body: body);
+    final dynamic r = await ApiClient.post('/alerts/check-in', body: body);
     unawaited(PrivateRuntime.instance.sealAlertPosition('checkin', h.lat, h.lon, note: "I'm OK"));
+    if (nobodyTold(r)) throw const NobodyToldException();
   }
 
   @override
@@ -896,7 +899,13 @@ class WatchBridge {
       }
     } catch (e) {
       ok = false;
-      message = e is ApiException && e.status == 429 ? 'Wait a minute and try again.' : _commandFailed;
+      message = switch (e) {
+        ApiException(status: 429) => 'Wait a minute and try again.',
+        NobodyToldException() => 'Nobody was told. Call or text someone from your phone.',
+        ApiException(:final String message) when isNoCircleError(e) =>
+          '${serverSentence(message)} Call or text someone from your phone.',
+        _ => _commandFailed,
+      };
     }
     if (sos != null) {
       // Nothing was sent, so the next press must try again, never answer "just sent".

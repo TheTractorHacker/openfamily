@@ -78,6 +78,9 @@ export interface RawMember extends LocationFields {
   name?: string;
   family_id?: string;
   family_name?: string;
+  /** Every group the member is in, when that can be more than one (see lib/myGroups.ts). */
+  group_ids?: string[];
+  circle_ids?: string[] | null;
   /** Avatar metadata; image bytes remain available only through an authenticated request. */
   has_avatar?: boolean;
   avatar_updated_at?: string | null;
@@ -123,6 +126,8 @@ export interface Member {
   name: string;
   familyId: string;
   familyName: string;
+  /** Every group the member is in; absent means just `familyId`. */
+  groupIds?: string[];
   /** Group accent color (the initials-avatar fill + group dot). */
   avatarColor: string;
   /** Per-member identity color — the ring around the bubble, distinct per member. */

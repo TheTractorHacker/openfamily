@@ -1,6 +1,8 @@
 // API client — a small fetch wrapper that injects the Bearer token, handles
 // 401 with a single refresh attempt, and normalizes errors into ApiResult.
 
+import { loadMyGroups } from './myGroups'
+import type { MyGroup, MyGroups } from './myGroups'
 import { clearTokens, getAccessToken, getRefreshToken, setTokens } from './auth'
 import type { DeploymentState, ProfileChoice } from './deploymentProfile'
 import type { HaCircleChoice, HaEventKind, HaScope, HaToken } from './haTypes'
@@ -279,6 +281,16 @@ export function whoAmI(): Promise<Me> {
 /** Returns the caller's own family plus the caller's role within it. 404 when familyless. */
 export function getMyFamily(): Promise<MyFamily> {
   return request<MyFamily>('/family')
+}
+
+/** Returns the caller's own circles; the way in for someone who has no family. */
+export function listMyCircles(): Promise<MyGroup[]> {
+  return request<MyGroup[]>('/circles')
+}
+
+/** The caller's family, or their circles when they have no family. 404 only with neither. */
+export function getMyGroups(): Promise<MyGroups> {
+  return loadMyGroups(getMyFamily, listMyCircles)
 }
 
 /** Returns the caller's family members with their last-known location. */

@@ -11,6 +11,7 @@ import 'package:openfamily/screens/member_detail_screen.dart';
 import 'package:openfamily/services/history_service.dart';
 import 'package:openfamily/services/member_day_service.dart';
 import 'package:openfamily/services/speed_units.dart';
+import 'package:openfamily/services/trips_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _NoTiles extends TileProvider {
@@ -210,6 +211,21 @@ void main() {
     await t.pump();
     await t.pump(const Duration(milliseconds: 50));
     expect(find.text('No trips today'), findsOneWidget);
+  });
+
+  const TripsException refusal = TripsException(TripsFailure.forbidden, 'You cannot see these trips.');
+  const String notSharing = 'This person isn’t sharing their day with you.';
+
+  testWidgets('a refused day says it is not shared, without a retry', (WidgetTester t) async {
+    await _pump(t, _member(), (_, __) async => throw refusal);
+    expect(find.text(notSharing), findsOneWidget);
+    expect(find.text('Try again'), findsNothing);
+  });
+
+  testWidgets('refused trips of a shared day do not claim it is not shared', (WidgetTester t) async {
+    await _pump(t, _member(), (_, __) async => const MemberDay(tripsError: refusal));
+    expect(find.text(notSharing), findsNothing);
+    expect(find.text('You cannot see these trips.'), findsOneWidget);
   });
 
   for (final Brightness b in Brightness.values) {

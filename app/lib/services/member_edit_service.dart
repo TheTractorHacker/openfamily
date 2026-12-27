@@ -1,7 +1,7 @@
 import 'api_client.dart';
 
-/// What the caller may see/do for one member: whether they are an admin of the
-/// family and, only then, the member's phone number (the server omits it for
+/// What the caller may see/do for one member: whether they may edit them and,
+/// only then, the member's phone number (the server omits it for
 /// everyone else).
 class MemberAdminView {
   const MemberAdminView({required this.isAdmin, this.phone});
@@ -60,16 +60,25 @@ class ApiMemberEditService implements MemberEditService {
     final bool admin = fam is Map<String, dynamic> && fam['role'] == 'admin';
     if (!admin) return const MemberAdminView(isAdmin: false);
     final dynamic list = await ApiClient.get('/family/members');
-    String? phone;
     if (list is List<dynamic>) {
       for (final dynamic m in list) {
         if (m is Map<String, dynamic> && m['id'] == memberId) {
+          if (!_mayEdit(m, selfId: fam['user_id'])) break;
           final dynamic p = m['phone'];
-          if (p is String && p.isNotEmpty) phone = p;
+          return MemberAdminView(isAdmin: true, phone: p is String && p.isNotEmpty ? p : null);
         }
       }
     }
-    return MemberAdminView(isAdmin: true, phone: phone);
+    // Not in the caller's own family, or not editable: the server would refuse, so nothing is offered.
+    return const MemberAdminView(isAdmin: false);
+  }
+
+  /// The server's own answer (`can_edit`) when it gives one. Otherwise what is known here: admins edit the members of
+  /// their family and themselves, never another admin.
+  static bool _mayEdit(Map<String, dynamic> member, {required Object? selfId}) {
+    final Object? canEdit = member['can_edit'];
+    if (canEdit is bool) return canEdit;
+    return member['role'] != 'admin' || member['id'] == selfId;
   }
 
   @override

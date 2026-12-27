@@ -461,12 +461,12 @@ void main() {
     now = 5000000;
     await CrashPendingStore.save(CrashPending.start(
         occurredAtMs: now, nowMs: now, peakG: 8, speedBeforeMps: 18, speedAfterMps: 0, lat: 1, lon: 2));
-    if (sent) await CrashPendingStore.markSent('id');
+    if (sent) await CrashPendingStore.markSent(const CrashSent('id'));
     now += sent ? 40000 : 6000;
   }
 
-  screen('CrashCountdown', () => CrashCountdownScreen(now: () => now, haptics: false, send: (_) async => 'id'), setUp: crash);
-  screen('CrashCountdown2', () => CrashCountdownScreen(now: () => now, haptics: false, send: (_) async => 'id'),
+  screen('CrashCountdown', () => CrashCountdownScreen(now: () => now, haptics: false, send: (_) async => const CrashSent('id')), setUp: crash);
+  screen('CrashCountdown2', () => CrashCountdownScreen(now: () => now, haptics: false, send: (_) async => const CrashSent('id')),
       setUp: (WidgetTester t) => crash(t, sent: true));
   screen('CrashReports', () => const CrashReportsScreen(loader: _crashes));
 

@@ -1,28 +1,16 @@
 import 'api_client.dart';
+import 'circle_service.dart';
 import 'invite_link.dart';
 import 'server_config.dart';
 
-/// Creates and shares alphanumeric family invite codes.
+/// Shares alphanumeric circle invite codes.
 ///
 /// A single source of truth for the code format and the share message, used by
 /// both the map's "Add a person" flow and the onboarding "Invite family" flow.
-/// Codes are created on the server (family admin only) so they are real and
+/// Codes are created on the server (circle admin only) so they are real and
 /// validated at registration/join time.
 class InviteService {
   InviteService._();
-
-  /// Creates a real invite code on the server and returns it.
-  static Future<String> createCode() async {
-    final Map<String, dynamic> data = await ApiClient.createInvite();
-    return parseInviteCode(data);
-  }
-
-  /// Reads the code out of the server's invite JSON.
-  static String parseInviteCode(Map<String, dynamic> data) {
-    final Object? code = data['code'];
-    if (code is String && code.trim().isNotEmpty) return code.trim();
-    throw const FormatException('The server did not return an invite code.');
-  }
 
   /// The share-sheet subject line.
   static const String shareSubject = 'Join my circle on Orbitly';
@@ -54,13 +42,18 @@ class InviteService {
 /// A user-facing sentence for a failed invite creation. Shows the server's own
 /// error text when there is one instead of a generic "check your connection".
 String describeInviteError(Object e) {
+  if (e is CircleException) {
+    // The app's own refusals (no circle, not an admin) are whole sentences already.
+    if (e.status == 0 && !e.offline) return e.message;
+    if (e.offline) return describeInviteError(ApiException(0, e.message));
+    return describeInviteError(ApiException(e.status, e.message));
+  }
   if (e is ApiException) {
     if (e.status == 403) {
-      return 'Only a family admin can create invite codes. Ask an admin for one.';
+      return 'Only a circle admin can create invite codes. Ask an admin for one.';
     }
     if (e.status == 404) {
-      return 'You are not in a family yet, so there is nothing to invite '
-          'people to (${e.message}).';
+      return 'You are not in this circle any more, so you cannot invite people to it.';
     }
     if (e.status == 429) {
       return 'Too many requests. Wait a moment and try again.';

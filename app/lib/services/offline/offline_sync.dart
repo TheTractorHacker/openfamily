@@ -11,6 +11,7 @@ import '../e2ee/private_runtime.dart';
 import '../location_outbox.dart';
 import 'offline_cache.dart';
 import 'offline_queue.dart';
+import 'queued_alert_outcome.dart';
 import 'server_reachability.dart';
 
 /// Glue for local-first operation: starts the reachability probe, flushes every
@@ -42,6 +43,7 @@ class OfflineSync {
     };
     if (!r.onRecovered.contains(flushAll)) r.onRecovered.add(flushAll);
     OfflineQueue.instance.onDelivered.add(ChatEvents.handleQueueDelivered);
+    QueuedAlertOutcome.attach(OfflineQueue.instance);
     OfflineQueue.instance.count.addListener(_scheduleRefresh);
     LocationOutbox.onDrained = _scheduleRefresh;
     PrivateRuntime.onFlushed = _scheduleRefresh;

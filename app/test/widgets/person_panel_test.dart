@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart' hide Circle;
 import 'package:openfamily/models/member.dart';
+import 'package:openfamily/services/api_client.dart';
+import 'package:openfamily/services/history_service.dart';
 import 'package:openfamily/services/member_day_service.dart';
 import 'package:openfamily/services/place_alert_rules_service.dart';
 import 'package:openfamily/services/speed_units.dart';
@@ -104,6 +106,55 @@ void main() {
     expect(find.byKey(const Key('person_name')), findsOneWidget);
     expect(find.text('Updated 5 min ago · Battery 50%'), findsOneWidget);
     expect(find.byKey(const Key('person_stale_banner')), findsNothing);
+  });
+
+  final Finder refused = find.byKey(const Key('person_today_refused'));
+  final Finder empty = find.byKey(const Key('person_today_empty'));
+
+  testWidgets('a day the server refuses says it is not shared, without a retry', (t) async {
+    for (final int status in <int>[403, 404]) {
+      await _pump(t, _m(), day: (_, __) async => throw ApiException(status, 'no'));
+      expect(refused, findsOneWidget);
+      expect(find.textContaining('aren’t shared with you'), findsOneWidget);
+      expect(find.text('Couldn’t load today.'), findsNothing);
+      expect(find.text('Retry'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('a day that failed to load still offers a retry', (t) async {
+    await _pump(t, _m(), day: (_, __) async => throw const ApiException(500, 'x'));
+    expect(refused, findsNothing);
+    expect(find.text('Couldn’t load today.'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+  });
+
+  testWidgets('failed trips leave the places on screen', (t) async {
+    await _pump(t, _m(),
+        day: (_, __) async => MemberDay(
+              tripsError: const ApiException(500, 'x'),
+              places: <HistoryVisit>[
+                HistoryVisit(
+                  arrivedAt: _now.subtract(const Duration(hours: 3)),
+                  departedAt: _now.subtract(const Duration(hours: 1)),
+                  position: const LatLng(1, 2),
+                  placeName: 'Library',
+                  kind: 'place',
+                ),
+              ],
+            ));
+    expect(find.textContaining('Library'), findsWidgets);
+    expect(find.text('Couldn’t load today’s trips.'), findsOneWidget);
+    expect(empty, findsNothing);
+  });
+
+  testWidgets('a day with nothing keeps the empty text, a day with a gap does not claim it', (t) async {
+    await _pump(t, _m());
+    expect(empty, findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await _pump(t, _m(), day: (_, __) async => const MemberDay(placesError: ApiException(500, 'x')));
+    expect(empty, findsNothing);
+    expect(find.text('Couldn’t load today’s places.'), findsOneWidget);
   });
 
   testWidgets('no position: no age is given for one', (t) async {

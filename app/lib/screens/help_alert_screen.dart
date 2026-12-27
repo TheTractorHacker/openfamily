@@ -2,16 +2,19 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../models/alert.dart';
+import '../services/alert_reach.dart';
 import '../services/alert_service.dart';
 import '../services/api_client.dart';
 import '../services/e2ee/private_runtime.dart';
 import '../services/offline/offline_queue.dart';
+import '../services/offline/queued_alert_outcome.dart';
 import '../services/offline/offline_sync.dart';
 import '../services/offline/server_reachability.dart';
 import 'alert_status_screen.dart';
 import '../services/location_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/nobody_told.dart';
 import '../widgets/safety_kit.dart';
 
 /// The Help Alert flow, reached from the map's `+` action sheet.
@@ -21,6 +24,9 @@ import '../widgets/safety_kit.dart';
 class HelpAlertScreen extends StatefulWidget {
   const HelpAlertScreen({super.key});
 
+  /// The first words of a text to the emergency contacts when nobody could be told.
+  static const String contactText = 'I need some help. It is not an emergency.';
+
   @override
   State<HelpAlertScreen> createState() => _HelpAlertScreenState();
 }
@@ -28,6 +34,10 @@ class HelpAlertScreen extends StatefulWidget {
 class _HelpAlertScreenState extends State<HelpAlertScreen> {
   bool _sent = false;
   String? _alertId;
+
+  /// Nobody can get this alert; [_noCircleReason] is the server's sentence when it refused it for that.
+  bool _nobody = false;
+  String? _noCircleReason;
   bool _sending = false;
   String? _error;
 
@@ -43,7 +53,50 @@ class _HelpAlertScreenState extends State<HelpAlertScreen> {
   @override
   void initState() {
     super.initState();
+    OfflineQueue.instance.onDelivered.add(_onQueueDelivered);
+    OfflineQueue.instance.onRejected.add(_onQueueRejected);
+    QueuedAlertOutcome.screens.add(_shows);
     _loadLocation();
+  }
+
+  @override
+  void dispose() {
+    OfflineQueue.instance.onDelivered.remove(_onQueueDelivered);
+    OfflineQueue.instance.onRejected.remove(_onQueueRejected);
+    QueuedAlertOutcome.screens.remove(_shows);
+    super.dispose();
+  }
+
+  bool _shows(QueuedItem item) => item.id == _clientId;
+
+  /// The saved alert went out while this page is still open: show how it ended.
+  void _onQueueDelivered(QueuedItem item, dynamic response) {
+    if (item.id == _clientId && mounted) setState(() => _delivered(response));
+  }
+
+  void _onQueueRejected(QueuedItem item, String reason, Object? error) {
+    if (item.id != _clientId || !mounted) return;
+    setState(() => _refused(error ?? reason));
+    if (!_nobody) _showOutcome();
+  }
+
+  void _delivered(dynamic response) {
+    if (response is Map && response['id'] is String) _alertId = response['id'] as String;
+    _nobody = nobodyTold(response);
+    _sent = true;
+    _sending = false;
+    _queued = false;
+  }
+
+  void _refused(Object e) {
+    _sending = false;
+    _queued = false;
+    if (isNoCircleError(e)) {
+      _nobody = true;
+      _noCircleReason = (e as ApiException).message;
+    } else {
+      _error = 'Not sent. ${alertErrorMessage(e)}';
+    }
   }
 
   Future<void> _loadLocation() async {
@@ -90,38 +143,31 @@ class _HelpAlertScreenState extends State<HelpAlertScreen> {
         _showOutcome();
         return;
       }
-      final dynamic response = result.response;
-      if (response is Map && response['id'] is String) {
-        _alertId = response['id'] as String;
-      }
       if (!mounted) return;
-      setState(() {
-        _sent = true;
-        _sending = false;
-      });
+      setState(() => _delivered(result.response));
     } on SessionExpiredException {
       return;
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _sending = false;
-        _queued = false;
-        _error = 'Not sent. ${alertErrorMessage(e)}';
-      });
-      _showOutcome();
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _sending = false;
-        _queued = false;
-        _error = 'Not sent. ${alertErrorMessage(e)}';
-      });
-      _showOutcome();
+      setState(() => _refused(e));
+      if (!_nobody) _showOutcome();
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_nobody) {
+      return NobodyToldPage(
+        pageTitle: 'Help alert',
+        reason: _noCircleReason,
+        lat: _lat,
+        lon: _lon,
+        smsText: HelpAlertScreen.contactText,
+        footer: <Widget>[
+          DsPillButton(label: 'Done', style: DsPillStyle.tonal, onPressed: () => Navigator.of(context).pop()),
+        ],
+      );
+    }
     if (_sent && _alertId != null) {
       return AlertStatusBody(
         pageTitle: 'Help alert',

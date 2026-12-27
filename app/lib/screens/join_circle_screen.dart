@@ -2,16 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../services/api_client.dart';
+import '../services/circle_service.dart';
 import '../services/join_service.dart';
 import '../services/e2ee/e2ee_app.dart';
 import '../services/pending_invite.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
 import '../widgets/onboarding_ui.dart';
-import '../services/error_copy.dart';
 
-/// The join-a-family flow, reached from the map's `+` action sheet, the
+/// The join-a-circle flow, reached from the map's `+` action sheet, the
 /// family switcher's `+` chip, and onboarding.
 ///
 /// Accepts an alphanumeric invite code and validates it against the server —
@@ -51,7 +50,7 @@ class JoinCircleScreen extends StatefulWidget {
 class _JoinCircleScreenState extends State<JoinCircleScreen> {
   final TextEditingController _code = TextEditingController();
   String? _error;
-  bool _joined = false;
+  JoinOutcome? _joined;
   bool _submitting = false;
 
   @override
@@ -100,27 +99,23 @@ class _JoinCircleScreenState extends State<JoinCircleScreen> {
       _error = null;
     });
     try {
-      final bool ok = await JoinService.join(code);
+      final JoinOutcome outcome = await JoinService.join(code);
       if (!mounted) return;
-      if (ok) {
-        await InviteAnchor.save(PendingInvite.current.value?.fingerprint);
-        PendingInvite.clear();
-      }
+      await InviteAnchor.save(PendingInvite.current.value?.fingerprint);
+      PendingInvite.clear();
+      if (!mounted) return;
       setState(() {
         _submitting = false;
-        if (ok) {
-          _joined = true;
-        } else {
-          _error = 'That code isn\'t valid. Check it and try again.';
-        }
+        _joined = outcome;
       });
     } on SessionExpiredException {
       rethrow;
     } catch (e) {
       if (!mounted) return;
+      final String message = describeCircleError(e).message;
       setState(() {
         _submitting = false;
-        _error = actionFailedMessage(e, 'join');
+        _error = message.isEmpty ? message : '${message[0].toUpperCase()}${message.substring(1)}';
       });
     }
   }
@@ -128,7 +123,8 @@ class _JoinCircleScreenState extends State<JoinCircleScreen> {
   @override
   Widget build(BuildContext context) {
     final int? total = widget.step == null ? null : widget.totalSteps;
-    if (_joined) {
+    final JoinOutcome? joined = _joined;
+    if (joined != null) {
       return DsScreen(
         title: 'Join a circle',
         showBack: false,
@@ -146,8 +142,10 @@ class _JoinCircleScreenState extends State<JoinCircleScreen> {
             },
           ),
         ],
-        children: const <Widget>[
-          DoneBlock(title: 'Family joined', message: 'You are now a member of the family.'),
+        children: <Widget>[
+          joined == JoinOutcome.alreadyMember
+              ? const DoneBlock(title: 'Already joined', message: 'You are already a member of this circle.')
+              : const DoneBlock(title: 'Circle joined', message: 'You are now a member of this circle.'),
         ],
       );
     }

@@ -10,6 +10,7 @@ import '../models/circle.dart';
 import '../models/place.dart';
 import '../services/address_suggester.dart';
 import '../services/circle_service.dart';
+import '../services/place_audience.dart';
 import '../services/geocoding_service.dart';
 import '../services/location_service.dart';
 import '../services/speed_units.dart';
@@ -71,12 +72,15 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
   late final TextEditingController _address;
   late double _radiusMeters;
 
-  /// "Share with" selection: null = whole family.
+  /// "Share with" selection: null = whole family, or not chosen yet for someone without a family.
   String? _circleId;
   String? _circleName;
 
   /// Circles offered besides "Whole family" (the primary circle is the family).
   List<Circle> _circles = const <Circle>[];
+
+  /// The circles are known and none of them is a family.
+  bool _noFamily = false;
 
   /// Neutral fallback (0,0) shown at world zoom when the user's location can't
   /// be obtained — never a hardcoded city.
@@ -149,13 +153,17 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
       final List<Circle> all = await (widget.circleLoader ??
           CircleService.instance.listCircles)();
       if (!mounted) return;
+      final PlaceAudience audience = PlaceAudience(all);
       setState(() {
-        _circles = all
-            .where((Circle c) => !c.isPrimary && !c.isExpiredAt(DateTime.now()))
-            .toList();
+        _circles = audience.circles;
+        _noFamily = !audience.hasFamily && _circles.isNotEmpty;
+        if (_circleId == null) {
+          _circleId = audience.preselected?.id;
+          _circleName = audience.preselected?.name;
+        }
       });
     } catch (_) {
-      // Sharing stays "Whole family" when circles can't be loaded.
+      // No choice is offered when circles can't be loaded; the server decides.
     }
   }
 
@@ -303,6 +311,12 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
       );
       return;
     }
+    if (_noFamily && _circleId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Choose who to share this place with first.')),
+      );
+      return;
+    }
     final String address = _address.text.trim();
     final Place place = Place(
       id: widget.initial?.id ??
@@ -321,11 +335,11 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
     Navigator.of(context).pop(place);
   }
 
-  /// "Share with": the whole family, or one circle. Only that circle's members
+  /// "Share with": the whole family (for those who have one), or one circle. Only that circle's members
   /// see the place and get its arrival/departure alerts.
   Widget _shareWithField() {
     final Map<String, String> options = <String, String>{
-      '': 'Whole family',
+      if (!_noFamily) '': 'Whole family',
       for (final Circle c in _circles) c.id: c.name,
       // A circle the user can no longer pick (left it) stays visible so saving
       // does not silently change who sees the place.
@@ -336,7 +350,8 @@ class _PlacePickerScreenState extends State<PlacePickerScreen> {
       key: const ValueKey<String>('share-with'),
       label: 'Share with',
       icon: OrbIcons.people,
-      value: options[_circleId ?? '']!,
+      value: options[_circleId ?? ''] ?? 'Choose a circle',
+      placeholder: _noFamily && _circleId == null,
       helper: 'Only the people you share with see this place and get its arrival and departure alerts.',
       onTap: () async {
         final String? v = await showDsPicker<String>(

@@ -8,20 +8,23 @@ import '../../models/emergency_contact.dart';
 /// send). Used when an SOS could not be delivered because the server is
 /// unreachable.
 ///
+/// [opening] replaces the first sentences when the reason is another one.
 /// Returns null when there is nobody to text.
 Uri? buildSosSmsUri(
   List<EmergencyContact> contacts, {
   double? lat,
   double? lon,
   String? name,
+  String? opening,
   TargetPlatform? platform,
 }) {
   final List<String> numbers = <String>[
     for (final EmergencyContact c in contacts)
-      if (_cleanNumber(c.phone).isNotEmpty) _cleanNumber(c.phone),
+      if (cleanPhoneNumber(c.phone).isNotEmpty) cleanPhoneNumber(c.phone),
   ];
   if (numbers.isEmpty) return null;
   final StringBuffer text = StringBuffer(
+    opening ??
     '${name == null || name.trim().isEmpty ? 'I' : name.trim()} need${name == null || name.trim().isEmpty ? '' : 's'} help. '
     'This is an SOS sent from my phone because I could not reach the Orbitly server.',
   );
@@ -36,4 +39,5 @@ Uri? buildSosSmsUri(
   return Uri.parse('sms:${numbers.join(sep)}?body=${Uri.encodeComponent(text.toString())}');
 }
 
-String _cleanNumber(String raw) => raw.replaceAll(RegExp(r'[^0-9+]'), '');
+/// Digits and '+' only, as `tel:` and `sms:` links need.
+String cleanPhoneNumber(String raw) => raw.replaceAll(RegExp(r'[^0-9+]'), '');

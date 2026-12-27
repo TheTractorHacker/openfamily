@@ -52,6 +52,11 @@ export function parseTs(ts: LocationFields["ts"]): number | null {
   return null;
 }
 
+/** Whether a member belongs to a group; with circles that can be more than one. */
+export function inGroup(member: Pick<Member, "familyId" | "groupIds">, groupId: string): boolean {
+  return (member.groupIds ?? [member.familyId]).includes(groupId);
+}
+
 /**
  * Parses the durable avatar revision. Invalid or legacy snapshot values map
  * to zero; live avatar frames with version zero are ignored by their caller
@@ -196,7 +201,7 @@ export function applyPlaceAddress(member: Member, places: { lat: number; lon: nu
   // Stale members keep their "Position from …" label: the saved-place overlay
   // is for describing where a live member is, not for dressing up an old pin.
   if (isStaleAddress(member.address)) return member;
-  const mine = places.filter((p) => !p.familyId || p.familyId === member.familyId);
+  const mine = places.filter((p) => !p.familyId || inGroup(member, p.familyId));
   const place = placeContaining(member.position, mine);
   if (!place || member.address === place.name) return member;
   return { ...member, address: place.name };
