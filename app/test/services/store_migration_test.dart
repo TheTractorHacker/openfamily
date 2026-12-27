@@ -1003,6 +1003,9 @@ void main() {
 
       messyPhone();
       startProcess();
+      // As the app does before anything else: saving a session hands the address to the background isolate. (CI runs
+      // the tests in shards, so no other test can be relied on to have loaded it.)
+      await ServerConfig.instance.load();
       await use();
       await StoreMigration.instance.finished;
       final int all = phone.steps;
