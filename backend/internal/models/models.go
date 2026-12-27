@@ -71,6 +71,9 @@ type PlacePresence struct {
 // fields; a member who has never reported a location has null lat/lon/ts.
 type MemberWithLocation struct {
 	User
+	// CanEdit says whether the viewer may change this member's name and phone
+	// (the rule of PATCH /family/members/{id}). Sent to circle admins only.
+	CanEdit *bool `json:"can_edit,omitempty"`
 	// Avatar metadata is intentionally separate from the bytes. Authenticated
 	// family/admin clients use it to decide whether to request the protected
 	// member-avatar endpoint instead of rendering initials. AvatarVersion is a

@@ -374,6 +374,14 @@ func (s *Server) ListMembers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var editable map[string]bool
+	if len(adminOf) > 0 {
+		if editable, err = s.editableMembers(r.Context(), claims.UserID, memberIDs); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to list members")
+			return
+		}
+	}
+
 	members := []models.MemberWithLocation{}
 	for rows.Next() {
 		var m models.MemberWithLocation
@@ -412,6 +420,10 @@ func (s *Server) ListMembers(w http.ResponseWriter, r *http.Request) {
 		}
 		if !adminHere || (memberIsPlatformAdmin && m.ID != claims.UserID) {
 			m.Phone = nil
+		}
+		if editable != nil {
+			can := editable[m.ID]
+			m.CanEdit = &can
 		}
 		members = append(members, m)
 	}

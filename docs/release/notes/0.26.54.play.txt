@@ -1,0 +1,1 @@
+Fixes for people who joined a circle by invite: their day, trips, photos and driving report now load, joining works, and place alerts reach the whole circle. SOS and crash alerts now tell you when nobody could be told. Family place names are no longer shown outside the family.

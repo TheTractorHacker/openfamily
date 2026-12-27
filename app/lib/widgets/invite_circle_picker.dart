@@ -22,6 +22,8 @@ Future<Circle?> chooseInviteCircle(BuildContext context, {CircleService? service
     for (final Circle c in circles) {
       if (c.isPrimary) return c;
     }
+    // The screen names that circle: never make a code for a different one.
+    throw const CircleException('That circle is no longer available. Go back and choose a circle again.');
   }
   final List<Circle> mine = circles.where((Circle c) => c.isAdmin).toList();
   if (mine.isEmpty) {

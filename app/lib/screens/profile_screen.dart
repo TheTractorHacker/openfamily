@@ -448,7 +448,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         if (_avatarError != null)
           _AvatarError(message: _avatarError!, onRetry: _loadProfile),
         const DsFootnote(
-          'Your photo is stored privately on your Orbitly server and shared only with authenticated family members '
+          'Your photo is stored privately on your Orbitly server and shared only with people in your circles '
           'and platform administrators.',
           center: true,
         ),

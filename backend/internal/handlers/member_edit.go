@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -173,4 +174,30 @@ func (s *Server) UpdateFamilyMember(w http.ResponseWriter, r *http.Request) {
 	s.logAudit(r.Context(), claims.UserID, fam, "family.member_updated",
 		"edited member "+targetID+" fields: "+strings.Join(fields, ","), clientIP(r))
 	writeJSON(w, http.StatusOK, out)
+}
+
+// editableMembers returns which of ids the actor may edit with
+// UpdateFamilyMember: admins of the member's own family, never another admin,
+// and never a platform admin other than themselves.
+func (s *Server) editableMembers(ctx context.Context, actorID string, ids []string) (map[string]bool, error) {
+	rows, err := s.Pool.Query(ctx, `
+		SELECT t.id::text
+		FROM users t
+		JOIN circle_members cm ON cm.circle_id = t.family_id AND cm.user_id = $1 AND cm.role = 'admin'
+		JOIN circle_members tm ON tm.circle_id = t.family_id AND tm.user_id = t.id
+		WHERE t.id = ANY($2::uuid[]) AND ($1 = t.id OR tm.role <> 'admin')
+		  AND (NOT t.platform_admin OR t.id = $1)`, actorID, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
 }

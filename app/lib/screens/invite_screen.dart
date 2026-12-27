@@ -149,7 +149,7 @@ class _InviteScreenState extends State<InviteScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final String? name = widget.circleName ?? _circle?.name;
+    final String? name = _circle?.name ?? widget.circleName;
     final String circle = name ?? 'your circle';
     final String? code = _code;
     // Outside a flow the back button is the way out; inside one, [onDone] goes to the next step.

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -174,5 +175,46 @@ func TestUpdateFamilyMemberAuthorityLimits(t *testing.T) {
 	// The member's own family admin still can.
 	if code, _, raw := e.do("A", "PATCH", "/family/members/"+e.ids["B"], map[string]any{"name": "Bea"}); code != 200 {
 		t.Errorf("own-family admin: got %d want 200: %s", code, raw)
+	}
+}
+
+// The list tells an admin whom the edit route will accept, so the app does not
+// offer to edit someone the server then refuses.
+func TestListMembersSaysWhoCanBeEdited(t *testing.T) {
+	e := newCircleEnv(t)
+	ctx := context.Background()
+	fam := e.legacyFamily("FamE", "A", "B")
+	_ = e.legacyFamily("FamG", "C", "D")
+	// D joined family E's circle by invite but belongs to another family.
+	if _, err := e.pool.Exec(ctx, `INSERT INTO circle_members (circle_id, user_id, role) VALUES ($1, $2, 'member')`, fam, e.ids["D"]); err != nil {
+		t.Fatal(err)
+	}
+	list := func(user string) map[string]map[string]any {
+		t.Helper()
+		code, _, raw := e.do(user, "GET", "/family/members", nil)
+		var out []map[string]any
+		if err := json.Unmarshal(raw, &out); code != 200 || err != nil {
+			t.Fatalf("%s: %d %s", user, code, raw)
+		}
+		byID := map[string]map[string]any{}
+		for _, m := range out {
+			byID[m["id"].(string)] = m
+		}
+		return byID
+	}
+	admin := list("A")
+	for key, want := range map[string]bool{"A": true, "B": true, "D": false} {
+		if got := admin[e.ids[key]]["can_edit"]; got != want {
+			t.Errorf("can_edit %s = %v, want %v", key, got, want)
+		}
+		code, _, raw := e.do("A", "PATCH", "/family/members/"+e.ids[key], map[string]any{"name": "N " + key})
+		if (code == 200) != want {
+			t.Errorf("edit %s: %d %s, can_edit said %v", key, code, raw, want)
+		}
+	}
+	for id, m := range list("B") {
+		if _, present := m["can_edit"]; present {
+			t.Errorf("a plain member was sent can_edit for %s", id)
+		}
 	}
 }

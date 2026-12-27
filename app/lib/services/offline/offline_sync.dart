@@ -6,6 +6,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 
 import '../api_client.dart';
 import '../chat_service.dart';
+import '../driving/crash_pending.dart';
 import '../error_copy.dart' show DeviceNetwork;
 import '../e2ee/private_runtime.dart';
 import '../location_outbox.dart';
@@ -111,6 +112,10 @@ class OfflineSync {
   static Future<void> clearAll() async {
     await OfflineCache.instance.clearAll();
     await OfflineQueue.instance.clear();
+    try {
+      // A crash waiting on screen (with where it happened) belongs to this account only.
+      await CrashPendingStore.clear();
+    } catch (_) {}
     try {
       await PrivateRuntime.instance.forgetAccount();
     } catch (_) {}
