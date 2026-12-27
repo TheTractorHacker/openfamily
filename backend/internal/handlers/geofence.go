@@ -483,7 +483,7 @@ func (s *Server) UpdateGeofence(w http.ResponseWriter, r *http.Request) {
 			if !lockPlaceUnchanged(w, r, tx, *req.PlaceID, placeFamily, newCircle) {
 				return
 			}
-		} else if err := tx.QueryRow(r.Context(), `SELECT id FROM places WHERE id = $1 FOR UPDATE`, *effPlaceID).Scan(&lockedPlace); err != nil {
+		} else if err := tx.QueryRow(r.Context(), `SELECT id FROM places WHERE id = $1 `+placeLockSQL, *effPlaceID).Scan(&lockedPlace); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to lock place")
 			return
 		}
@@ -630,6 +630,12 @@ func geofenceFamily(placeFamily string, placeCircle *string) string {
 	return placeFamily
 }
 
+// placeLockSQL locks a place row against other changes. It is not FOR UPDATE:
+// an arrival being recorded holds its geofence row and then references the
+// place (foreign key), while a place change holds the place and then wants the
+// geofence rows. FOR UPDATE would make those two deadlock and lose the arrival.
+const placeLockSQL = `FOR NO KEY UPDATE`
+
 // lockPlaceUnchanged locks the place row and confirms it still has the scope
 // the request was checked against, so a geofence cannot be stored with the
 // scope the place had before a concurrent change. It writes the error.
@@ -637,7 +643,7 @@ func lockPlaceUnchanged(w http.ResponseWriter, r *http.Request, tx pgx.Tx, place
 	var curFamily string
 	var curCircle *string
 	if err := tx.QueryRow(r.Context(), `
-		SELECT COALESCE(family_id::text, ''), circle_id::text FROM places WHERE id = $1 FOR UPDATE`,
+		SELECT COALESCE(family_id::text, ''), circle_id::text FROM places WHERE id = $1 `+placeLockSQL,
 		placeID).Scan(&curFamily, &curCircle); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to lock place")
 		return false

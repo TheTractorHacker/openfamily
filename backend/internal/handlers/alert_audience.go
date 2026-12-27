@@ -82,6 +82,27 @@ func alertAudienceMessage(mates, texted int) string {
 	return "Nobody else is in your circle, so nobody was told. " + noEmergencyServicesNote
 }
 
+// crashAlreadyTold reports whether crashID is a repeat (another report within
+// 10 minutes, so it is not announced) and whether the circle has heard, or is
+// hearing right now, about it or about the report it repeats. An earlier report
+// that reached nobody (sharing was paused then) still keeps a repeat quiet, so
+// the sender must not be told that the circle knows.
+func (s *Server) crashAlreadyTold(ctx context.Context, userID, crashID string) (repeat, told bool, err error) {
+	repeat = s.otherRecentCrash(ctx, userID, crashID)
+	// announceCrash writes a crash.detected entry only when it had someone to
+	// tell. A new report is still being announced, so it has no entry yet.
+	err = s.Pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM crash_events c
+			JOIN audit_log a ON a.user_id = c.user_id AND a.action = 'crash.detected'
+			 AND a.created_at >= c.created_at AND a.detail LIKE 'crash_id=' || c.id::text || ' %'
+			WHERE c.user_id = $1 AND (c.id = $2 OR c.occurred_at > now() - interval '10 minutes'))
+		  OR (NOT $3 AND EXISTS (
+			SELECT 1 FROM crash_events WHERE id = $2 AND created_at > now() - interval '1 minute'))`,
+		userID, crashID, repeat).Scan(&told)
+	return repeat, told, err
+}
+
 // crashRecipients is alertAudience for a crash report, whose audience is
 // smaller: only people the person currently shares their location with, and
 // not those who switched crash notifications off.
@@ -102,10 +123,18 @@ func (s *Server) crashRecipients(ctx context.Context, userID, crashID string) (*
 			}
 		}
 	}
-	switch {
-	case n == 0:
+	if n == 0 {
 		return &n, "Nobody could be told about this crash. " + noEmergencyServicesNote
-	case s.otherRecentCrash(ctx, userID, crashID):
+	}
+	repeat, told, err := s.crashAlreadyTold(ctx, userID, crashID)
+	switch {
+	case err != nil:
+		slog.Error("crash: look up earlier announcement", "err", err)
+		return nil, "Your crash report was saved. " + noEmergencyServicesNote
+	case !told:
+		n = 0
+		return &n, "Nobody was told about this crash. " + noEmergencyServicesNote
+	case repeat:
 		return &n, "You already had a crash report a few minutes ago, so your circle is not told again. " + noEmergencyServicesNote
 	}
 	return &n, "Your circle is being told about a possible crash. " + noEmergencyServicesNote

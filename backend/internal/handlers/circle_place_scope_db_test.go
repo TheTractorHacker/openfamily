@@ -199,6 +199,7 @@ func TestMigrationRescopesCirclePlaceGeofences(t *testing.T) {
 	gHome, _ := e.geofence("A", home, nil)
 	gCabin, _ := e.geofence("A", cabin, e.ids["A"])
 	gMate, _ := e.geofence("B", cabin, e.ids["B"])
+	gAboutMate, _ := e.geofence("A", cabin, e.ids["C"])
 
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
@@ -228,4 +229,59 @@ func TestMigrationRescopesCirclePlaceGeofences(t *testing.T) {
 	check("down", gCabin, fam)
 	check("down", gHome, fam)
 	check("down, made by someone outside the family", gMate, "")
+	check("down, about someone outside the family", gAboutMate, "")
+}
+
+// An arrival being recorded while its place is moved must not be lost: the
+// place change waits for it instead of deadlocking with it.
+func TestMovingAPlaceDoesNotDeadlockWithAnArrival(t *testing.T) {
+	for _, via := range []string{"creator", "admin"} {
+		t.Run(via, func(t *testing.T) {
+			e, _, x := newMixedPlaceEnv(t)
+			ctx := context.Background()
+			pid := e.place("A", "Spot", 50, nil)
+			gid, _ := e.geofence("A", pid, e.ids["A"])
+
+			// As processGeofence does: lock the geofence, then store the event.
+			tx, err := e.pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback(ctx)
+			var pid1 int
+			if err := tx.QueryRow(ctx, `SELECT pg_backend_pid() FROM geofences WHERE id = $1 FOR UPDATE`, gid).Scan(&pid1); err != nil {
+				t.Fatal(err)
+			}
+			code := make(chan int, 1)
+			go func() {
+				method, path, user := "PATCH", "/family/places/"+pid, "A"
+				if via == "admin" {
+					method, path, user = "PUT", "/api/admin/places/"+pid, "E"
+				}
+				c, _, _ := e.do(user, method, path, map[string]any{"circle_id": x})
+				code <- c
+			}()
+			waiting := false
+			for end := time.Now().Add(5 * time.Second); !waiting && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+				if err := e.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))`, pid1).Scan(&waiting); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !waiting {
+				t.Fatal("the place change did not wait for the arrival")
+			}
+			if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout = '500ms'`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO geofence_events (geofence_id, user_id, place_id, event_type) VALUES ($1, $2, $3, 'enter')`, gid, e.ids["A"], pid); err != nil {
+				t.Fatalf("arrival lost: %v", err)
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if c := <-code; c != 200 {
+				t.Fatalf("place change answered %d", c)
+			}
+		})
+	}
 }

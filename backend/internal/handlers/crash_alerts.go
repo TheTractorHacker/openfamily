@@ -144,4 +144,7 @@ func (s *Server) announceCrashAsync(userID, crashID, kind string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	s.announceCrash(ctx, userID, crashID, kind)
+	if s.crashAnnouncedHook != nil {
+		s.crashAnnouncedHook()
+	}
 }

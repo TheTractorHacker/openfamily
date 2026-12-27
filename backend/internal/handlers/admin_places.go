@@ -226,7 +226,7 @@ func (s *Server) AdminUpdatePlace(w http.ResponseWriter, r *http.Request) {
 	var cur placeOut
 	if err := tx.QueryRow(r.Context(), `
 		SELECT id, COALESCE(family_id::text, ''), name, type, ST_Y(geom), ST_X(geom), radius_meters, address, created_at, circle_id
-		FROM places WHERE id = $1 FOR UPDATE`, id).Scan(
+		FROM places WHERE id = $1 `+placeLockSQL, id).Scan(
 		&cur.ID, &cur.FamilyID, &cur.Name, &cur.Type, &cur.Lat, &cur.Lon, &cur.RadiusMeters, &cur.Address, &cur.CreatedAt, &cur.CircleID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "place not found")

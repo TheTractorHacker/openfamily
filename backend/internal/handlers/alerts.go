@@ -327,7 +327,10 @@ func (s *Server) fanOutAlert(a alertRow, includeContacts bool) {
 	if includeContacts || s.alertLimits().SMSOnCheckIn {
 		loc := s.shareURL(a.ShareToken)
 		// Contacts are told that the circle knows only when someone is in it.
-		mates, err := s.alertMateCount(ctx, a.UserID, a.FamilyID)
+		// The count is bounded: the texts do not wait for a slow one.
+		countCtx, cancelCount := context.WithTimeout(ctx, audienceTimeout)
+		mates, err := s.alertMateCount(countCtx, a.UserID, a.FamilyID)
+		cancelCount()
 		smsBody := alertSMSBody(firstName(a.SenderName), a.Type, loc, err == nil && mates > 0)
 		smsSent, smsFailed = s.smsEmergencyContacts(ctx, a, smsBody)
 	}

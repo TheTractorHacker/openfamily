@@ -121,15 +121,28 @@ func TestCrashAnswerCountsOnlyPeopleWhoAreTold(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.rt.Post("/crash-alerts", e.srv.PostCrashAlert)
+	e.srv.auditHook = nil // the answer reads the real crash.detected entries
 	exec := func(q string, args ...any) {
 		t.Helper()
 		if _, err := e.pool.Exec(ctx, q, args...); err != nil {
 			t.Fatal(err)
 		}
 	}
+	announced := make(chan struct{}, 10)
+	e.srv.crashAnnouncedHook = func() { announced <- struct{}{} }
+	// crash reports a crash and, for a new one, waits for its announcement: the
+	// next step changes who may be told.
 	crash := func(want int) map[string]any {
 		t.Helper()
-		return e.mustCode("A", "POST", "/crash-alerts", map[string]any{"peak_g": 6.0, "speed_before_mps": 20.0}, want)
+		m := e.mustCode("A", "POST", "/crash-alerts", map[string]any{"peak_g": 6.0, "speed_before_mps": 20.0}, want)
+		if want == 201 {
+			select {
+			case <-announced:
+			case <-time.After(10 * time.Second):
+				t.Fatal("the crash report was never handled")
+			}
+		}
+		return m
 	}
 	fresh := func() { t.Helper(); exec(`DELETE FROM crash_events WHERE user_id = $1`, e.ids["A"]) }
 	const none, told = "Nobody could be told", "circle is being told"
@@ -147,7 +160,6 @@ func TestCrashAnswerCountsOnlyPeopleWhoAreTold(t *testing.T) {
 	exec(`DELETE FROM sharing_pauses WHERE user_id = $1`, e.ids["A"])
 	e.mustCode("A", "PUT", "/circles/"+c1+"/sharing", map[string]bool{"enabled": false}, 200)
 	e.wantRecipients("not sharing", crash(201), 0, none)
-	time.Sleep(200 * time.Millisecond)
 	if got := e.pushedTo(); len(got) != 0 {
 		t.Fatalf("crash pushed to %v while not sharing", got)
 	}
@@ -157,14 +169,22 @@ func TestCrashAnswerCountsOnlyPeopleWhoAreTold(t *testing.T) {
 	exec(`INSERT INTO notification_prefs (user_id, safety_incidents) VALUES ($1, FALSE)`, e.ids["C"])
 	e.wantRecipients("C muted crashes", crash(201), 1, told)
 	e.wantRecipients("retry", crash(200), 1, told)
-	deadline := time.Now().Add(5 * time.Second)
-	for len(e.pushedTo()) == 0 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
 	if got := e.pushedTo(); len(got) != 1 || got["B"] != 1 {
 		t.Fatalf("crash pushed to %v, want B once", got)
 	}
 	// Another crash report within minutes is not announced again.
 	exec(`UPDATE crash_events SET occurred_at = now() - interval '5 minutes' WHERE user_id = $1`, e.ids["A"])
 	e.wantRecipients("second crash", crash(201), 1, "not told again")
+
+	// The first report reached nobody (paused) and still keeps the next one
+	// quiet: the answer must not say that the circle knows.
+	fresh()
+	exec(`INSERT INTO sharing_pauses (user_id, paused_until) VALUES ($1, now() + interval '1 hour')`, e.ids["A"])
+	e.wantRecipients("paused again", crash(201), 0, none)
+	exec(`DELETE FROM sharing_pauses WHERE user_id = $1`, e.ids["A"])
+	exec(`UPDATE crash_events SET occurred_at = now() - interval '5 minutes', created_at = now() - interval '5 minutes' WHERE user_id = $1`, e.ids["A"])
+	e.wantRecipients("repeat of an unheard crash", crash(201), 0, "Nobody was told")
+	if got := e.pushedTo(); len(got) != 1 || got["B"] != 1 {
+		t.Fatalf("crash pushed to %v, want only the earlier push to B", got)
+	}
 }
