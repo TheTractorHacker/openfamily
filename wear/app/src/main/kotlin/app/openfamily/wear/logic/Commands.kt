@@ -44,7 +44,7 @@ object Commands {
     }
 }
 
-/** Replies are sent as ids; the phone owns the wording. */
+/** Replies are sent as ids; the labels are the words the phone sends (watch_snapshot.dart). */
 object QuickReplies {
     data class Reply(val id: String, val label: String)
 
@@ -52,7 +52,7 @@ object QuickReplies {
         Reply("ok", "I'm OK"),
         Reply("omw", "On my way"),
         Reply("late", "Running late"),
-        Reply("call", "Call me"),
+        Reply("call", "Please call me"),
         Reply("thanks", "Thanks"),
     )
 }

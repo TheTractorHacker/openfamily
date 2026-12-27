@@ -4,11 +4,13 @@ import android.content.Context
 import androidx.wear.tiles.TileService
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
 import android.content.ComponentName
+import app.openfamily.wear.logic.AnswerLog
 import app.openfamily.wear.logic.Dedupe
 import app.openfamily.wear.logic.SessionGate
 import app.openfamily.wear.logic.SurfaceGate
 import app.openfamily.wear.tile.CircleTileService
 import app.openfamily.wear.tile.NearestComplicationService
+import app.openfamily.wear.logic.Answers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,7 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * The last snapshot from the phone: held in memory for the UI and copied to
  * app-private storage so the watch can show it (with its age) when the phone
- * is out of range or this process was restarted. Nothing else is stored.
+ * is out of range or this process was restarted. Besides it, only an unanswered SOS is stored.
  */
 object SnapshotRepository {
     private const val PREFS = "orbitly_snapshot"
@@ -64,9 +66,9 @@ object SnapshotRepository {
     /**
      * Called by the Data Layer service and by the activity's initial read, on a
      * background thread. An item identical to the last one is dropped at once: no parse,
-     * no disk write, no tile or complication redraw.
+     * no disk write, no tile or complication redraw. [source]: the node id of the phone that wrote it.
      */
-    fun accept(context: Context, json: String, session: String? = null) {
+    fun accept(context: Context, json: String, session: String? = null, source: String = "") {
         val app = context.applicationContext
         restore(app)
         if (!dedupe.accept(json, session)) return
@@ -82,7 +84,7 @@ object SnapshotRepository {
             if (SessionGate.mustWipe(storedSession, session)) {
                 e.remove(KEY)
                 _snapshot.value = null
-                _external.value = null
+                answerLog.clear()
                 surfaces.reset()
             }
             SessionGate.next(storedSession, session)?.let { storedSession = it; e.putString(KEY_SESSION, it) }
@@ -90,6 +92,8 @@ object SnapshotRepository {
             if (!parsed.signedIn) e.remove(KEY) else e.putString(KEY, json)
             e.apply()
             _snapshot.value = parsed
+            // After the snapshot: a screen that hears "done" must already see what was done.
+            parsed.lastCommand?.let { answerLog.add(it, source) }
         }
         // Only when what the tile and complication show changed (SurfaceGate), not on every push.
         if (surfaces.shouldRefresh(parsed, System.currentTimeMillis())) refreshSurfaces(app)
@@ -115,14 +119,12 @@ object SnapshotRepository {
         refreshSurfaces(app)
     }
 
-    private val _external = MutableStateFlow<Snapshot.CommandResult?>(null)
+    private val answerLog = AnswerLog()
 
-    /** An answer that came straight from the phone's listener, outside the snapshot. */
-    val externalResult: StateFlow<Snapshot.CommandResult?> = _external.asStateFlow()
+    /** The phone's answers to commands, by command id: from snapshots and straight from the phone's listener. */
+    val answers: StateFlow<Answers> = answerLog.answers
 
-    fun postExternalResult(r: Snapshot.CommandResult) {
-        _external.value = r
-    }
+    fun postExternalResult(r: Snapshot.CommandResult, source: String) = answerLog.add(r, source)
 
     fun setPhoneConnected(connected: Boolean) {
         _phoneConnected.value = connected

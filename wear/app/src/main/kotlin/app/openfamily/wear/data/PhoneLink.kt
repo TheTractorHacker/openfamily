@@ -2,9 +2,15 @@ package app.openfamily.wear.data
 
 import android.content.Context
 import app.openfamily.wear.logic.Commands
+import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.Wearable
+import com.google.android.gms.wearable.WearableStatusCodes
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
@@ -24,7 +30,7 @@ class PhoneLink(context: Context) {
                     if (item.uri.path == Commands.SNAPSHOT_PATH) {
                         found = true
                         val map = DataMapItem.fromDataItem(item).dataMap
-                        map.getString("json")?.let { SnapshotRepository.accept(app, it, map.getString("session")) }
+                        map.getString("json")?.let { SnapshotRepository.accept(app, it, map.getString("session"), item.uri.host.orEmpty()) }
                     }
                 }
             } finally {
@@ -42,16 +48,37 @@ class PhoneLink(context: Context) {
         SnapshotRepository.setPhoneConnected(connected)
     }
 
-    /** True when the message was handed to at least one connected node. Delivery is confirmed later by the phone. */
-    suspend fun send(command: Commands.Built): Boolean = runCatching {
-        val nodes = Wearable.getNodeClient(app).connectedNodes.await()
-        if (nodes.isEmpty()) return false
+    /**
+     * Hands the command to the phone. Returns how many phones may have it: 0 only when it is certain that nothing was
+     * sent (no phone connected); an error on the way counts as handed over. Delivery is confirmed later by the phone.
+     */
+    suspend fun send(command: Commands.Built): Int {
+        val nodes = try {
+            Wearable.getNodeClient(app).connectedNodes.await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return 0
+        }
         // Nearby (the paired phone) first; cloud nodes are not used for commands.
         val targets = nodes.filter { it.isNearby }.ifEmpty { nodes }
-        targets.forEach { Wearable.getMessageClient(app).sendMessage(it.id, Commands.PATH, command.bytes).await() }
-        true
-    }.getOrDefault(false)
+        // At the same time: a phone that is slow to reach must not hold up the other.
+        return coroutineScope {
+            targets.map { n ->
+                async {
+                    try {
+                        Wearable.getMessageClient(app).sendMessage(n.id, Commands.PATH, command.bytes).await()
+                        true
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        (e as? ApiException)?.statusCode != WearableStatusCodes.TARGET_NODE_NOT_CONNECTED
+                    }
+                }
+            }.awaitAll().count { it }
+        }
+    }
 
     /** Asks the phone for an immediate snapshot. */
-    suspend fun requestRefresh(): Boolean = send(Commands.build(Commands.Cmd.Refresh))
+    suspend fun requestRefresh(): Boolean = send(Commands.build(Commands.Cmd.Refresh)) > 0
 }

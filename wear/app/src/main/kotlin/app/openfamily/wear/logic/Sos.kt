@@ -5,7 +5,13 @@ package app.openfamily.wear.logic
  * be unit tested; the screen drives it with a ticker and a finger-down signal.
  */
 data class SosState(val phase: Phase = Phase.Idle, val holdMs: Long = 0, val secondsLeft: Int = COUNTDOWN_SECONDS) {
-    enum class Phase { Idle, Holding, Countdown, Sending }
+    enum class Phase {
+        Idle, Holding, Countdown,
+        /** The countdown ended: on its way, or its result. */
+        Sending,
+        /** The watch slept through the countdown; nothing was sent. */
+        Interrupted,
+    }
 
     companion object {
         const val HOLD_MS = 1500L
@@ -16,7 +22,7 @@ data class SosState(val phase: Phase = Phase.Idle, val holdMs: Long = 0, val sec
 object Sos {
     /** Finger is down for another [dtMs]. Arms (starts the countdown) once held long enough. */
     fun hold(s: SosState, dtMs: Long): SosState {
-        if (s.phase == SosState.Phase.Countdown || s.phase == SosState.Phase.Sending) return s
+        if (s.phase != SosState.Phase.Idle && s.phase != SosState.Phase.Holding) return s
         val total = s.holdMs + dtMs
         return if (total >= SosState.HOLD_MS) SosState(SosState.Phase.Countdown, SosState.HOLD_MS, SosState.COUNTDOWN_SECONDS)
         else SosState(SosState.Phase.Holding, total, SosState.COUNTDOWN_SECONDS)
