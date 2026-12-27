@@ -30,44 +30,46 @@ var tripUnits = map[string]string{"speed": "m/s", "distance": "m", "duration": "
 
 func (s *Server) tripStore() *trips.Store { return trips.NewStore(s.Pool) }
 
-// tripTarget resolves which user's trips the caller may read, applying the
-// same family membership rule as member history. It writes the error response
-// itself when access is denied. self is true when the caller is the target.
-func (s *Server) tripTarget(w http.ResponseWriter, r *http.Request, userID string) (target, targetFamily string, ok bool) {
+// tripTarget resolves whose trips the caller may read. Trips follow the same
+// rule as the live map and history: your own always, another person's only
+// through a live circle you are both in where that person currently shares their
+// location. The legacy family plays no part in the permission: a person who
+// joined by a circle invite has none.
+func (s *Server) tripTarget(w http.ResponseWriter, r *http.Request, userID string) (string, bool) {
 	claims := middleware.ClaimsFromContext(r.Context())
 	if claims == nil {
 		writeError(w, http.StatusUnauthorized, "unauthenticated")
-		return "", "", false
+		return "", false
 	}
-	if userID == "" {
-		userID = claims.UserID
+	if userID == "" || userID == claims.UserID {
+		return claims.UserID, true
 	}
+	allowed, err := s.canViewSubject(r, claims.UserID, userID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load member")
+		return "", false
+	}
+	if allowed {
+		return userID, true
+	}
+	// Refused. The family only chooses the wording: a relative who stopped
+	// sharing and an unknown id look the same, anyone else is "not sharing".
 	callerFamily, err := s.familyIDForUser(r.Context(), claims.UserID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load family")
-		return "", "", false
-	}
-	if userID == claims.UserID {
-		return userID, callerFamily, true
+		return "", false
 	}
 	targetFamily, found, err := s.userFamilyID(r.Context(), userID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load member")
-		return "", "", false
+		return "", false
 	}
-	if status, msg, allowed := familyHistoryAccess(callerFamily, targetFamily, found); !allowed {
-		writeError(w, status, msg)
-		return "", "", false
-	}
-	// Circle sharing rule: sharing off or paused hides the member whatever their legacy family says.
-	if ok, err := s.canViewSubject(r, claims.UserID, userID); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load member")
-		return "", "", false
-	} else if !ok {
+	if !found || (callerFamily != "" && targetFamily == callerFamily) {
 		writeError(w, http.StatusNotFound, "member not found")
-		return "", "", false
+		return "", false
 	}
-	return userID, targetFamily, true
+	writeError(w, http.StatusForbidden, "member is not sharing with you")
+	return "", false
 }
 
 func parseOptionalRange(r *http.Request, now time.Time, defaultSpan time.Duration) (time.Time, time.Time, string) {
@@ -95,7 +97,7 @@ func parseOptionalRange(r *http.Request, now time.Time, defaultSpan time.Duratio
 
 // ListTrips returns a member's trips. GET /trips?user_id=&from=&to=&limit=
 func (s *Server) ListTrips(w http.ResponseWriter, r *http.Request) {
-	target, _, ok := s.tripTarget(w, r, r.URL.Query().Get("user_id"))
+	target, ok := s.tripTarget(w, r, r.URL.Query().Get("user_id"))
 	if !ok {
 		return
 	}
@@ -153,22 +155,8 @@ func (s *Server) GetTrip(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "trip not found")
 		return
 	}
-	// Cross-family access answers 404 (not 403) so trip ids cannot be probed.
+	// Refusals answer 404 (not 403) so trip ids cannot be probed.
 	if trip.UserID != claims.UserID {
-		callerFamily, err := s.familyIDForUser(r.Context(), claims.UserID)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to load family")
-			return
-		}
-		targetFamily, found, err := s.userFamilyID(r.Context(), trip.UserID)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to load member")
-			return
-		}
-		if _, _, allowed := familyHistoryAccess(callerFamily, targetFamily, found); !allowed {
-			writeError(w, http.StatusNotFound, "trip not found")
-			return
-		}
 		if ok, err := s.canViewSubject(r, claims.UserID, trip.UserID); err != nil || !ok {
 			writeError(w, http.StatusNotFound, "trip not found")
 			return
@@ -222,7 +210,7 @@ func periodBounds(period string, date time.Time, loc *time.Location) (time.Time,
 
 // TripsSummary is the driving report. GET /trips/summary?user_id=&period=day|week|month&date=&tz=&speed_threshold_mps=
 func (s *Server) TripsSummary(w http.ResponseWriter, r *http.Request) {
-	target, _, ok := s.tripTarget(w, r, r.URL.Query().Get("user_id"))
+	target, ok := s.tripTarget(w, r, r.URL.Query().Get("user_id"))
 	if !ok {
 		return
 	}

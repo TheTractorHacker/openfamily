@@ -306,6 +306,71 @@ func TestTripsEndToEndAndCrossFamily(t *testing.T) {
 	}
 }
 
+// A person who joined by a circle invite has no legacy family. Their circle
+// mates must still read their trips (the app showed "Couldn't load today").
+func TestTripsFollowCirclesNotTheLegacyFamily(t *testing.T) {
+	e := setupTripEnv(t)
+	ctx := context.Background()
+	solo := e.user("solo", "")
+	var circle string
+	e.must(e.pool.QueryRow(ctx, `INSERT INTO circles (name, created_by) VALUES ('Shared', $1) RETURNING id::text`, e.a2).Scan(&circle))
+	t.Cleanup(func() {
+		e.pool.Exec(ctx, `DELETE FROM circles WHERE id=$1`, circle)
+		e.pool.Exec(ctx, `DELETE FROM users WHERE id=$1`, solo)
+	})
+	for _, id := range []string{e.a2, solo} {
+		_, err := e.pool.Exec(ctx, `INSERT INTO circle_members (circle_id, user_id, role, joined_at)
+			VALUES ($1,$2,'member', now() - interval '200 days')`, circle, id)
+		e.must(err)
+	}
+	e.drive(solo, 1.0)
+	_, err := trips.NewStore(e.pool).ProcessUser(ctx, solo, "")
+	e.must(err)
+
+	var lr struct {
+		Trips []trips.Row `json:"trips"`
+	}
+	code, body := e.get(e.a2, "/trips?user_id="+solo)
+	_ = json.Unmarshal(body, &lr)
+	if code != 200 || len(lr.Trips) != 1 {
+		t.Fatalf("circle mate list: %d %s", code, body)
+	}
+	trip := lr.Trips[0].ID
+	for _, path := range []string{"/trips/summary?user_id=" + solo, "/trips/" + trip} {
+		if code, body := e.get(e.a2, path); code != 200 {
+			t.Errorf("circle mate %s: %d %s", path, code, body)
+		}
+	}
+	// A day with no trips is an empty list, not an error.
+	code, body = e.get(e.a2, "/trips?user_id="+solo+"&from=2000-01-01T00:00:00Z&to=2000-01-02T00:00:00Z")
+	lr.Trips = nil
+	_ = json.Unmarshal(body, &lr)
+	if code != 200 || lr.Trips == nil || len(lr.Trips) != 0 {
+		t.Errorf("empty day: %d %s", code, body)
+	}
+	// People outside the circle still get nothing, a relative of a member included.
+	for _, outsider := range []string{e.a1, e.b1} {
+		if code, _ := e.get(outsider, "/trips?user_id="+solo); code != http.StatusForbidden {
+			t.Errorf("outsider list: %d", code)
+		}
+		if code, _ := e.get(outsider, "/trips/summary?user_id="+solo); code != http.StatusForbidden {
+			t.Errorf("outsider summary: %d", code)
+		}
+		if code, _ := e.get(outsider, "/trips/"+trip); code != http.StatusNotFound {
+			t.Errorf("outsider detail: %d", code)
+		}
+	}
+	// Turning sharing off closes it again.
+	_, err = e.pool.Exec(ctx, `UPDATE circle_members SET sharing_enabled=false WHERE user_id=$1`, solo)
+	e.must(err)
+	if code, _ := e.get(e.a2, "/trips?user_id="+solo); code != http.StatusForbidden {
+		t.Errorf("sharing off list: %d", code)
+	}
+	if code, _ := e.get(e.a2, "/trips/"+trip); code != http.StatusNotFound {
+		t.Errorf("sharing off detail: %d", code)
+	}
+}
+
 func TestTripsWorkerPass(t *testing.T) {
 	e := setupTripEnv(t)
 	ctx := context.Background()
