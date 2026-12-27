@@ -27,10 +27,6 @@ const (
 	maxAlertNote      = 280
 )
 
-// alertNotifiedMessage is returned to the sender. It states what the server
-// actually did. Orbitly never contacts emergency services.
-const alertNotifiedMessage = "Your family has been notified. Emergency services were not contacted; call your local emergency number if you need them."
-
 type alertRow struct {
 	ID         string
 	UserID     string
@@ -60,6 +56,9 @@ type alertJSON struct {
 	// PositionWithheld is true when the circle is end-to-end encrypted and the
 	// server therefore stored no position; the phone sends it sealed.
 	PositionWithheld bool `json:"position_withheld,omitempty"`
+	// Recipients is how many people can be told (alert_audience.go); 0 means
+	// nobody. Absent when it is not known. Only the sender ever gets it.
+	Recipients *int `json:"recipients,omitempty"`
 }
 
 // PostCheckIn records a family check-in and fans it out (WS, push, SMS).
@@ -163,14 +162,15 @@ func decodeAlertRequest(r *http.Request) (req alertRequest, note, errMsg string)
 func (s *Server) priorAlert(r *http.Request, userID, clientID string) (alertJSON, bool) {
 	var a alertRow
 	err := s.Pool.QueryRow(r.Context(), `
-		SELECT id, type, status, lat, lon, COALESCE(note, ''), created_at
+		SELECT id, user_id, COALESCE(family_id::text, ''), type, status, lat, lon, COALESCE(note, ''), created_at
 		FROM alerts WHERE user_id = $1 AND client_id = $2`, userID, clientID,
-	).Scan(&a.ID, &a.Type, &a.Status, &a.Lat, &a.Lon, &a.Note, &a.CreatedAt)
+	).Scan(&a.ID, &a.UserID, &a.FamilyID, &a.Type, &a.Status, &a.Lat, &a.Lon, &a.Note, &a.CreatedAt)
 	if err != nil {
 		return alertJSON{}, false
 	}
+	recipients, message := s.alertAudience(r.Context(), a)
 	return alertJSON{ID: a.ID, Type: a.Type, Status: a.Status, Lat: a.Lat, Lon: a.Lon, Note: a.Note, CreatedAt: a.CreatedAt,
-		Message: alertNotifiedMessage}, true
+		Message: message, Recipients: recipients}, true
 }
 
 func (s *Server) postAlert(w http.ResponseWriter, r *http.Request, typ string, includeContacts bool) {
@@ -192,7 +192,7 @@ func (s *Server) postAlert(w http.ResponseWriter, r *http.Request, typ string, i
 		return
 	}
 	if len(circlesOut) == 0 {
-		writeError(w, http.StatusNotFound, "no family")
+		writeE2EECode(w, http.StatusConflict, "no_circle", "You are not in a circle, so there is nobody to tell.")
 		return
 	}
 	req, note, errMsg := decodeAlertRequest(r)
@@ -221,7 +221,7 @@ func (s *Server) postAlert(w http.ResponseWriter, r *http.Request, typ string, i
 	if s.AlertLimit != nil && !s.AlertLimit.Allow("alert:"+typ+":"+claims.UserID, 1, window) {
 		if typ == alertSOS {
 			writeError(w, http.StatusTooManyRequests,
-				"your family was already notified of an SOS a moment ago; wait a couple of minutes before sending another")
+				"you already sent an SOS a moment ago; wait a couple of minutes before sending another")
 			return
 		}
 		writeError(w, http.StatusTooManyRequests, "too many requests")
@@ -295,9 +295,11 @@ func (s *Server) postAlert(w http.ResponseWriter, r *http.Request, typ string, i
 	s.logAudit(r.Context(), claims.UserID, familyID, "alert."+typ, "alert_id="+a.ID, clientIP(r))
 	go s.fanOutAlert(a, includeContacts)
 
+	// Counted after the send has started: it can neither delay nor stop it.
+	recipients, message := s.alertAudience(r.Context(), a)
 	writeJSON(w, http.StatusCreated, alertJSON{
 		ID: a.ID, Type: a.Type, Status: a.Status, Lat: a.Lat, Lon: a.Lon, Note: a.Note, CreatedAt: a.CreatedAt,
-		Message: alertNotifiedMessage, PositionWithheld: positionWithheld,
+		Message: message, PositionWithheld: positionWithheld, Recipients: recipients,
 	})
 }
 
@@ -324,7 +326,9 @@ func (s *Server) fanOutAlert(a alertRow, includeContacts bool) {
 	var smsSent, smsFailed int
 	if includeContacts || s.alertLimits().SMSOnCheckIn {
 		loc := s.shareURL(a.ShareToken)
-		smsBody := alertSMSBody(firstName(a.SenderName), a.Type, loc)
+		// Contacts are told that the circle knows only when someone is in it.
+		mates, err := s.alertMateCount(ctx, a.UserID, a.FamilyID)
+		smsBody := alertSMSBody(firstName(a.SenderName), a.Type, loc, err == nil && mates > 0)
 		smsSent, smsFailed = s.smsEmergencyContacts(ctx, a, smsBody)
 	}
 	s.logAudit(ctx, a.UserID, a.FamilyID, "alert.fanout",
@@ -503,8 +507,9 @@ func (s *Server) alertPushCopy(show bool, typ, senderName, note string) (title, 
 
 // alertSMSBody is the text sent to an emergency contact. It never contains raw
 // coordinates: location travels only behind the short-lived share link, and is
-// omitted when no https PUBLIC_BASE_URL is configured.
-func alertSMSBody(name, typ, shareURL string) string {
+// omitted when no https PUBLIC_BASE_URL is configured. circleTold adds that the
+// sender's circle is being notified too; it must be false when nobody is.
+func alertSMSBody(name, typ, shareURL string, circleTold bool) string {
 	action := "checked in"
 	switch typ {
 	case alertHelp:
@@ -512,7 +517,11 @@ func alertSMSBody(name, typ, shareURL string) string {
 	case alertSOS:
 		action = "sent an SOS"
 	}
-	msg := fmt.Sprintf("%s %s via Orbitly and their family was notified. Emergency services have NOT been contacted.", name, action)
+	msg := fmt.Sprintf("%s %s via Orbitly.", name, action)
+	if circleTold {
+		msg += " Their circle is being notified too."
+	}
+	msg += " Emergency services have NOT been contacted."
 	if shareURL != "" {
 		msg += " Location (temporary link): " + shareURL
 	}

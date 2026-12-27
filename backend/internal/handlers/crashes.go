@@ -147,6 +147,41 @@ func (s *Server) detectCrashes(userID string, cands []crashCandidate) {
 	}
 }
 
+// otherRecentCrash reports whether the person has another crash report from the
+// last 10 minutes; crashID is then not announced again.
+func (s *Server) otherRecentCrash(ctx context.Context, userID, crashID string) bool {
+	var recent int
+	_ = s.Pool.QueryRow(ctx, `
+		SELECT count(*) FROM crash_events
+		WHERE user_id = $1 AND id <> $2 AND occurred_at > now() - interval '10 minutes'`,
+		userID, crashID).Scan(&recent)
+	return recent > 0
+}
+
+// crashAudience is who may be told about a crash of userID: everyone in a live
+// circle in which that person currently shares their location and is not paused.
+func (s *Server) crashAudience(ctx context.Context, userID string) (map[string]bool, error) {
+	out := map[string]bool{}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT DISTINCT v.user_id::text
+		FROM live_circle_members s
+		JOIN live_circle_members v ON v.circle_id = s.circle_id AND v.user_id <> s.user_id
+		WHERE s.user_id = $1 AND s.sharing_enabled
+		  AND NOT `+pausedExprSQL("s.user_id"), userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return out, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
+}
+
 // announceCrash pushes a crash report to the people who may see the sender's
 // location. kind is "" for the server heuristic, "device" for a phone that
 // detected the crash and got no answer, "device_help" when the person asked
@@ -161,33 +196,15 @@ func (s *Server) announceCrash(ctx context.Context, userID, crashID, kind string
 		return
 	}
 	// One announcement per person per 10 minutes, however many candidates fire.
-	var recent int
-	_ = s.Pool.QueryRow(ctx, `
-		SELECT count(*) FROM crash_events
-		WHERE user_id = $1 AND id <> $2 AND occurred_at > now() - interval '10 minutes'`,
-		userID, crashID).Scan(&recent)
-	if recent > 0 {
+	if s.otherRecentCrash(ctx, userID, crashID) {
 		return
 	}
 	// Only people who share a circle with this person AND in which they share
 	// their location may be told where and when they stopped.
-	only := map[string]bool{}
-	rows, err := s.Pool.Query(ctx, `
-		SELECT DISTINCT v.user_id::text
-		FROM live_circle_members s
-		JOIN live_circle_members v ON v.circle_id = s.circle_id AND v.user_id <> s.user_id
-		WHERE s.user_id = $1 AND s.sharing_enabled
-		  AND NOT `+pausedExprSQL("s.user_id"), userID)
+	only, err := s.crashAudience(ctx, userID)
 	if err != nil {
-		return
+		slog.Error("crash: list recipients", "err", err)
 	}
-	for rows.Next() {
-		var id string
-		if rows.Scan(&id) == nil {
-			only[id] = true
-		}
-	}
-	rows.Close()
 	if len(only) == 0 {
 		return
 	}
@@ -197,7 +214,7 @@ func (s *Server) announceCrash(ctx context.Context, userID, crashID, kind string
 	for id := range only {
 		ids = append(ids, id)
 	}
-	sent, failed := s.pushRecipientsRender(ctx, "", ids, userID, "", "safety_incidents", only, func(rc pushRecipient) (string, string) {
+	sent, failed := s.pushRecipientsRender(ctx, "", ids, userID, "", crashMuteCategory, only, func(rc pushRecipient) (string, string) {
 		return crashCopy(nameIf(rc.Show, name), kind)
 	})
 	s.logAudit(ctx, userID, familyID, "crash.detected",

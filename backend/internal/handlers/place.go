@@ -658,6 +658,8 @@ func (s *Server) UpdatePlace(w http.ResponseWriter, r *http.Request) {
 	geometryChanged := (req.Lat != nil && *req.Lat != cur.Lat) ||
 		(req.Lon != nil && *req.Lon != cur.Lon) ||
 		radiusChanged
+	// A new circle changes who the place's alerts are about and who gets them.
+	circleChanged := !stringPtrsEqual(circleID, cur.CircleID)
 
 	// Reject if the updated circle overlaps another place's circle.
 	if radius != nil {
@@ -676,8 +678,8 @@ func (s *Server) UpdatePlace(w http.ResponseWriter, r *http.Request) {
 	// Lock the geofence rows referencing this place so a concurrent ingest's
 	// processGeofence (which locks the geofence row) serializes with the
 	// geometry change + state reset, preventing a stale inside value from being
-	// written against the old geometry.
-	if geometryChanged {
+	// written against the old geometry (or scope).
+	if geometryChanged || circleChanged {
 		rows, err := tx.Query(r.Context(), `SELECT id FROM geofences WHERE place_id = $1 FOR UPDATE`, id)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to lock geofences")
@@ -705,6 +707,13 @@ func (s *Server) UpdatePlace(w http.ResponseWriter, r *http.Request) {
 	}
 	fillPlaceCircleName(r.Context(), tx, &p)
 
+	if circleChanged {
+		if err := rescopePlaceGeofences(r.Context(), tx, id); err != nil {
+			slog.Error("place geofence rescope failed", "err", err, "place_id", id)
+			writeError(w, http.StatusInternalServerError, "failed to update place alerts")
+			return
+		}
+	}
 	if geometryChanged {
 		if _, err := tx.Exec(r.Context(), `
 			DELETE FROM geofence_states WHERE geofence_id IN (

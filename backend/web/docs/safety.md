@@ -14,14 +14,22 @@ emergency number first.
 
 - SMS goes only to emergency contacts the sender added themselves, never to
   phone numbers on other members' profiles, and only when Twilio is configured.
-- The SMS says the family was notified and that emergency services have **not**
-  been contacted. It never contains coordinates. If `PUBLIC_BASE_URL` is https it
+- The SMS says that emergency services have **not** been contacted, and that the
+  sender's circle is being notified too when anyone else is in it. It never contains coordinates. If `PUBLIC_BASE_URL` is https it
   carries a temporary link to a no-script page showing the last known position;
   otherwise it carries no location.
 - Push payloads never contain coordinates. Unless `VERBOSE_PUSH=true` they also
   omit the sender's name and the free-text note ("A family member sent SOS").
-- The API response to the sender states: "Your family has been notified.
-  Emergency services were not contacted."
+- The answer to the sender (`POST /alerts/sos`, `/alerts/help`,
+  `/alerts/check-in`, `/crash-alerts`) has `recipients`: how many people can be
+  told, 0 meaning nobody. It counts circle members and family, plus the emergency
+  contacts that can still be texted when the alert texts them. For a crash report
+  it counts only people the sender shares their location with and who have not
+  muted crash notifications. It does not say that a phone is switched on. The
+  field is absent when counting failed; the alert is sent all the same. `message`
+  says the same in words.
+- A sender in no circle gets `409` with `"code": "no_circle"` from the three
+  `/alerts/...` calls, and nothing is sent.
 - Every alert writes an `alert.<type>` audit entry, plus an `alert.fanout`
   summary (counts only).
 

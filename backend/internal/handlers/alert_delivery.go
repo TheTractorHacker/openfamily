@@ -344,13 +344,7 @@ func (s *Server) smsEmergencyContacts(ctx context.Context, a alertRow, body stri
 
 	senderLeft, familyLeft := cfg.SenderSMSPerDay, cfg.FamilySMSPerHour
 	if s.SMSEnabled() {
-		var sn, fn int
-		_ = s.Pool.QueryRow(ctx, smsCountSQL("a.user_id = $1", "24 hours"), a.UserID).Scan(&sn)
-		if a.FamilyID != "" {
-			_ = s.Pool.QueryRow(ctx, smsCountSQL("a.family_id = $1", "1 hour"), a.FamilyID).Scan(&fn)
-		}
-		senderLeft -= sn
-		familyLeft -= fn
+		senderLeft, familyLeft, _ = s.smsLeft(ctx, a)
 	}
 
 	for i, c := range contacts {
@@ -391,6 +385,22 @@ func (s *Server) smsEmergencyContacts(ctx context.Context, a alertRow, body stri
 		sent++
 	}
 	return sent, failed
+}
+
+// smsLeft returns how many texts the sender's daily and the family's hourly
+// ceiling still allow for alert a, not counting texts of a itself. On an error
+// the ceiling that could not be read is returned untouched, so a failed count
+// never keeps an SOS from being texted.
+func (s *Server) smsLeft(ctx context.Context, a alertRow) (sender, family int, err error) {
+	cfg := s.alertLimits()
+	var sn, fn int
+	err = s.Pool.QueryRow(ctx, smsCountSQL("a.user_id = $1 AND a.id <> $2", "24 hours"), a.UserID, a.ID).Scan(&sn)
+	if a.FamilyID != "" {
+		if e := s.Pool.QueryRow(ctx, smsCountSQL("a.family_id = $1 AND a.id <> $2", "1 hour"), a.FamilyID, a.ID).Scan(&fn); e != nil {
+			err = e
+		}
+	}
+	return cfg.SenderSMSPerDay - sn, cfg.FamilySMSPerHour - fn, err
 }
 
 // smsCountSQL counts SMS attempts (those that really consumed provider quota,
@@ -521,7 +531,7 @@ func (s *Server) GetAlert(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 	out := alertDetailJSON{
-		alertJSON:  alertJSON{ID: a.ID, Type: a.Type, Status: a.Status, Lat: a.Lat, Lon: a.Lon, Note: a.Note, CreatedAt: a.CreatedAt, Message: alertNotifiedMessage},
+		alertJSON:  alertJSON{ID: a.ID, Type: a.Type, Status: a.Status, Lat: a.Lat, Lon: a.Lon, Note: a.Note, CreatedAt: a.CreatedAt, Message: noEmergencyServicesNote},
 		SenderName: a.SenderName, UserID: a.UserID, ResolvedAt: resolved, Deliveries: []deliveryJSON{},
 	}
 	for rows.Next() {
