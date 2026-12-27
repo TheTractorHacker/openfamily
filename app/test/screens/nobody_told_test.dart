@@ -2,6 +2,7 @@
 // a call or a text; no number (an older server) keeps the old behaviour.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:openfamily/main.dart' show navigatorKey;
 import 'package:openfamily/models/emergency_contact.dart';
 import 'package:openfamily/screens/check_in_screen.dart';
 import 'package:openfamily/screens/crash_countdown_screen.dart';
@@ -12,6 +13,7 @@ import 'package:openfamily/services/api_client.dart';
 import 'package:openfamily/services/driving/crash_pending.dart';
 import 'package:openfamily/services/location_reporter.dart';
 import 'package:openfamily/services/offline/offline_queue.dart';
+import 'package:openfamily/services/offline/queued_alert_outcome.dart';
 import 'package:openfamily/services/watch/watch_bridge.dart';
 import 'package:openfamily/widgets/ds/ds.dart';
 import 'package:openfamily/widgets/nobody_told.dart';
@@ -150,6 +152,82 @@ void main() {
         await settleReal(t);
         expect(find.text(_reasonShown), findsOneWidget);
         await done(t);
+      });
+    });
+  });
+
+  group('saved offline, its screen closed, then', () {
+    QueuedItem item(String path) => QueuedItem(
+        id: 'w1',
+        kind: path == '/alerts/sos' ? QueueKind.sos : QueueKind.checkin,
+        method: 'POST',
+        path: path,
+        body: const <String, dynamic>{'lat': 1.0, 'lon': 2.0});
+
+    Future<void> flush(WidgetTester t, String path, QueueSender send) async {
+      final OfflineQueue q = OfflineQueue.instance;
+      QueuedAlertOutcome.attach(q);
+      QueuedAlertOutcome.attach(q); // twice must not open two pages
+      await t.pumpWidget(MaterialApp(navigatorKey: navigatorKey, home: const Text('Map')));
+      await t.runAsync(() async {
+        await q.enqueue(item(path));
+        await q.flush(send: send);
+      });
+      await settleReal(t);
+    }
+
+    for (final String path in <String>['/alerts/sos', '/alerts/help']) {
+      testWidgets('$path to nobody opens the page over whatever is shown', (WidgetTester t) async {
+        await server.run(() async {
+          await flush(t, path, (QueuedItem _) async => _alert('x', 0));
+          expect(nobody, findsOneWidget);
+          expect(call, findsOneWidget);
+          final SharedPreferences prefs = await SharedPreferences.getInstance();
+          expect(prefs.getString('sos_active_alert_id'), path == '/alerts/sos' ? 'a1' : null);
+          await t.tap(find.text('Done'));
+          await settleReal(t);
+          expect(find.text('Map'), findsOneWidget);
+          await closeScreen(t);
+        });
+      });
+
+      testWidgets('$path refused for want of a circle shows the reason', (WidgetTester t) async {
+        await server.run(() async {
+          await flush(t, path, (QueuedItem _) async => throw const ApiException(409, _reason, code: 'no_circle'));
+          expect(find.text(_reasonShown), findsOneWidget);
+          await closeScreen(t);
+        });
+      });
+    }
+
+    for (final int? n in <int?>[1, null]) {
+      testWidgets('an SOS with recipients $n opens nothing', (WidgetTester t) async {
+        await server.run(() async {
+          await flush(t, '/alerts/sos', (QueuedItem _) async => _alert('sos', n));
+          expect(nobody, findsNothing);
+          expect(find.text('Map'), findsOneWidget);
+          await closeScreen(t);
+        });
+      });
+    }
+
+    testWidgets('an open SOS screen shows it itself, once', (WidgetTester t) async {
+      server.down = true;
+      await server.run(() async {
+        QueuedAlertOutcome.attach(OfflineQueue.instance);
+        await t.pumpWidget(MaterialApp(navigatorKey: navigatorKey, home: const SosScreen(smsConfigured: false)));
+        await settleReal(t);
+        await t.tap(find.byKey(const ValueKey<String>('sos-send-button')));
+        await t.pump();
+        await t.tap(find.text('Send SOS'));
+        await settleReal(t);
+        await t.runAsync(() => OfflineQueue.instance.flush(send: (QueuedItem _) async => _alert('sos', 0)));
+        await settleReal(t);
+        expect(nobody, findsOneWidget);
+        expect(find.text('I\'m safe'), findsOneWidget);
+        expect(navigatorKey.currentState!.canPop(), isFalse);
+        LocationReporter.stopSosBurst();
+        await closeScreen(t);
       });
     });
   });

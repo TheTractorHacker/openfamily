@@ -92,6 +92,10 @@ class MemberDetailScreen extends StatefulWidget {
 class _MemberDetailScreenState extends State<MemberDetailScreen> {
   MemberDay? _day;
   Object? _error;
+
+  /// The person does not share their day. A refused trip list alone does not say that: older servers refuse it to
+  /// people outside the family although the day is shared.
+  bool _refused = false;
   bool _loading = true;
   bool _requesting = false;
 
@@ -117,12 +121,14 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
         _day = d;
         // This page lists trips only, so without them there is nothing to show.
         _error = d.tripsError;
+        _refused = false;
         _loading = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _error = e;
+        _refused = isDayRefusal(e);
         _loading = false;
       });
     }
@@ -196,6 +202,7 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
                   _Timeline(
                     loading: _loading,
                     error: _error,
+                    refused: _refused,
                     day: _day,
                     onRetry: _load,
                     tileProvider: widget.tileProvider,
@@ -353,6 +360,7 @@ class _Timeline extends StatelessWidget {
   const _Timeline({
     required this.loading,
     required this.error,
+    required this.refused,
     required this.day,
     required this.onRetry,
     required this.onOpenTrip,
@@ -361,6 +369,7 @@ class _Timeline extends StatelessWidget {
 
   final bool loading;
   final Object? error;
+  final bool refused;
   final MemberDay? day;
   final VoidCallback onRetry;
   final ValueChanged<Trip> onOpenTrip;
@@ -375,7 +384,6 @@ class _Timeline extends StatelessWidget {
       );
     }
     if (error != null) {
-      final bool refused = isDayRefusal(error);
       final String message = refused
           ? 'This person isn’t sharing their day with you.'
           : error is TripsException

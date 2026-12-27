@@ -7,6 +7,7 @@ import '../services/alert_service.dart';
 import '../services/api_client.dart';
 import '../services/e2ee/private_runtime.dart';
 import '../services/offline/offline_queue.dart';
+import '../services/offline/queued_alert_outcome.dart';
 import '../services/offline/offline_sync.dart';
 import '../services/offline/server_reachability.dart';
 import 'alert_status_screen.dart';
@@ -22,6 +23,9 @@ import '../widgets/safety_kit.dart';
 /// emergency contacts are not notified).
 class HelpAlertScreen extends StatefulWidget {
   const HelpAlertScreen({super.key});
+
+  /// The first words of a text to the emergency contacts when nobody could be told.
+  static const String contactText = 'I need some help. It is not an emergency.';
 
   @override
   State<HelpAlertScreen> createState() => _HelpAlertScreenState();
@@ -51,6 +55,7 @@ class _HelpAlertScreenState extends State<HelpAlertScreen> {
     super.initState();
     OfflineQueue.instance.onDelivered.add(_onQueueDelivered);
     OfflineQueue.instance.onRejected.add(_onQueueRejected);
+    QueuedAlertOutcome.screens.add(_shows);
     _loadLocation();
   }
 
@@ -58,8 +63,11 @@ class _HelpAlertScreenState extends State<HelpAlertScreen> {
   void dispose() {
     OfflineQueue.instance.onDelivered.remove(_onQueueDelivered);
     OfflineQueue.instance.onRejected.remove(_onQueueRejected);
+    QueuedAlertOutcome.screens.remove(_shows);
     super.dispose();
   }
+
+  bool _shows(QueuedItem item) => item.id == _clientId;
 
   /// The saved alert went out while this page is still open: show how it ended.
   void _onQueueDelivered(QueuedItem item, dynamic response) {
@@ -154,7 +162,7 @@ class _HelpAlertScreenState extends State<HelpAlertScreen> {
         reason: _noCircleReason,
         lat: _lat,
         lon: _lon,
-        smsText: 'I need some help. It is not an emergency.',
+        smsText: HelpAlertScreen.contactText,
         footer: <Widget>[
           DsPillButton(label: 'Done', style: DsPillStyle.tonal, onPressed: () => Navigator.of(context).pop()),
         ],

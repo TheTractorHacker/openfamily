@@ -12,6 +12,7 @@ import '../models/emergency_contact.dart';
 import '../services/e2ee/private_runtime.dart';
 import '../services/emergency_contact_service.dart';
 import '../services/offline/offline_queue.dart';
+import '../services/offline/queued_alert_outcome.dart';
 import '../services/offline/offline_sync.dart';
 import '../services/offline/server_reachability.dart';
 import '../services/offline/sos_sms_fallback.dart';
@@ -50,6 +51,21 @@ class SosScreen extends StatefulWidget {
   /// When null, uses [ServerFeatures.smsConfigured].
   final bool? smsConfigured;
 
+  /// The first words of a text to the emergency contacts when nobody could be told.
+  static const String contactText = 'I need help. This is an SOS from my phone.';
+
+  static const String _alertIdKey = 'sos_active_alert_id';
+  static const String _alertAtKey = 'sos_active_alert_at';
+  static const String _alertNobodyKey = 'sos_active_alert_nobody';
+
+  /// Keeps the active SOS for the next time this screen opens. With [nobody] it must not say "sent" then.
+  static Future<void> remember(String id, {required bool nobody}) async {
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_alertIdKey, id);
+    await prefs.setInt(_alertAtKey, DateTime.now().millisecondsSinceEpoch);
+    await prefs.setBool(_alertNobodyKey, nobody);
+  }
+
   @override
   State<SosScreen> createState() => _SosScreenState();
 }
@@ -76,9 +92,6 @@ enum _SosPhase {
 
 class _SosScreenState extends State<SosScreen> {
   static const String _introKey = 'sos_intro_seen';
-  static const String _alertIdKey = 'sos_active_alert_id';
-  static const String _alertAtKey = 'sos_active_alert_at';
-  static const String _alertNobodyKey = 'sos_active_alert_nobody';
   static const Duration _activeAlertTtl = Duration(hours: 24);
 
   _SosPhase _phase = _SosPhase.loading;
@@ -104,6 +117,7 @@ class _SosScreenState extends State<SosScreen> {
     super.initState();
     OfflineQueue.instance.onDelivered.add(_onQueueDelivered);
     OfflineQueue.instance.onRejected.add(_onQueueRejected);
+    QueuedAlertOutcome.screens.add(_shows);
     _restore();
     // Keeps the emergency numbers on the phone (cached) for the "text my contacts" fallback.
     unawaited(EmergencyContactService().list().then((List<EmergencyContact> l) {
@@ -115,9 +129,13 @@ class _SosScreenState extends State<SosScreen> {
   void dispose() {
     OfflineQueue.instance.onDelivered.remove(_onQueueDelivered);
     OfflineQueue.instance.onRejected.remove(_onQueueRejected);
+    QueuedAlertOutcome.screens.remove(_shows);
     _timer?.cancel();
     super.dispose();
   }
+
+  static bool _isSos(QueuedItem item) => item.kind == QueueKind.sos;
+  final bool Function(QueuedItem) _shows = _isSos;
 
   /// The server looked at the waiting SOS and refused it for good: never leave the person believing it is
   /// still on its way. Say so and what to do.
@@ -153,7 +171,7 @@ class _SosScreenState extends State<SosScreen> {
     if (id != null) {
       final bool nobody = nobodyTold(response);
       _placeOf(item);
-      unawaited(_storeAlert(id, nobody: nobody));
+      unawaited(SosScreen.remember(id, nobody: nobody));
       setState(() {
         _alertId = id;
         _queuedSos = null;
@@ -172,8 +190,8 @@ class _SosScreenState extends State<SosScreen> {
   Future<void> _restore() async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     final bool seen = prefs.getBool(_introKey) ?? false;
-    final String? storedId = prefs.getString(_alertIdKey);
-    final int? sentAtMs = prefs.getInt(_alertAtKey);
+    final String? storedId = prefs.getString(SosScreen._alertIdKey);
+    final int? sentAtMs = prefs.getInt(SosScreen._alertAtKey);
     final bool alertFresh = storedId != null &&
         storedId.isNotEmpty &&
         sentAtMs != null &&
@@ -198,7 +216,7 @@ class _SosScreenState extends State<SosScreen> {
       if (stillActive) {
         setState(() {
           _alertId = storedId;
-          _phase = (prefs.getBool(_alertNobodyKey) ?? false) ? _SosPhase.nobody : _SosPhase.sent;
+          _phase = (prefs.getBool(SosScreen._alertNobodyKey) ?? false) ? _SosPhase.nobody : _SosPhase.sent;
         });
         return;
       }
@@ -239,25 +257,17 @@ class _SosScreenState extends State<SosScreen> {
     await prefs.setBool(_introKey, true);
   }
 
-  Future<void> _storeAlert(String id, {required bool nobody}) async {
-    final SharedPreferences prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_alertIdKey, id);
-    await prefs.setInt(_alertAtKey, DateTime.now().millisecondsSinceEpoch);
-    // Coming back to this SOS must not say "sent" when it reached nobody.
-    await prefs.setBool(_alertNobodyKey, nobody);
-  }
-
   Future<void> _clearStoredAlert() async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_alertIdKey);
-    await prefs.remove(_alertAtKey);
-    await prefs.remove(_alertNobodyKey);
+    await prefs.remove(SosScreen._alertIdKey);
+    await prefs.remove(SosScreen._alertAtKey);
+    await prefs.remove(SosScreen._alertNobodyKey);
   }
 
   Future<String?> _storedAlertId() async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
-    final String? storedId = prefs.getString(_alertIdKey);
-    final int? sentAtMs = prefs.getInt(_alertAtKey);
+    final String? storedId = prefs.getString(SosScreen._alertIdKey);
+    final int? sentAtMs = prefs.getInt(SosScreen._alertAtKey);
     if (storedId == null || storedId.isEmpty || sentAtMs == null) return null;
     if (DateTime.now().difference(
           DateTime.fromMillisecondsSinceEpoch(sentAtMs),
@@ -389,7 +399,7 @@ class _SosScreenState extends State<SosScreen> {
         throw const ApiException(500, 'SOS sent, but no alert id came back.');
       }
       final bool nobody = nobodyTold(response);
-      await _storeAlert(id, nobody: nobody);
+      await SosScreen.remember(id, nobody: nobody);
       LocationReporter.startSosBurst();
       if (!mounted) return;
       setState(() {
@@ -414,7 +424,7 @@ class _SosScreenState extends State<SosScreen> {
         final String? existing = _alertId ?? await _storedAlertId();
         if (!mounted) return;
         if (existing != null && await _alertStillActive(existing)) {
-          final bool nobody = (await SharedPreferences.getInstance()).getBool(_alertNobodyKey) ?? false;
+          final bool nobody = (await SharedPreferences.getInstance()).getBool(SosScreen._alertNobodyKey) ?? false;
           if (!mounted) return;
           setState(() {
             _alertId = existing;
@@ -641,7 +651,7 @@ class _SosScreenState extends State<SosScreen> {
           reason: _noCircleReason,
           lat: _lat,
           lon: _lon,
-          smsText: 'I need help. This is an SOS from my phone.',
+          smsText: SosScreen.contactText,
           dialer: widget.dialer,
           footer: <Widget>[
             // Without a circle the server kept no alert, so there is nothing to resolve.

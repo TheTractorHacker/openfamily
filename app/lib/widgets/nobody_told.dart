@@ -150,7 +150,6 @@ class NobodyToldPage extends StatelessWidget {
     final bool small = MediaQuery.textScalerOf(context).scale(10) > 12 || MediaQuery.sizeOf(context).height < 640;
     return CenteredScreen(
       title: pageTitle,
-      showBack: false,
       backSize: 46,
       keepActions: true,
       actions: <Widget>[
