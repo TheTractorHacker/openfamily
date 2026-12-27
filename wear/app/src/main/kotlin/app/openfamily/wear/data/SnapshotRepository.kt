@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 /**
  * The last snapshot from the phone: held in memory for the UI and copied to
  * app-private storage so the watch can show it (with its age) when the phone
- * is out of range or this process was restarted. Nothing else is stored.
+ * is out of range or this process was restarted. Besides it, only an unanswered SOS is stored.
  */
 object SnapshotRepository {
     private const val PREFS = "orbitly_snapshot"

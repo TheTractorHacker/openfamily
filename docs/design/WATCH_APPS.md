@@ -260,7 +260,9 @@ when every one refused.
 
 **The SOS does not depend on the screen** (`logic/SosFlow.kt`, `data/CommandCenter.kt`).
 Countdown, sending and the list of tries live in the process, not in a screen or view
-model. When the app leaves the screen the countdown goes on and the SOS is sent on time;
+model. An SOS that was not answered is also kept in app-private storage, so that it is
+still shown after the system has ended the process: until "Cancel", "Try again" or a
+confirmed SOS. When the app leaves the screen the countdown goes on and the SOS is sent on time;
 Cancel or going back to another screen stops it. A partial wake lock (40 s at most) and
 the screen kept on make that hold. If a second of the countdown comes more than 3 s late
 the watch slept: nothing is sent and the screen says so. A result older than 2 minutes is
