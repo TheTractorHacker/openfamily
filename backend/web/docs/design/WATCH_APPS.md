@@ -236,8 +236,40 @@ need to agree to within that) and an `id` is processed once.
 process. If the Flutter engine is not running the native receiver answers the
 watch straight away with `ok: false` ("Open Orbitly on your phone") instead of
 queueing: a stale SOS that fires minutes later would be worse than a clear
-failure. The watch therefore always tells the user whether the command arrived,
-and the SOS screen says "If it did not send, call emergency services".
+failure. The watch therefore always tells the user whether the command arrived.
+
+**How the Wear OS app reads the answers** (`logic/CommandTracker.kt`). Every kind
+of command has its own status, and only an answer with the command's own `id` (and
+`cmd`, when present) changes it. An answer that comes after the 20 s timeout still
+counts. The result is one of:
+
+- *sent*: `ok: true` for that `id`. For an SOS, `ok: true` **with** a message ("An SOS
+  was just sent.", the phone's 60 s cooldown) is about an earlier SOS, and the phone
+  says it even when that one failed. It counts as sent only if the SOS just before
+  was confirmed.
+- *not sent*: no phone was connected, or the phone refused before doing anything
+  ("Open Orbitly on your phone first.", clocks that do not match, "Too fast").
+- *no answer*: everything else, including "The phone could not do it. ...", which also
+  covers a request that timed out after leaving the phone, and an SOS or "I'm OK" the
+  server rate-limited. If an earlier try of the same SOS (or "I'm OK") is unsettled, a
+  retry that fails is *no answer* too, because someone may have been alerted. The 20 s
+  run from the press, also when Google Play services never answers.
+
+With more than one phone nearby the command goes to all of them; it is *not sent* only
+when every one refused.
+
+**The SOS does not depend on the screen** (`logic/SosFlow.kt`, `data/CommandCenter.kt`).
+Countdown, sending and the list of tries live in the process, not in a screen or view
+model. An SOS that was not answered is also kept in app-private storage, so that it is
+still shown after the system has ended the process: until "Cancel", "Try again" or a
+confirmed SOS. When the app leaves the screen the countdown goes on and the SOS is sent on time;
+Cancel or going back to another screen stops it. A partial wake lock (40 s at most) and
+the screen kept on make that hold. If a second of the countdown comes more than 3 s late
+the watch slept: nothing is sent and the screen says so. A result older than 2 minutes is
+not shown again. After "Try again", a late yes to the earlier try stops the new countdown.
+
+The watch recognises these messages by how they start: keep the wording in
+`watch_bridge.dart` and `WatchListenerService.kt`, or change both sides.
 
 ## Wear OS app
 
@@ -258,15 +290,18 @@ and the SOS screen says "If it did not send, call emergency services".
   this design.
 - Updates arrive by `DataClient` changes only (a `WearableListenerService` is
   woken by the system; the UI collects from a `StateFlow`). No polling, no
-  background service, no wake locks. The only repeating message is `visible`
+  background service, no wake lock except while an SOS counts down and is sent. The only repeating message is `visible`
   once a minute while the app is on screen and not in ambient mode. Every
   `visible` carries the app's state (`ambient`, `finding` while the Direction
   screen is open and awake, otherwise no arg), because a plain `visible` would
   end the phone's 2 s `finding` cadence.
 - Screens: People, Person (place, age, "Open on phone", distance and direction),
   SOS (hold to arm, 5 s countdown, cancel, haptics), I'm OK, Sharing pause and
-  resume, Quick replies with unread badge, Alerts. A Tile ("Circle", the people
-  nearest to you) and a Complication (nearest member, unread, sharing state).
+  resume, Quick replies with unread badge, Alerts. A Tile ("Circle", the two
+  people nearest to you, unread count) and a Complication (nearest member,
+  unread, sharing state). Their words are in `logic/Surfaces.kt`. The system
+  draws the tile in its own font, and the watch face draws the complication: the
+  app supplies two texts, a description and the tap, and no icon.
 - Distance and direction use the watch's last known location (only if the user
   grants location permission on the watch) and the member's coordinates; there
   is no map.

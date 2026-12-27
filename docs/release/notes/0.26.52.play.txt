@@ -1,0 +1,1 @@
+New design for the phone and Wear OS apps. Log out now works at the first try, and chat photos in Normal circles can be sent again. Security fixes for Private circles. The crash detection switch now also stops the server's check: see Safety, Crash reports. A Wear OS watch now says clearly whether your SOS was sent.
