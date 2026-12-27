@@ -28,10 +28,13 @@ import 'token_storage.dart';
 /// [status] is the HTTP status code and [message] is the backend's
 /// `{"error": "..."}` body (or a generic fallback when the body is not JSON).
 class ApiException implements Exception {
-  const ApiException(this.status, this.message);
+  const ApiException(this.status, this.message, {this.code});
 
   final int status;
   final String message;
+
+  /// The server's machine-readable reason (`no_circle`), when it sent one.
+  final String? code;
 
   @override
   String toString() => 'ApiException($status): $message';
@@ -155,29 +158,9 @@ class ApiClient {
     return data as Map<String, dynamic>;
   }
 
-  /// POST /family/invites → the created invite code (family admin only).
-  static Future<Map<String, dynamic>> createInvite() async {
-    final dynamic data = await _send(
-      'POST',
-      _uri('/family/invites'),
-      body: <String, dynamic>{},
-    );
-    return data as Map<String, dynamic>;
-  }
-
   /// GET /invites/{code}/preview (public): how the circle behind an invite processes data.
   static Future<Map<String, dynamic>> invitePreview(String code) async {
     final dynamic data = await _send('GET', _uri('/invites/${Uri.encodeComponent(code)}/preview'), auth: false);
-    return data as Map<String, dynamic>;
-  }
-
-  /// POST /family/join → join a family by invite code.
-  static Future<Map<String, dynamic>> joinFamily(String code) async {
-    final dynamic data = await _send(
-      'POST',
-      _uri('/family/join'),
-      body: <String, dynamic>{'code': code},
-    );
     return data as Map<String, dynamic>;
   }
 
@@ -1347,8 +1330,10 @@ class ApiClient {
   static Never _throwForError(http.Response response) {
     final String body = response.body;
     String message = 'Request failed (${response.statusCode}).';
+    String? code;
     try {
       final dynamic decoded = jsonDecode(body);
+      if (decoded is Map && decoded['code'] is String) code = decoded['code'] as String;
       if (decoded is Map && decoded['error'] is String) {
         message = decoded['error'] as String;
       }
@@ -1360,7 +1345,7 @@ class ApiClient {
     } catch (_) {
       // Non-JSON error body; keep the generic message.
     }
-    throw ApiException(response.statusCode, message);
+    throw ApiException(response.statusCode, message, code: code);
   }
 
   /// Ensures a raw-response API call succeeded, including 204 No Content.

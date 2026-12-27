@@ -59,6 +59,7 @@ import 'join_circle_screen.dart';
 import 'keep_alive_screen.dart';
 import '../widgets/battery_banner.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/invite_circle_picker.dart';
 import 'circle_detail_screen.dart';
 import 'circles_screen.dart';
 import 'places_screen.dart';
@@ -1192,9 +1193,9 @@ class _MapScreenState extends State<MapScreen>
         .push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen()));
   }
 
-  void _openAddPerson() {
-    final String? circleId = _selection.inviteCircleId;
-    final String? circleName = _selection.selectedCircle?.name;
+  void _openAddPerson({Circle? circle}) {
+    final String? circleId = circle?.id ?? _selection.inviteCircleId;
+    final String? circleName = circle?.name ?? _selection.selectedCircle?.name;
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => InviteScreen(circleId: circleId, circleName: circleName),
     ));
@@ -1204,11 +1205,16 @@ class _MapScreenState extends State<MapScreen>
   /// failure drops back to the invite screen, which explains the problem and
   /// still offers the code.
   Future<void> _quickInvite() async {
-    final String? circleId = _selection.inviteCircleId;
+    final CircleService service = widget.circleService ?? CircleService.instance;
+    Circle? chosen;
     try {
-      final String code = circleId == null
-          ? await InviteService.createCode()
-          : (await (widget.circleService ?? CircleService.instance).createInvite(circleId)).code;
+      String? circleId = _selection.inviteCircleId;
+      if (circleId == null) {
+        chosen = await chooseInviteCircle(context, service: service, primary: _selection.selectedCircle?.isPrimary ?? false);
+        if (chosen == null || !mounted) return;
+        circleId = chosen.id;
+      }
+      final String code = (await service.createInvite(circleId)).code;
       await Share.share(
         InviteService.shareMessage(code),
         subject: InviteService.shareSubject,
@@ -1218,7 +1224,7 @@ class _MapScreenState extends State<MapScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(describeInviteError(e))),
       );
-      _openAddPerson();
+      _openAddPerson(circle: chosen);
     }
   }
 

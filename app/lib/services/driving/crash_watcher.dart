@@ -40,7 +40,7 @@ class CrashWatcher {
       final CrashPending? c = await CrashPendingStore.load();
       if (c == null) return;
       final int now = DateTime.now().millisecondsSinceEpoch;
-      if (!c.isLive(now)) return;
+      if (!c.needsScreen(now)) return;
       final BuildContext ctx = context();
       if (!ctx.mounted) return;
       _open = true;

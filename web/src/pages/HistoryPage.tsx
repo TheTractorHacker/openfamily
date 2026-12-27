@@ -15,20 +15,19 @@ import {
   listAllMembers,
   listFamilies,
   listMyFamilyMembers,
-  getMyFamily,
+  getMyGroups,
 } from '../lib/api'
+import { groupsLabel } from '../lib/myGroups'
 import { useAsync } from '../lib/useAsync'
 import { useMe } from '../lib/me'
 import { Badge, EmptyState, ErrorState, Spinner } from '../components/primitives'
 import { BaseMapLayer } from '../map/BaseMapLayer'
 import type {
   AdminMember,
-  Family,
   HistoryTrailPoint,
   HistoryVisit,
   Member,
   MemberHistory,
-  MyFamily,
 } from '../lib/types'
 import { HeatLayer, PlaybackBar, PlaybackLayer, usePlayback } from './HistoryLayers'
 import './pages.css'
@@ -120,7 +119,7 @@ function formatStay(fromISO: string, toISO: string): string {
 export function HistoryPage() {
   const { isPlatformAdmin } = useMe()
   const families = useAsync(
-    () => (isPlatformAdmin ? listFamilies() : getMyFamily().then(familyToList)),
+    () => (isPlatformAdmin ? listFamilies() : getMyGroups().then((mine) => mine.groups)),
     [isPlatformAdmin],
   )
   // AdminMember (server-wide rows) for admins; plain Member rows from the
@@ -270,6 +269,17 @@ export function HistoryPage() {
     )
   }
 
+  if (!isPlatformAdmin && families.error?.status === 404) {
+    return (
+      <div className="wb-page">
+        <EmptyState
+          title="You’re not in a circle yet"
+          description="Create a new circle or join one with an invite code. Then you can see where its members went."
+        />
+      </div>
+    )
+  }
+
   if (families.error || members.error) {
     return (
       <div className="wb-page">
@@ -304,7 +314,7 @@ export function HistoryPage() {
               }}
             >
               <option value="">All groups</option>
-              {familyList.map((f: Family) => (
+              {familyList.map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.name}
                 </option>
@@ -316,7 +326,7 @@ export function HistoryPage() {
           <div className="wb-field">
             <span className="wb-label">Group</span>
             <p className="wb-history-family-name">
-              <Badge tone="purple">{familyList[0]?.name ?? 'Your group'}</Badge>
+              <Badge tone="purple">{groupsLabel(familyList) ?? 'Your group'}</Badge>
             </p>
           </div>
         )}
@@ -573,9 +583,4 @@ function FitTrail({ positions }: { positions: [number, number][] }) {
     map.fitBounds(positions, { padding: [28, 28], maxZoom: 16 })
   }, [map, positions])
   return null
-}
-
-/** Wraps GET /family into the list shape the family filter expects. */
-function familyToList(family: MyFamily): Array<Family> {
-  return [{ id: family.id, name: family.name, created_at: family.created_at, member_count: 0 }]
 }

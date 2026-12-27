@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/alert.dart';
+import '../services/alert_reach.dart';
 import '../services/alert_service.dart';
 import '../services/api_client.dart';
 import '../models/emergency_contact.dart';
@@ -20,6 +21,7 @@ import '../services/location_service.dart';
 import '../services/server_features.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/nobody_told.dart';
 import '../widgets/safety_kit.dart';
 import 'alert_status_screen.dart';
 import 'safety_screen.dart';
@@ -62,6 +64,9 @@ enum _SosPhase {
   sending,
   sent,
 
+  /// The server took it (or refused it: no circle) and there is nobody it can tell.
+  nobody,
+
   /// Saved on the phone, not delivered yet: the server cannot be reached.
   queued,
   practiceDone,
@@ -73,6 +78,7 @@ class _SosScreenState extends State<SosScreen> {
   static const String _introKey = 'sos_intro_seen';
   static const String _alertIdKey = 'sos_active_alert_id';
   static const String _alertAtKey = 'sos_active_alert_at';
+  static const String _alertNobodyKey = 'sos_active_alert_nobody';
   static const Duration _activeAlertTtl = Duration(hours: 24);
 
   _SosPhase _phase = _SosPhase.loading;
@@ -81,6 +87,13 @@ class _SosScreenState extends State<SosScreen> {
   bool _practice = false;
   String? _alertId;
   String? _error;
+
+  /// The server's reason when it refused the SOS because the person is in no circle.
+  String? _noCircleReason;
+
+  /// Where the last SOS was sent from, for the text to the emergency contacts.
+  double? _lat;
+  double? _lon;
 
   /// The SOS waiting on this phone (server unreachable), if any.
   QueuedItem? _queuedSos;
@@ -108,9 +121,18 @@ class _SosScreenState extends State<SosScreen> {
 
   /// The server looked at the waiting SOS and refused it for good: never leave the person believing it is
   /// still on its way. Say so and what to do.
-  void _onQueueRejected(QueuedItem item, String reason) {
+  void _onQueueRejected(QueuedItem item, String reason, Object? error) {
     if (item.kind != QueueKind.sos || !mounted) return;
     LocationReporter.stopSosBurst();
+    if (error != null && isNoCircleError(error)) {
+      _placeOf(item);
+      setState(() {
+        _queuedSos = null;
+        _noCircleReason = (error as ApiException).message;
+        _phase = _SosPhase.nobody;
+      });
+      return;
+    }
     setState(() {
       _queuedSos = null;
       _phase = _SosPhase.idle;
@@ -119,16 +141,24 @@ class _SosScreenState extends State<SosScreen> {
     });
   }
 
+  void _placeOf(QueuedItem item) {
+    _lat = (item.meta['lat'] as num?)?.toDouble();
+    _lon = (item.meta['lon'] as num?)?.toDouble();
+  }
+
   /// The queued SOS finally reached the server: carry on as a normal sent SOS.
   void _onQueueDelivered(QueuedItem item, dynamic response) {
     if (item.kind != QueueKind.sos || !mounted) return;
     final String? id = _alertIdFrom(response);
     if (id != null) {
-      unawaited(_storeAlert(id));
+      final bool nobody = nobodyTold(response);
+      _placeOf(item);
+      unawaited(_storeAlert(id, nobody: nobody));
       setState(() {
         _alertId = id;
         _queuedSos = null;
-        _phase = _SosPhase.sent;
+        _noCircleReason = null;
+        _phase = nobody ? _SosPhase.nobody : _SosPhase.sent;
       });
     } else {
       // Delivered as "already notified a moment ago": nothing more to track.
@@ -168,7 +198,7 @@ class _SosScreenState extends State<SosScreen> {
       if (stillActive) {
         setState(() {
           _alertId = storedId;
-          _phase = _SosPhase.sent;
+          _phase = (prefs.getBool(_alertNobodyKey) ?? false) ? _SosPhase.nobody : _SosPhase.sent;
         });
         return;
       }
@@ -209,16 +239,19 @@ class _SosScreenState extends State<SosScreen> {
     await prefs.setBool(_introKey, true);
   }
 
-  Future<void> _storeAlert(String id) async {
+  Future<void> _storeAlert(String id, {required bool nobody}) async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     await prefs.setString(_alertIdKey, id);
     await prefs.setInt(_alertAtKey, DateTime.now().millisecondsSinceEpoch);
+    // Coming back to this SOS must not say "sent" when it reached nobody.
+    await prefs.setBool(_alertNobodyKey, nobody);
   }
 
   Future<void> _clearStoredAlert() async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     await prefs.remove(_alertIdKey);
     await prefs.remove(_alertAtKey);
+    await prefs.remove(_alertNobodyKey);
   }
 
   Future<String?> _storedAlertId() async {
@@ -311,6 +344,7 @@ class _SosScreenState extends State<SosScreen> {
     setState(() {
       _phase = _SosPhase.sending;
       _error = null;
+      _noCircleReason = null;
     });
     try {
       final position = await LocationService.currentPosition();
@@ -319,6 +353,8 @@ class _SosScreenState extends State<SosScreen> {
         body['lat'] = position.latitude;
         body['lon'] = position.longitude;
       }
+      _lat = position?.latitude;
+      _lon = position?.longitude;
       // Private circles: the position is sealed on the phone right away, so it is
       // queued (encrypted) even when the server cannot be reached.
       unawaited(PrivateRuntime.instance.sealAlertPosition('sos', body['lat'] as double?, body['lon'] as double?));
@@ -352,27 +388,38 @@ class _SosScreenState extends State<SosScreen> {
       if (id == null || id.isEmpty) {
         throw const ApiException(500, 'SOS sent, but no alert id came back.');
       }
-      await _storeAlert(id);
+      final bool nobody = nobodyTold(response);
+      await _storeAlert(id, nobody: nobody);
       LocationReporter.startSosBurst();
       if (!mounted) return;
       setState(() {
         _alertId = id;
-        _phase = _SosPhase.sent;
+        _phase = nobody ? _SosPhase.nobody : _SosPhase.sent;
         _practice = false;
       });
     } on SessionExpiredException {
       return;
     } on ApiException catch (e) {
       if (!mounted) return;
+      if (isNoCircleError(e)) {
+        setState(() {
+          _alertId = null;
+          _noCircleReason = e.message;
+          _phase = _SosPhase.nobody;
+          _practice = false;
+        });
+        return;
+      }
       if (e.status == 429) {
         final String? existing = _alertId ?? await _storedAlertId();
         if (!mounted) return;
         if (existing != null && await _alertStillActive(existing)) {
+          final bool nobody = (await SharedPreferences.getInstance()).getBool(_alertNobodyKey) ?? false;
           if (!mounted) return;
           setState(() {
             _alertId = existing;
             _error = _sendErrorMessage(e);
-            _phase = _SosPhase.sent;
+            _phase = nobody ? _SosPhase.nobody : _SosPhase.sent;
           });
           return;
         }
@@ -586,6 +633,22 @@ class _SosScreenState extends State<SosScreen> {
               style: DsPillStyle.tonal,
               onPressed: () => Navigator.of(context).pop(),
             ),
+          ],
+        );
+      case _SosPhase.nobody:
+        return NobodyToldPage(
+          pageTitle: 'SOS',
+          reason: _noCircleReason,
+          lat: _lat,
+          lon: _lon,
+          smsText: 'I need help. This is an SOS from my phone.',
+          dialer: widget.dialer,
+          footer: <Widget>[
+            // Without a circle the server kept no alert, so there is nothing to resolve.
+            if (_alertId != null)
+              DsPillButton(label: 'I\'m safe', style: DsPillStyle.tonal, onPressed: _imSafe)
+            else
+              DsPillButton(label: 'Back', style: DsPillStyle.tonal, onPressed: _reset),
           ],
         );
       case _SosPhase.queued:

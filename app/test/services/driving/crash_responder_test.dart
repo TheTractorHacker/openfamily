@@ -7,12 +7,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _Sender implements CrashAlertSender {
   final List<CrashPending> sent = <CrashPending>[];
   bool fail = false;
+  int? recipients;
 
   @override
-  Future<String?> send(CrashPending crash) async {
+  Future<CrashSent?> send(CrashPending crash) async {
     if (fail) return null;
     sent.add(crash);
-    return 'crash-1';
+    return CrashSent('crash-1', recipients: recipients);
   }
 }
 
@@ -23,6 +24,8 @@ class _Notifier implements CrashNotifier {
   Future<void> showCountdown() async => log.add('countdown');
   @override
   Future<void> showSent() async => log.add('sent');
+  @override
+  Future<void> showNobodyTold() async => log.add('nobody');
   @override
   Future<void> dismiss() async => log.add('dismiss');
 }
@@ -87,6 +90,28 @@ void main() {
     now += 5000;
     await responder.poll();
     expect(sender.sent, hasLength(1));
+  });
+
+  test('a crash alert that reached nobody says so instead of "sent"', () async {
+    sender.recipients = 0;
+    await responder.handle(_signal);
+    now += 30000;
+    await responder.poll();
+    expect(notifier.log.last, 'nobody');
+    expect(notifier.log, isNot(contains('sent')));
+    final CrashPending? c = await CrashPendingStore.load();
+    expect(c!.nobodyTold, isTrue);
+    expect(c.needsScreen(now + const Duration(hours: 23).inMilliseconds), isTrue);
+    expect(c.needsScreen(now + const Duration(hours: 25).inMilliseconds), isFalse);
+  });
+
+  test('a crash alert that reached people keeps the usual notification', () async {
+    sender.recipients = 2;
+    await responder.handle(_signal);
+    now += 30000;
+    await responder.poll();
+    expect(notifier.log.last, 'sent');
+    expect((await CrashPendingStore.load())!.nobodyTold, isFalse);
   });
 
   test("tapping I'm OK cancels: nothing is ever sent", () async {
@@ -157,6 +182,13 @@ void main() {
       expect(b['peak_g'], 7.5);
       expect(b['lat'], 1);
       expect(b['help_requested'], false);
+    });
+
+    test('the answer is read with, without and with a broken count', () {
+      expect(CrashSent.tryParse(<String, dynamic>{'id': 'x', 'recipients': 0})!.recipients, 0);
+      expect(CrashSent.tryParse(<String, dynamic>{'id': 'x'})!.recipients, isNull);
+      expect(CrashSent.tryParse(<String, dynamic>{'id': 'x', 'recipients': 'no'})!.recipients, isNull);
+      expect(CrashSent.tryParse(<String, dynamic>{'recipients': 1}), isNull);
     });
 
     test('json round trip and stale detection', () {

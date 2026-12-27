@@ -1,9 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../services/api_client.dart';
 import '../services/battery_optimization_service.dart';
-import '../services/family_service.dart';
 import '../services/permission_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
@@ -207,35 +208,27 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
     setState(() => _index--);
   }
 
+  /// Decided from the circles, not the family: someone who signed up with a circle invite has no family but did
+  /// join. Only the server's own empty list means "no circle yet"; any failure goes to the map, which has its own
+  /// way to join or create one.
   Future<void> _finish() async {
+    bool noCircle = false;
     try {
-      await FamilyService().fetchFamily();
-      if (!mounted) return;
-      Navigator.of(context).pushAndRemoveUntil(
+      final dynamic circles = await ApiClient.get('/circles');
+      noCircle = circles is List && circles.isEmpty;
+    } on SessionExpiredException {
+      return; // the app root already shows the login screen
+    } catch (_) {}
+    if (!mounted) return;
+    if (noCircle) {
+      unawaited(Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(builder: (_) => const CreateOrJoinCircleScreen()),
+      ));
+    } else {
+      unawaited(Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute<void>(builder: (_) => const AppShell()),
         (route) => false,
-      );
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      if (e.status == 404) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute<void>(
-            builder: (_) => const CreateOrJoinCircleScreen(),
-          ),
-        );
-        return;
-      }
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute<void>(builder: (_) => const AppShell()),
-        (route) => false,
-      );
-    } catch (_) {
-      if (!mounted) return;
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(
-          builder: (_) => const CreateOrJoinCircleScreen(),
-        ),
-      );
+      ));
     }
   }
 

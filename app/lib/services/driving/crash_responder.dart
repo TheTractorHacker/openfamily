@@ -8,9 +8,9 @@ import '../background_credential_store.dart';
 import 'crash_detector.dart';
 import 'crash_pending.dart';
 
-/// Sends the crash alert; returns the server's crash id, or null on failure.
+/// Sends the crash alert; returns the server's answer, or null on failure.
 abstract class CrashAlertSender {
-  Future<String?> send(CrashPending crash);
+  Future<CrashSent?> send(CrashPending crash);
 }
 
 /// What the person sees while the countdown runs (a loud, full-screen
@@ -18,6 +18,9 @@ abstract class CrashAlertSender {
 abstract class CrashNotifier {
   Future<void> showCountdown();
   Future<void> showSent();
+
+  /// The alert went out, but there is nobody who can get it.
+  Future<void> showNobodyTold();
   Future<void> dismiss();
 }
 
@@ -27,7 +30,7 @@ class IngestKeyCrashSender implements CrashAlertSender {
   const IngestKeyCrashSender();
 
   @override
-  Future<String?> send(CrashPending crash) async {
+  Future<CrashSent?> send(CrashPending crash) async {
     final String? base = await BackgroundCredentialStore.readApiBaseUrl();
     final String? device = await BackgroundCredentialStore.readDeviceId();
     final String? key = await BackgroundCredentialStore.readIngestKey();
@@ -47,8 +50,7 @@ class IngestKeyCrashSender implements CrashAlertSender {
           )
           .timeout(const Duration(seconds: 15));
       if (r.statusCode < 200 || r.statusCode >= 300) return null;
-      final Object? j = jsonDecode(r.body);
-      return j is Map && j['id'] is String ? j['id'] as String : null;
+      return CrashSent.tryParse(jsonDecode(r.body));
     } catch (_) {
       return null;
     } finally {
@@ -83,7 +85,7 @@ class LocalCrashNotifier implements CrashNotifier {
     _ready = true;
   }
 
-  Future<void> _show(String title, String body, {required bool urgent}) async {
+  Future<void> _show(String title, String body, {required bool urgent, bool sound = false}) async {
     await _init();
     await _plugin.show(
       id: notificationId,
@@ -101,8 +103,8 @@ class LocalCrashNotifier implements CrashNotifier {
           fullScreenIntent: urgent,
           ongoing: urgent,
           autoCancel: !urgent,
-          playSound: urgent,
-          enableVibration: urgent,
+          playSound: urgent || sound,
+          enableVibration: urgent || sound,
           visibility: NotificationVisibility.public,
         ),
       ),
@@ -123,6 +125,15 @@ class LocalCrashNotifier implements CrashNotifier {
         'Your circle was told about a possible crash. Open the app if it was '
             'a false alarm.',
         urgent: false,
+      );
+
+  @override
+  Future<void> showNobodyTold() => _show(
+        'Nobody was told about the crash',
+        'There is nobody in your circles who can get the alert. Open the app to '
+            'call or text someone. Emergency services were not contacted.',
+        urgent: false,
+        sound: true,
       );
 
   @override
@@ -213,12 +224,12 @@ class CrashResponder {
     _attempts++;
     _lastAttempt = now;
     try {
-      final String? id = await sender.send(c);
-      if (id != null) {
-        await CrashPendingStore.markSent(id);
+      final CrashSent? sent = await sender.send(c);
+      if (sent != null) {
+        await CrashPendingStore.markSent(sent);
         _stop();
         try {
-          await notifier.showSent();
+          await (sent.recipients == 0 ? notifier.showNobodyTold() : notifier.showSent());
         } catch (_) {}
       }
     } catch (_) {

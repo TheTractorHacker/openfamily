@@ -1,9 +1,6 @@
 import 'api_client.dart';
+import 'circle_service.dart';
 
-/// Joins a family by invite code.
-///
-/// Calls POST /family/join, which validates the code against the server's
-/// active invite codes and assigns the caller to the code's family and role.
 /// What an invite says about the circle's server processing, before joining.
 class InvitePreview {
   const InvitePreview({required this.isPrivate, required this.serverAssist, required this.required, required this.defaultServer, this.legacy = false, this.autoApply = false});
@@ -34,11 +31,13 @@ class InvitePreview {
   }
 }
 
+/// How a join ended when the server did not refuse it.
+enum JoinOutcome { joined, alreadyMember }
+
+/// Joins a circle by invite code.
 class JoinService {
   JoinService._();
 
-  /// Attempts to join the family for [code]. Returns true on success, false
-  /// when the code is unknown/invalid/expired/exhausted.
   /// The circle's processing setup for [code], or null when it cannot be read
   /// (unknown code, offline, old server): the caller then shows the generic note.
   static Future<InvitePreview?> preview(String code) async {
@@ -49,12 +48,19 @@ class JoinService {
     }
   }
 
-  static Future<bool> join(String code) async {
+  /// `POST /circles/join`: takes the code of any circle, also when the person already has a family. Throws a
+  /// [CircleException] worded for the user when the join did not happen.
+  static Future<JoinOutcome> join(String code) async {
     try {
-      await ApiClient.joinFamily(code);
-      return true;
-    } on ApiException {
-      return false;
+      await CircleService.instance.joinCircle(code);
+      return JoinOutcome.joined;
+    } on CircleException catch (e) {
+      // The other 409 ("circle limit reached") is a refusal.
+      if (e.status == 409 && e.message.toLowerCase().contains('already a member')) return JoinOutcome.alreadyMember;
+      if (e.status == 400) {
+        throw const CircleException('That code isn\'t valid. Check it and try again.', status: 400);
+      }
+      rethrow;
     }
   }
 }

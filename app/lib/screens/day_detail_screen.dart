@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
+import 'package:latlong2/latlong.dart' hide Circle;
 
 import '../widgets/openfamily_map_layers.dart';
+import '../models/circle.dart';
 import '../models/member.dart';
 import '../services/api_client.dart';
+import '../services/circle_service.dart';
 import '../services/family_service.dart';
 import '../services/history_service.dart';
+import '../services/place_audience.dart';
 import '../services/place_service.dart';
 import '../services/speed_units.dart';
 import '../theme/app_theme.dart';
@@ -141,10 +144,11 @@ class _DayDetailScreenState extends State<DayDetailScreen> {
         lat: visit.position.latitude,
         lon: visit.position.longitude,
         radiusMeters: _saveRadiusMeters,
+        circleId: result.circle?.id,
       );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${result.name} saved for the family')),
+        SnackBar(content: Text('${result.name} saved for ${result.circle?.name ?? 'the family'}')),
       );
       await _load();
     } catch (e) {
@@ -460,9 +464,12 @@ class _TimelineEntry extends StatelessWidget {
 }
 
 class _SavePlaceResult {
-  const _SavePlaceResult({required this.name, required this.type});
+  const _SavePlaceResult({required this.name, required this.type, this.circle});
   final String name;
   final String type;
+
+  /// Null is the whole family.
+  final Circle? circle;
 }
 
 class _SavePlaceDialog extends StatefulWidget {
@@ -478,6 +485,11 @@ class _SavePlaceDialogState extends State<_SavePlaceDialog> {
   late final TextEditingController _name;
   String _type = 'custom';
 
+  /// Null until the circles are known (or when they cannot be loaded).
+  PlaceAudience? _audience;
+  Circle? _circle;
+  bool _circleMissing = false;
+
   static const List<String> _types = <String>[
     'home',
     'work',
@@ -492,7 +504,23 @@ class _SavePlaceDialogState extends State<_SavePlaceDialog> {
     _name = TextEditingController(text: widget.visit.placeName == 'Stopped'
         ? ''
         : widget.visit.placeName);
+    _loadCircles();
   }
+
+  Future<void> _loadCircles() async {
+    try {
+      final PlaceAudience a = PlaceAudience(await CircleService.instance.listCircles());
+      if (!mounted) return;
+      setState(() {
+        _audience = a;
+        _circle = a.preselected;
+      });
+    } catch (_) {
+      // No choice then; the server decides.
+    }
+  }
+
+  bool get _noFamily => _audience?.hasFamily == false && _audience!.circles.isNotEmpty;
 
   @override
   void dispose() {
@@ -505,7 +533,38 @@ class _SavePlaceDialogState extends State<_SavePlaceDialog> {
   void _submit() {
     final String name = _name.text.trim();
     if (name.isEmpty) return;
-    Navigator.of(context).pop(_SavePlaceResult(name: name, type: _type));
+    if (_noFamily && _circle == null) {
+      setState(() => _circleMissing = true);
+      return;
+    }
+    Navigator.of(context).pop(_SavePlaceResult(name: name, type: _type, circle: _circle));
+  }
+
+  Widget _shareWithField() {
+    final Map<String, String> options = <String, String>{
+      if (!_noFamily) '': 'Whole family',
+      for (final Circle c in _audience!.circles) c.id: c.name,
+    };
+    return DsSelectField(
+      key: const ValueKey<String>('share-with'),
+      label: 'Share with',
+      value: _circle?.name ?? options[''] ?? 'Choose a circle',
+      placeholder: _noFamily && _circle == null,
+      helper: _circleMissing ? 'Choose a circle first.' : null,
+      onTap: () async {
+        final String? v = await showDsPicker<String>(
+          context,
+          title: 'Share with',
+          options: options,
+          selected: _circle?.id ?? '',
+        );
+        if (v == null || !mounted) return;
+        setState(() {
+          _circleMissing = false;
+          _circle = v.isEmpty ? null : _audience!.circles.firstWhere((Circle c) => c.id == v);
+        });
+      },
+    );
   }
 
   @override
@@ -519,7 +578,7 @@ class _SavePlaceDialogState extends State<_SavePlaceDialog> {
     );
     final Widget save = DsPillButton(label: 'Save', height: 48, onPressed: _submit);
     return DsDialog(
-      title: 'Save as family place',
+      title: _noFamily ? 'Save as a place' : 'Save as family place',
       titleStyle: inter(18, weight: FontWeight.w700),
       gap: AppSpace.s14,
       insetPadding: const EdgeInsets.all(AppSpace.xxl),
@@ -547,6 +606,7 @@ class _SavePlaceDialogState extends State<_SavePlaceDialog> {
             if (v != null && mounted) setState(() => _type = v);
           },
         ),
+        if (_audience?.circles.isNotEmpty ?? false) _shareWithField(),
         Text(
           'Types: Home, Work, School, Gym, Custom. Saved with a '
           '${UnitPreferenceService.units.value.formatRadius(_saveRadiusMeters)} alert area.',

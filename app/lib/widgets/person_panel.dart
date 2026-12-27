@@ -516,6 +516,19 @@ class _PersonPanelState extends State<PersonPanel> {
         padding: EdgeInsets.all(AppSpace.lg),
         child: Center(child: CircularProgressIndicator()),
       );
+    } else if (isDayRefusal(_dayError)) {
+      final Member m = widget.member;
+      body = Padding(
+        padding: const EdgeInsets.only(top: AppSpace.s10),
+        child: Text(
+          // Someone whose place is on the map does share it; only their day is kept back.
+          m.position == null
+              ? '${m.name} isn’t sharing with you right now.'
+              : '${m.name}’s places and trips aren’t shared with you.',
+          key: const Key('person_today_refused'),
+          style: plain,
+        ),
+      );
     } else if (_dayError != null) {
       body = Padding(
         padding: const EdgeInsets.only(top: AppSpace.sm),
@@ -523,7 +536,10 @@ class _PersonPanelState extends State<PersonPanel> {
       );
     } else {
       final List<_Moment> moments = _moments();
-      if (moments.isEmpty) {
+      final Object? missing = _day?.tripsError ?? _day?.placesError;
+      if (moments.isEmpty && missing != null) {
+        body = const SizedBox.shrink();
+      } else if (moments.isEmpty) {
         body = Padding(
           padding: const EdgeInsets.only(top: AppSpace.s10),
           child: Text('No places or trips yet today.', key: const Key('person_today_empty'), style: plain),
@@ -539,6 +555,21 @@ class _PersonPanelState extends State<PersonPanel> {
               ],
             );
           },
+        );
+      }
+      if (missing != null) {
+        final String missingWords =
+            _day?.tripsError != null ? 'Couldn’t load today’s trips.' : 'Couldn’t load today’s places.';
+        body = Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            body,
+            const SizedBox(height: AppSpace.sm),
+            if (isDayRefusal(missing))
+              Text(missingWords, style: plain)
+            else
+              MapStrip(message: missingWords, actionLabel: 'Retry', onAction: _loadDay),
+          ],
         );
       }
     }

@@ -3,12 +3,14 @@ import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../models/circle.dart';
 import '../services/circle_service.dart';
 import '../services/e2ee/e2ee_app.dart';
 import '../services/invite_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/circle_ds.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/invite_circle_picker.dart';
 
 /// The "Invite" step: "Create invite code" asks the server for a code and
 /// shows it on screen with a Copy button; the share sheet is optional.
@@ -29,7 +31,8 @@ class InviteScreen extends StatefulWidget {
 
   final String? circleName;
 
-  /// The circle to invite to; null is the primary one (the family invite).
+  /// The circle to invite to. Null means the primary one when [circleName] names it; without a name the person's only
+  /// circle is used, or they are asked which one.
   final String? circleId;
   final VoidCallback? onDone;
   final String doneLabel;
@@ -37,8 +40,7 @@ class InviteScreen extends StatefulWidget {
   /// Onboarding step number (5 of 6). Null when reached outside onboarding.
   final int? step;
 
-  /// Creates a code on the server. Defaults to [InviteService.createCode];
-  /// injectable for tests.
+  /// Creates a code on the server. Defaults to [CircleService.createInvite]; injectable for tests.
   final Future<String> Function()? createCode;
 
   /// Opens the share sheet with the message. Defaults to `Share.share`;
@@ -54,6 +56,9 @@ class _InviteScreenState extends State<InviteScreen> {
   bool _creating = false;
   String? _error;
 
+  /// The circle found or chosen when the screen was opened without one.
+  Circle? _circle;
+
   /// Creates the code (once). The code is put on screen before anything else
   /// happens; sharing is a separate, optional step.
   Future<void> _create() async {
@@ -63,11 +68,24 @@ class _InviteScreenState extends State<InviteScreen> {
       _error = null;
     });
     try {
-      final String? circleId = widget.circleId;
-      final String code = await (widget.createCode ??
-          (circleId == null
-              ? InviteService.createCode
-              : () async => (await CircleService.instance.createInvite(circleId)).code))();
+      final Future<String> Function()? createCode = widget.createCode;
+      final String code;
+      if (createCode != null) {
+        code = await createCode();
+      } else {
+        String? circleId = widget.circleId ?? _circle?.id;
+        if (circleId == null) {
+          final Circle? chosen = await chooseInviteCircle(context, primary: widget.circleName != null);
+          if (!mounted) return;
+          if (chosen == null) {
+            setState(() => _creating = false);
+            return;
+          }
+          _circle = chosen;
+          circleId = chosen.id;
+        }
+        code = (await CircleService.instance.createInvite(circleId)).code;
+      }
       // Production path only: carry my key fingerprint in the link/QR.
       if (widget.createCode == null) {
         InviteService.inviterFingerprint = await InviteAnchor.myFingerprint();
@@ -81,7 +99,7 @@ class _InviteScreenState extends State<InviteScreen> {
       if (!mounted) return;
       setState(() {
         _creating = false;
-        _error = e is CircleException ? 'Could not create an invite code: ${e.message}' : describeInviteError(e);
+        _error = describeInviteError(e);
       });
     }
   }
@@ -131,12 +149,13 @@ class _InviteScreenState extends State<InviteScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final String circle = widget.circleName ?? 'your circle';
+    final String? name = widget.circleName ?? _circle?.name;
+    final String circle = name ?? 'your circle';
     final String? code = _code;
     // Outside a flow the back button is the way out; inside one, [onDone] goes to the next step.
     final bool showDone = widget.onDone != null || widget.step != null;
     return DsScreen(
-      title: widget.circleName == null ? 'Invite' : 'Invite to $circle',
+      title: name == null ? 'Invite' : 'Invite to $circle',
       step: widget.step,
       totalSteps: widget.step == null ? null : 6,
       gap: AppSpace.lg,

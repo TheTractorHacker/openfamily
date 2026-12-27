@@ -16,6 +16,8 @@ export interface ApiPlaceRow {
   lon: number;
   radius_meters?: number | null;
   address?: string | null;
+  circle_id?: string | null;
+  circle_name?: string | null;
 }
 
 /** Converts one backend row; `familyName` fills in when the row has none (the family-scoped endpoint). */
@@ -31,6 +33,14 @@ export function placeFromApi(p: ApiPlaceRow, familyName = ""): Place {
     radiusMeters: p.radius_meters ?? null,
     address: p.address ?? "",
   };
+}
+
+/** GET /family/places for someone without a family: the places belong to circles. */
+export function circlePlacesFromApi(rows: unknown): Place[] {
+  if (!Array.isArray(rows)) return [];
+  return placesFromApi(
+    (rows as ApiPlaceRow[]).map((r) => ({ ...r, family_id: r.circle_id ?? "", family_name: r.circle_name ?? "" })),
+  );
 }
 
 /** Maps a list response, dropping rows without a usable position so one bad row cannot break the map. */

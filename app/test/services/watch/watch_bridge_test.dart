@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:openfamily/models/member.dart';
+import 'package:openfamily/services/alert_reach.dart';
+import 'package:openfamily/services/api_client.dart';
 import 'package:openfamily/services/watch/watch_bridge.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -168,6 +170,20 @@ void main() {
     expect(b.link.value.connected, true);
     expect(t.published.length, 1);
     expect(lastPublished()['signedIn'], true);
+  });
+
+  test('an SOS that told nobody comes back to the watch as not done, with what to do', () async {
+    for (final (Object error, String words) in <(Object, String)>[
+      (const NobodyToldException(), 'Nobody was told.'),
+      (const ApiException(409, 'you are in no circle', code: 'no_circle'), 'You are in no circle.'),
+    ]) {
+      await make();
+      a.failWith = error;
+      await t.onCommand!(command('sos'));
+      await settle();
+      expect(jsonEncode(lastPublished()), allOf(contains(words), contains('Call or text someone from your phone.')));
+      b.disposeForTest();
+    }
   });
 
   test('nothing is read or published when no watch is connected', () async {

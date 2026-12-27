@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/place.dart';
-import '../services/family_service.dart';
+import '../services/circle_service.dart';
 import '../services/geofence_service.dart';
 import '../services/place_service.dart';
 import '../theme/app_theme.dart';
@@ -213,7 +213,7 @@ class _AddLocationsScreenState extends State<AddLocationsScreen> {
     ];
     var failed = false;
     String? callerUserId;
-    var familyFetched = false;
+    var idAsked = false;
     for (final Place place in all) {
       if (_createdPlaceIds.contains(place.id)) continue;
       try {
@@ -228,13 +228,14 @@ class _AddLocationsScreenState extends State<AddLocationsScreen> {
         );
         _createdPlaceIds.add(place.id);
         if (place.alertsOn) {
-          if (!familyFetched) {
+          if (!idAsked) {
+            // From the account, not the family: people who joined a circle by invite have no family.
             try {
-              callerUserId = (await FamilyService().fetchFamily()).userId;
+              callerUserId = await CircleService.instance.myUserId();
             } catch (_) {
               callerUserId = null;
             }
-            familyFetched = true;
+            idAsked = true;
           }
           if (callerUserId != null && callerUserId.isNotEmpty) {
             try {

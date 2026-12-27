@@ -208,9 +208,10 @@ class OfflineQueue {
       <void Function(QueuedItem, dynamic)>[];
 
   /// Called when the server refused a queued item for good, with the reason in plain words. An SOS
-  /// screen uses it to say "SOS not sent" instead of waiting for a delivery that will never come.
-  final List<void Function(QueuedItem item, String reason)> onRejected =
-      <void Function(QueuedItem, String)>[];
+  /// screen uses it to say "SOS not sent" instead of waiting for a delivery that will never come. The error itself
+  /// comes along for refusals with a page of their own.
+  final List<void Function(QueuedItem item, String reason, Object? error)> onRejected =
+      <void Function(QueuedItem, String, Object?)>[];
 
   Object? _lastError;
 
@@ -373,9 +374,9 @@ class OfflineQueue {
               }
             }
             await _save(l);
-            for (final void Function(QueuedItem, String) f in List<void Function(QueuedItem, String)>.of(onRejected)) {
+            for (final void Function(QueuedItem, String, Object?) f in List<void Function(QueuedItem, String, Object?)>.of(onRejected)) {
               try {
-                f(next, reason);
+                f(next, reason, err);
               } catch (_) {}
             }
           });

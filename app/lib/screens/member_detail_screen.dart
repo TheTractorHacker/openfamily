@@ -115,6 +115,8 @@ class _MemberDetailScreenState extends State<MemberDetailScreen> {
       if (!mounted) return;
       setState(() {
         _day = d;
+        // This page lists trips only, so without them there is nothing to show.
+        _error = d.tripsError;
         _loading = false;
       });
     } catch (e) {
@@ -373,7 +375,10 @@ class _Timeline extends StatelessWidget {
       );
     }
     if (error != null) {
-      final String message = error is TripsException
+      final bool refused = isDayRefusal(error);
+      final String message = refused
+          ? 'This person isn’t sharing their day with you.'
+          : error is TripsException
           ? (error as TripsException).message
           : error is ApiException
               ? (error as ApiException).message
@@ -383,7 +388,7 @@ class _Timeline extends StatelessWidget {
         child: DsErrorState(
           title: 'Couldn\'t load today',
           message: message,
-          onRetry: onRetry,
+          onRetry: refused ? null : onRetry,
         ),
       );
     }

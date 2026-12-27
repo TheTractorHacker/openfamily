@@ -27,7 +27,7 @@ Widget _app({
   List<Map<String, dynamic>>? sent,
   ThemeData? theme,
   double scale = 1,
-  Future<String?> Function(Map<String, dynamic>)? send,
+  Future<Object?> Function(Map<String, dynamic>)? send,
 }) {
   return MaterialApp(
     theme: theme,

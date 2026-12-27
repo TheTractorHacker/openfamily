@@ -6,6 +6,7 @@ import 'package:latlong2/latlong.dart';
 import '../models/alert.dart';
 import '../services/speed_units.dart';
 import '../models/place.dart';
+import '../services/alert_reach.dart';
 import '../services/alert_service.dart';
 import '../services/api_client.dart';
 import '../services/e2ee/private_runtime.dart';
@@ -14,6 +15,7 @@ import '../services/location_service.dart';
 import '../services/place_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
+import '../widgets/nobody_told.dart';
 import '../widgets/safety_kit.dart';
 
 /// Places farther than this are hidden unless nothing is closer.
@@ -64,8 +66,8 @@ class CheckInScreen extends StatefulWidget {
   final Future<List<Place>> Function()? loadPlaces;
   final Future<LatLng?> Function()? loadPosition;
 
-  /// Sends the check-in body and returns the alert id (or null).
-  final Future<String?> Function(Map<String, dynamic> body)? send;
+  /// Sends the check-in body and returns the server's answer.
+  final Future<Object?> Function(Map<String, dynamic> body)? send;
 
   @override
   State<CheckInScreen> createState() => _CheckInScreenState();
@@ -75,6 +77,11 @@ class _CheckInScreenState extends State<CheckInScreen> {
   final TextEditingController _note = TextEditingController();
   bool _sent = false;
   String? _alertId;
+
+  /// Nobody can get this check-in; [_noCircleReason] is the server's sentence when it refused it for that.
+  bool _nobody = false;
+  String? _noCircleReason;
+  Map<String, dynamic> _body = const <String, dynamic>{};
   bool _sending = false;
   String? _error;
   bool _loading = true;
@@ -147,34 +154,34 @@ class _CheckInScreenState extends State<CheckInScreen> {
         body['lat'] = lat;
         body['lon'] = lon;
       }
+      _body = body;
+      final Object? response;
       if (widget.send != null) {
-        _alertId = await widget.send!(body);
+        response = await widget.send!(body);
       } else {
-        final dynamic response =
-            await ApiClient.post('/alerts/check-in', body: body);
+        response = await ApiClient.post('/alerts/check-in', body: body);
         unawaited(PrivateRuntime.instance.sealAlertPosition('checkin', body['lat'] as double?, body['lon'] as double?, note: body['note'] as String?));
-        if (response is Map && response['id'] is String) {
-          _alertId = response['id'] as String;
-        }
       }
+      if (response is Map && response['id'] is String) _alertId = response['id'] as String;
       if (!mounted) return;
-      HapticFeedback.mediumImpact();
+      final bool nobody = nobodyTold(response);
+      if (!nobody) HapticFeedback.mediumImpact();
       setState(() {
+        _nobody = nobody;
         _sent = true;
         _sending = false;
       });
     } on SessionExpiredException {
       return;
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _sending = false;
-        _error = 'Not sent. ${alertErrorMessage(e)}';
-      });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _sending = false;
+        if (isNoCircleError(e)) {
+          _nobody = true;
+          _noCircleReason = (e as ApiException).message;
+          return;
+        }
         _error = 'Not sent. ${alertErrorMessage(e)}';
       });
     }
@@ -182,6 +189,18 @@ class _CheckInScreenState extends State<CheckInScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_nobody) {
+      return NobodyToldPage(
+        pageTitle: 'Check in',
+        reason: _noCircleReason,
+        lat: _body['lat'] as double?,
+        lon: _body['lon'] as double?,
+        smsText: 'Checking in: ${_body['note']}.',
+        footer: <Widget>[
+          DsPillButton(label: 'Done', style: DsPillStyle.tonal, onPressed: () => Navigator.of(context).pop()),
+        ],
+      );
+    }
     if (_sent && _alertId != null) {
       return AlertStatusBody(
         pageTitle: 'Check in',

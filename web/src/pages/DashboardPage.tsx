@@ -6,10 +6,10 @@
 // use — never the admin API.
 
 import React from 'react'
-import { getMyFamily, listAllMembers, listFamilies, listMyFamilyMembers } from '../lib/api'
+import { getMyGroups, listAllMembers, listFamilies, listMyFamilyMembers } from '../lib/api'
+import { groupsLabel } from '../lib/myGroups'
 import { useAsync } from '../lib/useAsync'
 import { useMe } from '../lib/me'
-import type { Family, MyFamily } from '../lib/types'
 import { MapArea } from '../components/MapArea'
 import { Badge, Card, EmptyState, Spinner, Button } from '../components/primitives'
 import './pages.css'
@@ -21,9 +21,9 @@ export function DashboardPage() {
   const { isPlatformAdmin, loading: meLoading } = useMe()
 
   // Platform admins read the server-wide admin API; regular users read their
-  // own family, exactly like the app's map screen.
+  // own family, or their circles when they have no family, like the app's map screen.
   const families = useAsync(
-    () => (isPlatformAdmin ? listFamilies() : getMyFamily().then(familyToList)),
+    () => (isPlatformAdmin ? listFamilies() : getMyGroups().then((mine) => mine.groups)),
     [isPlatformAdmin],
   )
   const members = useAsync(
@@ -31,10 +31,7 @@ export function DashboardPage() {
     [isPlatformAdmin],
   )
 
-  const familyName =
-    !isPlatformAdmin && families.data && families.data.length > 0
-      ? families.data[0]!.name
-      : null
+  const groupName = isPlatformAdmin ? null : groupsLabel(families.data ?? [])
   const totalFamilies = families.data?.length ?? 0
   const totalMembers = members.data?.length ?? 0
   const online = React.useMemo(() => {
@@ -83,7 +80,7 @@ export function DashboardPage() {
           {isPlatformAdmin ? (
             <StatCard label="Groups" value={loading ? null : totalFamilies} />
           ) : (
-            <StatCard label="Your circle" value={loading ? null : familyName ?? '—'} />
+            <StatCard label={totalFamilies > 1 ? 'Your circles' : 'Your circle'} value={loading ? null : groupName ?? '—'} />
           )}
           <StatCard label="Members" value={loading ? null : totalMembers} />
           <StatCard
@@ -126,11 +123,6 @@ export function DashboardPage() {
       {isPlatformAdmin && <ServerProcessingPanel />}
     </div>
   )
-}
-
-/** Wraps GET /family (404 when familyless) into the list shape the strip expects. */
-function familyToList(family: MyFamily): Family[] {
-  return [{ id: family.id, name: family.name, created_at: family.created_at, member_count: 0 }]
 }
 
 function navigateToFamilies(): void {

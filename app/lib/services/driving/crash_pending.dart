@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../alert_reach.dart';
+
 /// Where a probable crash is in its life cycle.
 enum CrashPhase {
   /// The "Are you OK?" countdown is running.
@@ -15,6 +17,21 @@ enum CrashPhase {
 
   /// The user said they are fine before the countdown ended. Nothing was sent.
   cancelled,
+}
+
+/// The server's answer to a crash alert.
+class CrashSent {
+  const CrashSent(this.id, {this.recipients});
+
+  /// Null when [response] is not an accepted alert.
+  static CrashSent? tryParse(Object? response) => response is Map && response['id'] is String
+      ? CrashSent(response['id'] as String, recipients: alertRecipients(response))
+      : null;
+
+  final String id;
+
+  /// See [CrashPending.recipients].
+  final int? recipients;
 }
 
 /// A probable crash waiting for the user's answer. Shared between the
@@ -32,12 +49,16 @@ class CrashPending {
     this.helpRequested = false,
     this.cancelled = false,
     this.sentId,
+    this.recipients,
   });
 
   static const Duration countdown = Duration(seconds: 30);
 
   /// Pending records older than this are ignored (stale state after a restart).
   static const Duration staleAfter = Duration(minutes: 10);
+
+  /// How long an alert that reached nobody is still shown when the app is opened.
+  static const Duration nobodyToldAfter = Duration(hours: 24);
 
   factory CrashPending.start({
     required int occurredAtMs,
@@ -72,7 +93,13 @@ class CrashPending {
   /// Server id of the stored crash report, once the alert went out.
   final String? sentId;
 
-  CrashPending copyWith({bool? helpRequested, bool? cancelled, String? sentId}) =>
+  /// How many people the server could tell; null when it did not say (older server).
+  final int? recipients;
+
+  /// The alert went out and there was nobody to tell.
+  bool get nobodyTold => sentId != null && recipients == 0;
+
+  CrashPending copyWith({bool? helpRequested, bool? cancelled, String? sentId, int? recipients}) =>
       CrashPending(
         occurredAtMs: occurredAtMs,
         deadlineMs: deadlineMs,
@@ -84,6 +111,7 @@ class CrashPending {
         helpRequested: helpRequested ?? this.helpRequested,
         cancelled: cancelled ?? this.cancelled,
         sentId: sentId ?? this.sentId,
+        recipients: recipients ?? this.recipients,
       );
 
   CrashPhase phase(int nowMs) {
@@ -105,6 +133,10 @@ class CrashPending {
       !cancelled &&
       nowMs - occurredAtMs < staleAfter.inMilliseconds &&
       sentId == null;
+
+  /// True while the screen has something to say: [isLive], or an alert that reached nobody and was not closed yet.
+  bool needsScreen(int nowMs) =>
+      isLive(nowMs) || (!cancelled && nobodyTold && nowMs - occurredAtMs < nobodyToldAfter.inMilliseconds);
 
   /// Body of `POST /crash-alerts`.
   Map<String, dynamic> toRequestBody() => <String, dynamic>{
@@ -130,6 +162,7 @@ class CrashPending {
         'h': helpRequested,
         'c': cancelled,
         if (sentId != null) 's': sentId,
+        if (recipients != null) 'n': recipients,
       };
 
   static CrashPending? fromJson(Object? raw) {
@@ -148,6 +181,7 @@ class CrashPending {
       helpRequested: raw['h'] == true,
       cancelled: raw['c'] == true,
       sentId: raw['s'] is String ? raw['s'] as String : null,
+      recipients: raw['n'] is num ? (raw['n'] as num).toInt() : null,
     );
   }
 }
@@ -198,9 +232,9 @@ class CrashPendingStore {
     return next;
   }
 
-  static Future<void> markSent(String id) async {
+  static Future<void> markSent(CrashSent sent) async {
     final CrashPending? c = await load();
     if (c == null || c.cancelled) return;
-    await save(c.copyWith(sentId: id));
+    await save(c.copyWith(sentId: sent.id, recipients: sent.recipients));
   }
 }
