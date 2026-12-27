@@ -675,8 +675,8 @@ documented in [docs/integrations/home-assistant.md](docs/integrations/home-assis
 | DELETE | `/api/profile/avatar` | Remove profile image |
 | GET | `/family/members/{id}/avatar` | Private image of yourself or someone in one of your circles |
 | GET | `/family/members/{id}/history?from&to` | One day of trail + visits |
-| GET | `/trips?user_id&from&to&limit` | Trips (movement legs) that started in the range, newest first. `user_id` defaults to you; another member only if in your family. Default last 7 days, max 31 days, limit 100 (max 500) |
-| GET | `/trips/{id}?max_points` | One trip plus a downsampled `route` (default 300 points, max 1000). Another family's trip returns 404 |
+| GET | `/trips?user_id&from&to&limit` | Trips (movement legs) that started in the range, newest first. `user_id` defaults to you; another member only through a circle in which they share their location with you, from the moment you joined it. Default last 7 days, max 31 days, limit 100 (max 500) |
+| GET | `/trips/{id}?max_points` | One trip plus a downsampled `route` (default 300 points, max 1000). A trip you may not see returns 404 |
 | GET | `/trips/summary?user_id&period&date&tz&speed_threshold_mps` | Driving report for a `day`, `week` (Mon-Sun) or `month`: trip count, distance, drive time, max/avg speed, speed events above the threshold (default 31.3 m/s), stops between trips |
 | GET | `/trips/report?period&start&utc_offset_minutes&circle_id` | Family driving report for a `week` (Mon-Sun, default) or `month`: drives, distance, top speed and speeding / hard-brake / rapid-acceleration event counts per member and in total, with the previous period for trends, plus a zero-filled per-day breakdown (`days`) and the 10 newest drives (`recent_trips`). Needs a shared circle and the member sharing location. See [docs/driving.md](docs/driving.md) |
 | GET | `/trips/{id}/events` | Driving events of one trip (404 for outsiders and when the member does not share location). `GET /trips/{id}` also returns `events` |

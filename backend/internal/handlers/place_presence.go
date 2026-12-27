@@ -14,7 +14,9 @@ import (
 // "left". Users with no events, or whose place was deleted, are omitted.
 //
 // Only places viewerID may read count (placeReadableSQL), so a family's place
-// names never reach a circle member outside that family.
+// names never reach a circle member outside that family. The subject must still
+// be in the family too: its geofences stop being evaluated for someone who left,
+// so their last event there would stay "at" forever.
 func (s *Server) placePresence(ctx context.Context, viewerID string, userIDs []string) (map[string]*models.PlacePresence, error) {
 	out := map[string]*models.PlacePresence{}
 	if len(userIDs) == 0 {
@@ -31,7 +33,8 @@ func (s *Server) placePresence(ctx context.Context, viewerID string, userIDs []s
 				WHERE user_id = ANY($1::uuid[]) AND place_id IS NOT NULL
 				ORDER BY user_id, geofence_id, ts DESC
 			) l
-			JOIN places p ON p.id = l.place_id AND p.circle_id IS NULL AND `+placeReadableSQL("p", "$2::uuid")+`
+			JOIN users su ON su.id = l.user_id
+			JOIN places p ON p.id = l.place_id AND p.circle_id IS NULL AND p.family_id = su.family_id AND `+placeReadableSQL("p", "$2::uuid")+`
 		) x
 		ORDER BY user_id, (state = 'at') DESC, ts DESC`, userIDs, viewerID)
 	if err != nil {

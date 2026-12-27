@@ -301,7 +301,8 @@ type haPresenceRow struct {
 // returned per user as candidates ("at" first, then most recent) so the caller
 // can keep only places belonging to a circle in which the member shares. Only
 // places the token's owner may read count: a family-wide place stays inside
-// its family even when the token covers the family's circle.
+// its family even when the token covers the family's circle, and says nothing
+// about a member who has left that family (see placePresence).
 func (s *Server) haPresence(ctx context.Context, ownerID string, userIDs, circleIDs []string) (map[string][]haPresenceRow, error) {
 	out := map[string][]haPresenceRow{}
 	if len(userIDs) == 0 {
@@ -316,7 +317,9 @@ func (s *Server) haPresence(ctx context.Context, ownerID string, userIDs, circle
 			WHERE user_id = ANY($1::uuid[]) AND place_id IS NOT NULL
 			ORDER BY user_id, geofence_id, ts DESC
 		) l
+		JOIN users su ON su.id = l.user_id
 		JOIN places p ON p.id = l.place_id AND COALESCE(p.circle_id, p.family_id) = ANY($2::uuid[])
+		  AND (p.circle_id IS NOT NULL OR p.family_id = su.family_id)
 		  AND `+placeReadableSQL("p", "$3::uuid")+`
 		ORDER BY l.user_id, (l.event_type = 'enter') DESC, l.ts DESC`, userIDs, circleIDs, ownerID)
 	if err != nil {

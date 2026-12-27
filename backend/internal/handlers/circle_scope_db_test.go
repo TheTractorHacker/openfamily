@@ -342,6 +342,32 @@ func TestLivePlaceNamesStayInTheFamily(t *testing.T) {
 	}
 }
 
+// Somebody who left the family is no longer tracked at its places, so relatives
+// they still share a circle with must not see them "at" one for ever.
+func TestFamilyPlacePresenceEndsWhenTheMemberLeavesTheFamily(t *testing.T) {
+	e := newHAEnv(t)
+	fam := e.scopeFamily("B", "C")
+	e.familyPlace(fam, "SecretSpot", "B")
+	tok, _ := e.mint("C", []string{fam}, "presence")
+	seen := func() (list, ha bool) {
+		_, _, raw := e.do("C", "GET", "/family/members?circle_id="+fam, nil)
+		_, _, hraw := e.get(tok, "/integrations/ha/v1/members")
+		if !strings.Contains(string(raw), "UserB") || !strings.Contains(hraw, "UserB") {
+			t.Fatalf("B is not listed: %s %s", raw, hraw)
+		}
+		return strings.Contains(string(raw), "SecretSpot"), strings.Contains(hraw, "SecretSpot")
+	}
+	if list, ha := seen(); !list || !ha {
+		t.Fatalf("while in the family: list %v, HA %v", list, ha)
+	}
+	e.exec(`UPDATE users SET family_id = NULL WHERE id = $1`, e.ids["B"])
+	e.exec(`DELETE FROM circle_members WHERE circle_id = $1 AND user_id = $2`, fam, e.ids["B"])
+	e.addMember(fam, "B") // back in the circle by invite, not in the family
+	if list, ha := seen(); list || ha {
+		t.Fatalf("after leaving the family: list %v, HA %v", list, ha)
+	}
+}
+
 func TestAvatarFollowsCircles(t *testing.T) {
 	e := newCircleEnv(t)
 	e.srv.AuthLimit = sms.NewLimiter()
