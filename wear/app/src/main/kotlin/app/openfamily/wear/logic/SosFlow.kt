@@ -10,6 +10,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
+/** Keeps an SOS that is not settled beyond the end of the process, which the system can end at any time. */
+interface SosMemory {
+    /** What was left open: [CommandStatus.NotSent] or [CommandStatus.NoAnswer]; null when nothing was. */
+    fun read(): CommandStatus?
+
+    /** null: nothing is open. */
+    fun write(open: CommandStatus?)
+
+    object None : SosMemory {
+        override fun read(): CommandStatus? = null
+        override fun write(open: CommandStatus?) = Unit
+    }
+}
+
 /**
  * The SOS from the hold to the phone's answer. It lives in the process, not in a screen, because a screen that is
  * stopped or drawn anew must neither hold an SOS back nor lose it:
@@ -19,7 +33,7 @@ import kotlinx.coroutines.launch
  * - An SOS is never sent late. If the watch slept through the countdown, nothing is sent and the screen says so
  *   ([SosState.Phase.Interrupted]).
  * - An SOS that did not go out, or may not have, is never forgotten silently: [alarm] is called, and the result stays
- *   until the wearer has answered it.
+ *   until the wearer has answered it, also in a later process ([memory]).
  *
  * Call it from one thread ([scope]'s).
  */
@@ -32,6 +46,7 @@ class SosFlow(
     private val stayAwake: (Boolean) -> Unit = {},
     /** The SOS ended in anything but "sent"; the wearer may not be looking. */
     private val alarm: () -> Unit = {},
+    private val memory: SosMemory = SosMemory.None,
 ) {
     private val _state = MutableStateFlow(SosState())
     val state: StateFlow<SosState> = _state.asStateFlow()
@@ -46,6 +61,24 @@ class SosFlow(
 
     private var countdown: Job? = null
     private var lateYes: Job? = null
+
+    init {
+        memory.read()?.let {
+            commands.restore(Slot.Sos, it)
+            _state.value = SosState(SosState.Phase.Sending, SosState.HOLD_MS, 0)
+        }
+        // Written as it changes, so that a late yes also closes it. On its way counts as not known.
+        scope.launch {
+            commands.status(Slot.Sos).collect {
+                when (it) {
+                    is CommandStatus.Sending -> memory.write(CommandStatus.NoAnswer(Commands.Cmd.Sos))
+                    is CommandStatus.NotSent, is CommandStatus.NoAnswer -> memory.write(it)
+                    is CommandStatus.Sent -> memory.write(null)
+                    CommandStatus.Idle -> Unit
+                }
+            }
+        }
+    }
 
     /** The finger is down for another [dtMs]; returns the new state. */
     fun hold(dtMs: Long): SosState {
@@ -67,6 +100,8 @@ class SosFlow(
 
     private fun startCountdown() {
         stayAwake(true)
+        // A process that ends during the countdown sends nothing: the next one has to say so.
+        memory.write(CommandStatus.NotSent(Commands.Cmd.Sos, CUT_OFF))
         val start = clock()
         countdown = scope.launch {
             var tick = 1
@@ -98,6 +133,7 @@ class SosFlow(
     private fun stopCountdown() {
         if (_state.value.phase != SosState.Phase.Countdown) return
         countdown?.cancel()
+        memory.write(null)
         stayAwake(false)
     }
 
@@ -115,6 +151,7 @@ class SosFlow(
     /** The result was read. */
     fun done() {
         commands.dismiss(Slot.Sos)
+        memory.write(null)
         _state.value = SosState()
     }
 
@@ -131,5 +168,6 @@ class SosFlow(
     companion object {
         /** A tick that comes later than this means that the watch slept. */
         const val MAX_LATE_MS = 3_000L
+        const val CUT_OFF = "The countdown was cut off."
     }
 }

@@ -194,6 +194,13 @@ class CommandTracker(
         }
     }
 
+    /** Shows [status] again: a result from an earlier process that was never answered. Its attempts ended with it. */
+    fun restore(slot: Slot, status: CommandStatus) {
+        val e = entries.getValue(slot)
+        e.shown = true
+        e.status.value = status
+    }
+
     /** The user has seen the result. An SOS and an "I'm OK" keep their attempts, so that a retry knows about them. */
     fun dismiss(slot: Slot) {
         val e = entries.getValue(slot)
@@ -210,7 +217,7 @@ class CommandTracker(
     fun resume(slot: Slot): Boolean {
         val e = entries.getValue(slot)
         val at = e.run.lastOrNull()?.atMs
-        if (e.shown && at != null && (e.status.value !is CommandStatus.Sent || clock() - at < RESUME_MS)) return true
+        if (e.shown && (e.status.value !is CommandStatus.Sent || at != null && clock() - at < RESUME_MS)) return true
         dismiss(slot)
         return false
     }

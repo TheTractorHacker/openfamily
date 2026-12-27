@@ -8,9 +8,13 @@ import app.openfamily.wear.logic.CommandTracker.Slot
 import app.openfamily.wear.logic.Commands
 import app.openfamily.wear.logic.Commands.Cmd
 import app.openfamily.wear.logic.SosFlow
+import app.openfamily.wear.logic.SosMemory
 import app.openfamily.wear.logic.SosState
 import app.openfamily.wear.logic.SosState.Phase
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -33,8 +37,27 @@ class SosFlowTest {
         val log = AnswerLog()
         val sent = mutableListOf<Commands.Built>()
         private val now = { 1_000_000L + test.testScheduler.currentTime + slept }
-        val tracker = CommandTracker(test.backgroundScope, log.answers, now) { sent += it; phones }
-        val flow = SosFlow(test.backgroundScope, tracker, now, { awake = it }, { alarms++ })
+        /** Everything that ends with the process. */
+        private var process = newProcess()
+        private fun newProcess() = CoroutineScope(test.backgroundScope.coroutineContext + Job(test.backgroundScope.coroutineContext[Job]))
+        var tracker = CommandTracker(process, log.answers, now) { sent += it; phones }
+            private set
+        /** What the watch has stored; it outlives the process. */
+        var stored: CommandStatus? = null
+        private val memory = object : SosMemory {
+            override fun read() = stored
+            override fun write(open: CommandStatus?) { stored = open }
+        }
+        var flow = SosFlow(process, tracker, now, { awake = it }, { alarms++ }, memory)
+            private set
+
+        /** The system ended the process: all that is left is what was stored. */
+        fun restart() {
+            process.cancel()
+            process = newProcess()
+            tracker = CommandTracker(process, log.answers, now) { sent += it; phones }
+            flow = SosFlow(process, tracker, now, { awake = it }, { alarms++ }, memory)
+        }
 
         val phase get() = flow.state.value.phase
         val status get() = tracker.status(Slot.Sos).value
@@ -199,5 +222,51 @@ class SosFlowTest {
         w.pass(60_000)
         assertEquals(0, w.alarms)
         assertFalse(w.flow.unsettled)
+    }
+
+    @Test fun aFailedSosOutlivesTheProcessUntilItIsAnswered() = watch { w ->
+        for (phones in listOf(0, 1)) {
+            w.phones = phones
+            w.arm()
+            w.pass(5_100 + CommandTracker.ANSWER_TIMEOUT_MS)
+            val failed = w.status
+            w.slept += 3_600_000
+            w.restart()
+            w.flow.opened()
+            assertTrue(w.flow.unsettled)
+            assertEquals(Phase.Sending, w.phase)
+            assertEquals(failed, w.status)
+            w.flow.retry()
+            w.restart()
+            assertFalse(w.flow.unsettled)
+            assertEquals(Phase.Idle, w.phase)
+        }
+    }
+
+    @Test fun aProcessThatEndsDuringAnSosSaysSo() = watch { w ->
+        w.arm()
+        w.pass(2_000)
+        w.restart()
+        w.pass(60_000)
+        assertEquals("nothing is sent late", 0, w.sent.size)
+        assertEquals(CommandStatus.NotSent(Cmd.Sos, SosFlow.CUT_OFF), w.status)
+        w.flow.done()
+        w.arm()
+        w.pass(5_100)
+        w.restart()
+        assertEquals(CommandStatus.NoAnswer(Cmd.Sos), w.status)
+    }
+
+    @Test fun aSentOrCancelledSosIsNotKept() = watch { w ->
+        w.arm()
+        w.flow.cancel()
+        w.restart()
+        assertEquals(Phase.Idle, w.phase)
+        w.arm()
+        w.pass(5_100 + CommandTracker.ANSWER_TIMEOUT_MS)
+        w.answer(0)
+        w.restart()
+        assertFalse(w.flow.unsettled)
+        assertEquals(CommandStatus.Idle, w.status)
     }
 }

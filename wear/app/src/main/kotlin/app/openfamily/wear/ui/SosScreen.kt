@@ -45,6 +45,7 @@ import app.openfamily.wear.WearViewModel
 import app.openfamily.wear.logic.CommandStatus
 import app.openfamily.wear.logic.CommandTracker.Slot
 import app.openfamily.wear.logic.Commands
+import app.openfamily.wear.logic.SosFlow
 import app.openfamily.wear.logic.SosState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -108,7 +109,7 @@ fun SosContent(
 ) {
     when (phase) {
         SosState.Phase.Sending -> SosResult(status, onRetry, onDone)
-        SosState.Phase.Interrupted -> SosResult(CommandStatus.NotSent(Commands.Cmd.Sos, "The countdown was cut off."), onRetry, onDone)
+        SosState.Phase.Interrupted -> SosResult(CommandStatus.NotSent(Commands.Cmd.Sos, SosFlow.CUT_OFF), onRetry, onDone)
         SosState.Phase.Countdown -> WatchPage {
             ScreenTitle("Sending SOS in", Modifier.at(25.dp), style = watchText(12.sp, FontWeight.SemiBold))
             RoundButton("$secondsLeft", if (secondsLeft == 1) "1 second left" else "$secondsLeft seconds left", Modifier.at(49.dp, gap = 9.dp, shrinkTo = 56.dp), size = 66.dp, textSize = 42.dp, live = true)
