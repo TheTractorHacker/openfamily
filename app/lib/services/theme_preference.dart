@@ -29,11 +29,11 @@ extension ThemePreferenceX on ThemePreference {
     switch (raw) {
       case 'light':
         return ThemePreference.light;
-      case 'dark':
-        return ThemePreference.dark;
       case 'system':
-      default:
         return ThemePreference.system;
+      case 'dark':
+      default:
+        return ThemePreference.dark;
     }
   }
 }
@@ -44,9 +44,10 @@ class ThemePreferenceService {
 
   static const String _key = 'theme_preference';
 
-  /// Live value. Missing keys mean [ThemePreference.system].
+  /// Live value. Missing keys mean [ThemePreference.dark]: the screens were designed dark, and following a phone set
+  /// to light showed a white app. Light and System are one tap away in Settings.
   static final ValueNotifier<ThemePreference> preference =
-      ValueNotifier<ThemePreference>(ThemePreference.system);
+      ValueNotifier<ThemePreference>(ThemePreference.dark);
 
   static ThemeMode get themeMode => preference.value.themeMode;
 

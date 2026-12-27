@@ -1,0 +1,1 @@
+The new design now shows dark by default, as designed; a phone in light mode got a white version. To change it, use Settings, Theme. Coming from an older version, you also get the 0.26.52 design, the Log out fix and the security fixes.

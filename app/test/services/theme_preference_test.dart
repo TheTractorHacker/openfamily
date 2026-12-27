@@ -8,19 +8,25 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
-    ThemePreferenceService.preference.value = ThemePreference.system;
+    ThemePreferenceService.preference.value = ThemePreference.dark;
   });
 
-  test('defaults to system when nothing is stored', () async {
-    expect(await ThemePreferenceService.load(), ThemePreference.system);
-    expect(ThemePreferenceService.themeMode, ThemeMode.system);
+  test('defaults to dark when nothing is stored', () async {
+    expect(await ThemePreferenceService.load(), ThemePreference.dark);
+    expect(ThemePreferenceService.themeMode, ThemeMode.dark);
   });
 
-  test('unknown stored values fall back to system', () async {
+  test('unknown stored values fall back to dark', () async {
     SharedPreferences.setMockInitialValues(
       <String, Object>{'theme_preference': 'sepia'},
     );
+    expect(await ThemePreferenceService.load(), ThemePreference.dark);
+  });
+
+  test('a choice to follow the phone is kept', () async {
+    await ThemePreferenceService.setPreference(ThemePreference.system);
     expect(await ThemePreferenceService.load(), ThemePreference.system);
+    expect(ThemePreferenceService.themeMode, ThemeMode.system);
   });
 
   test('persists light and dark overrides', () async {

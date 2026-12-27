@@ -89,7 +89,12 @@ class AttentionButton extends StatelessWidget {
             key: const Key('attention-button'),
             tooltip: label,
             onPressed: open,
-            icon: Badge(label: count, backgroundColor: color, child: Icon(attentionIcon(worst), color: color)),
+            // Clear of the small icon: on it, the count hid the "i".
+            icon: Badge(
+                label: count,
+                backgroundColor: color,
+                offset: const Offset(9, -8),
+                child: Icon(attentionIcon(worst), color: color)),
           ),
         );
       },
