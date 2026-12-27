@@ -309,7 +309,8 @@ class _PersonPanelState extends State<PersonPanel> {
     String updated(DateTime now) => m.position == null && m.lastSeen == null
         ? (DeliveryHints.hintFor(m.id) ?? lastUpdatedLabel(null, now))
         : dsMeta(<String?>[
-            lastUpdatedLabel(m.lastSeen?.toLocal(), now),
+            // Without a position there is nothing the age could be the age of (the line above says so).
+            if (m.position != null) lastUpdatedLabel(m.lastSeen?.toLocal(), now),
             if (m.batteryPercent > 0) 'Battery ${m.batteryPercent}%',
             if (m.showsCharging) 'Charging',
           ]);
@@ -326,8 +327,12 @@ class _PersonPanelState extends State<PersonPanel> {
         ),
         _statusLine(context),
         MinuteBuilder(
-          builder: (BuildContext _, DateTime now) =>
-              Text(updated(widget.now ?? now), key: const Key('person_last_updated'), style: meta),
+          builder: (BuildContext _, DateTime now) {
+            final String line = updated(widget.now ?? now);
+            return line.isEmpty
+                ? const SizedBox.shrink()
+                : Text(line, key: const Key('person_last_updated'), style: meta);
+          },
         ),
       ],
     );

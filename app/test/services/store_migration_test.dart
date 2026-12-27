@@ -1479,6 +1479,51 @@ void main() {
       expect(engine.used.intersection(oldFiles), isEmpty);
     });
   });
+
+  group('a sign-out that was cut short, and a store that hangs', () {
+    tearDown(() => TokenStorage.storeTimeout = const Duration(seconds: 5));
+
+    test('a phone clock behind the server: what the sign-out marked dead does not count as a later session', () async {
+      // Issued ten minutes "after" the sign-out below, going by the phone's clock.
+      final String access = jwt(-10, 'a'), refresh = jwt(-10, 'r');
+      newPhone();
+      startProcess();
+      await TokenStorage.saveTokens(access: access, refresh: refresh);
+      await TokenStorage.saveCredentials(email: 'a@b.test', password: 'secret');
+      await StoreMigration.instance.finished;
+      // Android ended the app during "Log out": it is written down and the plain copy is gone, the rest is not.
+      SessionDiary.instance.record('clear', 'reason=logout');
+      await TokenStorage.markSpent(refresh);
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.remove('wb_session_access');
+      await prefs.remove('wb_session_refresh');
+      await pumpEventQueue();
+
+      startProcess();
+      await StoreMigration.instance.finished;
+      expect(await TokenStorage.readCredentials(), isNull);
+      for (final String gone in <String>['secret', access, refresh]) {
+        expect(phone.dump().values, isNot(contains(gone)));
+      }
+    });
+
+    test('a store that never answers does not stop the sign-out, which says that it failed', () async {
+      newPhone();
+      startProcess();
+      await TokenStorage.saveTokens(access: jwt(1, 'a'), refresh: jwt(1, 'r'));
+      await TokenStorage.saveCredentials(email: 'a@b.test', password: 'secret');
+      await StoreMigration.instance.finished;
+      TokenStorage.storeTimeout = const Duration(milliseconds: 20);
+      phone.stuck.add(TokenStorage.storeC.aOptions.sharedPreferencesName!);
+
+      await expectLater(
+          TokenStorage.clear(reason: 'logout').timeout(const Duration(seconds: 10), onTimeout: () => fail('it hangs')),
+          throwsStateError);
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      expect(prefs.getString('wb_session_refresh'), isNull);
+    });
+  });
 }
 
 /// Adds one plain preference to the phone's current ones.

@@ -180,11 +180,15 @@ class StoreMigration {
         return true;
       });
     }
-    final Iterable<DateTime> issued = <DateTime?>[
-      for (final Map<String, String> values in held.values)
-        for (final String k in _refreshKeys) jwtIssuedAtOf(values[k] ?? ''),
-    ].nonNulls;
-    if (issued.any((DateTime at) => at.isAfter(over))) return;
+    for (final Map<String, String> values in held.values) {
+      for (final String k in _refreshKeys) {
+        final String token = values[k] ?? '';
+        if (!(jwtIssuedAtOf(token)?.isAfter(over) ?? false)) continue;
+        // Newer than the sign-out: a later session. Unless the sign-out marked it dead: then it is one of its own
+        // leftovers, which a phone clock behind the server's makes look newer.
+        if (!await TokenStorage.isSpent(token)) return;
+      }
+    }
     for (final MapEntry<FlutterSecureStorage, Map<String, String>> e in held.entries) {
       for (final String key in e.value.keys) {
         await prefs.reload();

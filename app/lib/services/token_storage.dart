@@ -635,8 +635,13 @@ class TokenStorage {
       _lastSignoutReason = reason;
     }
     // The saved login before the tokens: if the process ends in between, it would sign the person in again.
+    // Every step is bounded: a stuck store must not stop the rest of the sign-out. A step that ran out of time may
+    // still be running and nobody knows how it ends, so the sign-out then says that it failed.
+    bool timedOut = false;
     try {
-      await clearSavedCredentials();
+      await clearSavedCredentials().timeout(storeTimeout);
+    } on TimeoutException {
+      timedOut = true;
     } catch (_) {}
     // A store that ignores deletes (seen on a Samsung phone) keeps its old token after this teardown. Remember
     // every token held now as dead, so it is never offered to the server or mistaken for a session again.
@@ -669,9 +674,11 @@ class TokenStorage {
     // Keep the lock enabled until every credential has been deleted and its
     // absence verified. If deletion fails or the process stops midway, any
     // surviving session therefore remains protected.
-    Future<void> attempt(Future<void> Function() operation) async {
+    Future<void> attempt(Future<void> Function() operation, {int steps = 1}) async {
       try {
-        await operation();
+        await operation().timeout(storeTimeout * steps);
+      } on TimeoutException {
+        timedOut = true;
       } catch (_) {
         // Continue clearing the other stores, then verify the final state.
       }
@@ -686,28 +693,31 @@ class TokenStorage {
     await attempt(_clearPrefs);
     if (!keepBackground) await attempt(() => storeA.delete(key: deviceIdKey));
     await attempt(removeLegacyProfilePhotoPath);
-    if (!keepBackground) await attempt(BackgroundCredentialStore.clear);
+    // The steps that are many calls in one get longer: a slow phone is not a stuck one.
+    if (!keepBackground) await attempt(BackgroundCredentialStore.clear, steps: 4);
     // The offline backfill queue holds points reported under THIS device
     // identity; after teardown they would reference a dead device id and
     // pin the queue (mixed-device batches are rejected server-side), so the
     // cache lifecycle is tied to the session it was created in.
-    if (!keepBackground) await attempt(LocationOutbox.clear);
+    if (!keepBackground) await attempt(LocationOutbox.clear, steps: 12);
     // Same for the local-first snapshot and the store-and-forward queue (docs/design/OFFLINE_RESILIENCE.md):
     // they belong to the account that created them.
     // A session that merely ran out (not a sign-out) keeps what is waiting to be sent: an SOS or a check-in
     // must reach the family after the person signs in again. A different account clears it on sign-in.
-    if (!keepOfflineData) await attempt(OfflineSync.clearAll);
+    if (!keepOfflineData) await attempt(OfflineSync.clearAll, steps: 12);
 
     try {
+      // No point in reading a store that does not answer.
+      if (timedOut) throw StateError('A step of the sign-out did not finish.');
       final List<String?> remaining = <String?>[
         await readAccessToken(),
         await readRefreshToken(),
         await _safeRead(storeC, credPasswordKey),
         (await _readPrefs()).refresh,
-        if (!keepBackground) await readDeviceId(),
-        if (!keepBackground) await BackgroundCredentialStore.readApiBaseUrl(),
-        if (!keepBackground) await BackgroundCredentialStore.readDeviceId(),
-        if (!keepBackground) await BackgroundCredentialStore.readIngestKey(),
+        if (!keepBackground) await readDeviceId().timeout(storeTimeout),
+        if (!keepBackground) await BackgroundCredentialStore.readApiBaseUrl().timeout(storeTimeout),
+        if (!keepBackground) await BackgroundCredentialStore.readDeviceId().timeout(storeTimeout),
+        if (!keepBackground) await BackgroundCredentialStore.readIngestKey().timeout(storeTimeout),
       ];
       if (remaining.any((String? value) => value != null)) {
         throw StateError('One or more session credentials remain.');

@@ -106,6 +106,23 @@ void main() {
     expect(find.byKey(const Key('person_stale_banner')), findsNothing);
   });
 
+  testWidgets('no position: no age is given for one', (t) async {
+    await _pump(
+        t,
+        Member(
+          id: 'u1',
+          name: 'Sam',
+          position: null,
+          status: MemberStatus.normal,
+          batteryPercent: 50,
+          address: 'No location yet',
+          movement: MovementType.none,
+          lastSeen: _now.subtract(const Duration(minutes: 6)),
+        ));
+    expect(find.textContaining('Updated'), findsNothing);
+    expect(find.text('Battery 50%'), findsOneWidget);
+  });
+
   testWidgets('stale member shows the location is not updating banner',
       (t) async {
     await _pump(
