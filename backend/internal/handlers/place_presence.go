@@ -12,7 +12,10 @@ import (
 // the latest event decides inside/outside. A user inside at least one place is
 // "at" the most recently entered one; otherwise their most recent exit gives
 // "left". Users with no events, or whose place was deleted, are omitted.
-func (s *Server) placePresence(ctx context.Context, userIDs []string) (map[string]*models.PlacePresence, error) {
+//
+// Only places viewerID may read count (placeReadableSQL), so a family's place
+// names never reach a circle member outside that family.
+func (s *Server) placePresence(ctx context.Context, viewerID string, userIDs []string) (map[string]*models.PlacePresence, error) {
 	out := map[string]*models.PlacePresence{}
 	if len(userIDs) == 0 {
 		return out, nil
@@ -28,9 +31,9 @@ func (s *Server) placePresence(ctx context.Context, userIDs []string) (map[strin
 				WHERE user_id = ANY($1::uuid[]) AND place_id IS NOT NULL
 				ORDER BY user_id, geofence_id, ts DESC
 			) l
-			JOIN places p ON p.id = l.place_id AND p.circle_id IS NULL
+			JOIN places p ON p.id = l.place_id AND p.circle_id IS NULL AND `+placeReadableSQL("p", "$2::uuid")+`
 		) x
-		ORDER BY user_id, (state = 'at') DESC, ts DESC`, userIDs)
+		ORDER BY user_id, (state = 'at') DESC, ts DESC`, userIDs, viewerID)
 	if err != nil {
 		return nil, err
 	}

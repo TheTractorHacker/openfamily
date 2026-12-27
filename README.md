@@ -673,7 +673,7 @@ documented in [docs/integrations/home-assistant.md](docs/integrations/home-assis
 | GET | `/api/profile/avatar` | Private profile image |
 | PUT | `/api/profile/avatar` | Upload PNG/JPEG (raw body, max 5 MiB) |
 | DELETE | `/api/profile/avatar` | Remove profile image |
-| GET | `/family/members/{id}/avatar` | Same-family member's private image |
+| GET | `/family/members/{id}/avatar` | Private image of yourself or someone in one of your circles |
 | GET | `/family/members/{id}/history?from&to` | One day of trail + visits |
 | GET | `/trips?user_id&from&to&limit` | Trips (movement legs) that started in the range, newest first. `user_id` defaults to you; another member only if in your family. Default last 7 days, max 31 days, limit 100 (max 500) |
 | GET | `/trips/{id}?max_points` | One trip plus a downsampled `route` (default 300 points, max 1000). Another family's trip returns 404 |

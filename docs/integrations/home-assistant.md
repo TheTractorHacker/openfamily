@@ -47,8 +47,11 @@ Without the custom component the API is plain JSON, so a REST sensor works too (
 | Private circle in **trusted-server mode** (server holds plaintext) | behaves like a normal circle |
 | Member in both a readable and a Private circle of the token | located through the readable circle only |
 | SOS / crash in a Private circle | the event and the `sos_active` flag exist (the server knows an alert was raised), with `location: {available: false, reason: "unavailable_private_circle"}` and no position |
-| SOS / crash while the member paused sharing (or sharing is off in the alert's circle) | event delivered, `location: {available: false, reason: "sharing_off"}`; a position needs a readable circle **and** active sharing in it |
-| Arrival / departure at a place that was deleted later | shown only if the circle recorded when the event was queued is one the token reads through; otherwise hidden |
+| SOS / crash while the member paused sharing (or sharing is off in every circle of the token) | event delivered, `location: {available: false, reason: "sharing_off"}`; a position needs a readable circle **and** active sharing in it |
+| Who counts for SOS / crash | everyone in a live circle of the token that its owner is also in; it does not matter which family, if any, the sender belongs to |
+| Event from before the token's owner joined the circle | hidden (the owner's own events are shown). An SOS that is still active and a possible crash of the last 6 hours are shown; a closed SOS only when both people were already in the circle |
+| Family-wide place, owner in the family's circle but not in that family | never named: not in `places`, not as `state` or `place`, no arrival / departure event |
+| Arrival / departure at a place that was deleted later | shown only if the circle recorded when the event was queued is one the token reads through (for a family's own circle: only if the owner is in that family); otherwise hidden |
 | SOS without the `location` scope | `location: {available: false, reason: "scope"}` |
 
 The readability test is the same SQL used elsewhere: `NOT e2ee_plaintext_blocked(circle)` plus `sharing_enabled` and no active sharing pause.

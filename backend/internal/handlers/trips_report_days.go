@@ -47,11 +47,12 @@ func (s *Server) reportDays(ctx context.Context, ids []string, per reportPeriod,
 		days = append(days, reportDay{Date: d.Format(dayFmt)})
 	}
 	rows, err := s.Pool.Query(ctx, `
-		SELECT id::text, user_id::text, started_at, ended_at, COALESCE(distance_m, 0), COALESCE(max_speed_mps, 0), mode
-		FROM trips
-		WHERE user_id = ANY($1::uuid[]) AND mode = 'driving' AND started_at >= $2 AND started_at < $3
-		  AND (started_at >= $4 OR user_id::text = $5)
-		ORDER BY started_at DESC, id DESC`, ids, per.start, per.end, per.floor, per.viewer)
+		SELECT id::text, t.user_id::text, started_at, ended_at, COALESCE(distance_m, 0), COALESCE(max_speed_mps, 0), mode
+		FROM trips t
+		JOIN unnest($1::uuid[], $4::timestamptz[]) AS f(uid, since) ON f.uid = t.user_id
+		WHERE t.user_id = ANY($1::uuid[]) AND mode = 'driving' AND started_at >= $2 AND started_at < $3
+		  AND started_at >= f.since
+		ORDER BY started_at DESC, id DESC`, ids, per.start, per.end, per.floors)
 	if err != nil {
 		return nil, nil, err
 	}

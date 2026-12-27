@@ -11,7 +11,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/TheTractorHacker/openfamily/backend/internal/circles"
 	"github.com/TheTractorHacker/openfamily/backend/internal/middleware"
 )
 
@@ -91,18 +90,25 @@ func weeklyDue(now time.Time) (weekStart, due time.Time) {
 	return mon, mon.Add(weeklyDueOffset)
 }
 
-// weekStats computes stats for the given users in [from, to).
-func (s *Server) weekStats(ctx context.Context, ids []string, from, to time.Time) (map[string]*weekStat, error) {
+// weekStats computes stats for the given users in [from, to). floors[i] is the
+// moment from which ids[i]'s driving counts (see drivingScope); nil means no
+// limit for anyone.
+func (s *Server) weekStats(ctx context.Context, ids []string, floors []time.Time, from, to time.Time) (map[string]*weekStat, error) {
+	if floors == nil {
+		floors = make([]time.Time, len(ids))
+	}
 	out := map[string]*weekStat{}
 	for _, id := range ids {
 		out[id] = &weekStat{}
 	}
 	rows, err := s.Pool.Query(ctx, `
-		SELECT user_id::text, count(*), COALESCE(sum(distance_m),0),
+		SELECT t.user_id::text, count(*), COALESCE(sum(distance_m),0),
 		       COALESCE(sum(EXTRACT(EPOCH FROM (ended_at - started_at))),0), COALESCE(max(max_speed_mps),0)
-		FROM trips
-		WHERE user_id = ANY($1::uuid[]) AND mode = 'driving' AND started_at >= $2 AND started_at < $3
-		GROUP BY 1`, ids, from, to)
+		FROM trips t
+		JOIN unnest($1::uuid[], $4::timestamptz[]) AS f(uid, since) ON f.uid = t.user_id
+		WHERE t.user_id = ANY($1::uuid[]) AND mode = 'driving' AND started_at >= $2 AND started_at < $3
+		  AND started_at >= f.since
+		GROUP BY 1`, ids, from, to, floors)
 	if err != nil {
 		return nil, err
 	}
@@ -115,10 +121,12 @@ func (s *Server) weekStats(ctx context.Context, ids []string, from, to time.Time
 	}
 	rows.Close()
 	ev, err := s.Pool.Query(ctx, `
-		SELECT user_id::text, kind, count(*)
-		FROM trip_events_effective
-		WHERE user_id = ANY($1::uuid[]) AND started_at >= $2 AND started_at < $3
-		GROUP BY 1, 2`, ids, from, to)
+		SELECT t.user_id::text, kind, count(*)
+		FROM trip_events_effective t
+		JOIN unnest($1::uuid[], $4::timestamptz[]) AS f(uid, since) ON f.uid = t.user_id
+		WHERE t.user_id = ANY($1::uuid[]) AND started_at >= $2 AND started_at < $3
+		  AND started_at >= f.since
+		GROUP BY 1, 2`, ids, from, to, floors)
 	if err != nil {
 		return nil, err
 	}
@@ -254,7 +262,7 @@ func (s *Server) familyWeekMembers(ctx context.Context, fam string, from, to tim
 		}
 	}
 	rows.Close()
-	stats, err := s.weekStats(ctx, ids, from, to)
+	stats, err := s.weekStats(ctx, ids, nil, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -379,34 +387,9 @@ func (s *Server) WeeklySummary(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	per, _ := computeReportPeriod("week", "", now, offset)
 
-	az := circles.New(s.Pool)
-	circleID := q.Get("circle_id")
-	if circleID == "" {
-		fam, err := s.familyIDForUser(r.Context(), claims.UserID)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to load circle")
-			return
-		}
-		if fam == "" {
-			writeError(w, http.StatusNotFound, "circle not found")
-			return
-		}
-		circleID = fam
-	}
-	if _, err := az.RequireMember(r.Context(), claims.UserID, circleID); err != nil {
-		circleAuthError(w, err)
+	ids, floors, ok := s.drivingScope(w, r, claims.UserID)
+	if !ok {
 		return
-	}
-	vis, err := az.LocationVisibility(r.Context(), claims.UserID, []string{circleID})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load members")
-		return
-	}
-	ids := []string{}
-	for id, ok := range vis {
-		if ok {
-			ids = append(ids, id)
-		}
 	}
 	nameRows, err := s.Pool.Query(r.Context(), `
 		SELECT id::text, name, (driving_sensor_enabled AND driving_phone_use_enabled)
@@ -423,10 +406,10 @@ func (s *Server) WeeklySummary(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	nameRows.Close()
-	cur, err := s.weekStats(r.Context(), ids, per.start, per.end)
+	cur, err := s.weekStats(r.Context(), ids, floors, per.start, per.end)
 	if err == nil {
 		var prev map[string]*weekStat
-		prev, err = s.weekStats(r.Context(), ids, per.prevStart, per.prevEnd)
+		prev, err = s.weekStats(r.Context(), ids, floors, per.prevStart, per.prevEnd)
 		for i := range ms {
 			if err != nil {
 				break

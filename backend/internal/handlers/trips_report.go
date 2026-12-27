@@ -1,9 +1,11 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -86,10 +88,9 @@ type reportPeriod struct {
 	start, end, prevStart, prevEnd time.Time // [start,end) instants
 	startDay, endDay               string    // local calendar days, end inclusive
 	prevStartDay, prevEndDay       string
-	// floor/viewer: other members' trips older than the viewer's join time in
-	// the circle are never counted (the viewer's own are).
-	floor  time.Time
-	viewer string
+	// floors[i] is the moment from which the i-th member's trips count: the
+	// viewer's join time for other people, no limit for the viewer's own.
+	floors []time.Time
 }
 
 // computeReportPeriod resolves the week (Monday start) or month containing
@@ -133,6 +134,79 @@ func (s *Server) canViewSubject(r *http.Request, viewerID, subjectID string) (bo
 	return len(shared) > 0, err
 }
 
+// drivingScope resolves whose driving the caller reads in the driving report
+// and the weekly summary, and from when: the people who currently share their
+// location with the caller in the chosen circle(s), each with the caller's
+// join time as floor (the zero time for the caller). Without circle_id it is
+// the caller's family circle; a caller with no family (circle invites only)
+// gets all their circles, as in ListMembers. With several circles a person's
+// floor comes only from the circles in which that person shares, so an old
+// membership elsewhere never opens older trips. It writes the error response
+// itself.
+func (s *Server) drivingScope(w http.ResponseWriter, r *http.Request, viewerID string) (ids []string, floors []time.Time, ok bool) {
+	ctx := r.Context()
+	az := circles.New(s.Pool)
+	scope := []string{strings.ToLower(r.URL.Query().Get("circle_id"))}
+	if scope[0] == "" {
+		fam, err := s.familyIDForUser(ctx, viewerID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to load circle")
+			return nil, nil, false
+		}
+		scope[0] = fam
+		if fam == "" {
+			if scope, err = az.CircleIDs(ctx, viewerID); err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to load circle")
+				return nil, nil, false
+			}
+		}
+	}
+	joined := map[string]time.Time{}
+	for _, id := range scope {
+		m, err := az.RequireMember(ctx, viewerID, id)
+		if errors.Is(err, circles.ErrNotFound) && len(scope) > 1 {
+			continue // left or ended since the list was read
+		}
+		if err != nil {
+			circleAuthError(w, err)
+			return nil, nil, false
+		}
+		joined[id] = m.JoinedAt
+	}
+	if len(joined) == 0 {
+		circleAuthError(w, circles.ErrNotFound)
+		return nil, nil, false
+	}
+	byMember, err := az.MemberCircles(ctx, viewerID, scope)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load members")
+		return nil, nil, false
+	}
+	ids, floors = []string{}, []time.Time{}
+	for uid, cs := range byMember {
+		var floor time.Time
+		visible := false
+		for _, c := range cs {
+			at, member := joined[c.CircleID]
+			if !c.Sharing || !member {
+				continue
+			}
+			if !visible || at.Before(floor) {
+				floor = at
+			}
+			visible = true
+		}
+		if !visible {
+			continue
+		}
+		if uid == viewerID {
+			floor = time.Time{}
+		}
+		ids, floors = append(ids, uid), append(floors, floor)
+	}
+	return ids, floors, true
+}
+
 // TripsReport is the family driving report. GET /trips/report?period=week|month&start=YYYY-MM-DD&utc_offset_minutes=&circle_id=
 func (s *Server) TripsReport(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.ClaimsFromContext(r.Context())
@@ -160,38 +234,11 @@ func (s *Server) TripsReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	az := circles.New(s.Pool)
-	circleID := q.Get("circle_id")
-	if circleID == "" {
-		fam, err := s.familyIDForUser(r.Context(), claims.UserID)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to load circle")
-			return
-		}
-		if fam == "" {
-			writeError(w, http.StatusNotFound, "circle not found")
-			return
-		}
-		circleID = fam
-	}
-	mem, err := az.RequireMember(r.Context(), claims.UserID, circleID)
-	if err != nil {
-		circleAuthError(w, err)
+	ids, floors, ok := s.drivingScope(w, r, claims.UserID)
+	if !ok {
 		return
 	}
-	// A new member reads other members' trips only from their own join time on.
-	per.floor, per.viewer = mem.JoinedAt, claims.UserID
-	vis, err := az.LocationVisibility(r.Context(), claims.UserID, []string{circleID})
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load members")
-		return
-	}
-	ids := []string{}
-	for id, ok := range vis {
-		if ok {
-			ids = append(ids, id)
-		}
-	}
+	per.floors = floors
 
 	members := map[string]*reportMember{}
 	nameRows, err := s.Pool.Query(r.Context(), `SELECT id::text, name, driving_sensor_enabled, (driving_sensor_enabled AND driving_phone_use_enabled) FROM users WHERE id = ANY($1::uuid[])`, ids)
@@ -210,11 +257,12 @@ func (s *Server) TripsReport(w http.ResponseWriter, r *http.Request) {
 	// Trips are hidden past retention, like everywhere else; rows older than
 	// that simply contribute nothing.
 	tripRows, err := s.Pool.Query(r.Context(), `
-		SELECT user_id::text, (started_at >= $3) AS cur, count(*), COALESCE(sum(distance_m), 0), COALESCE(max(max_speed_mps), 0)
-		FROM trips
-		WHERE user_id = ANY($1::uuid[]) AND mode = 'driving' AND started_at >= $2 AND started_at < $4
-		  AND (started_at >= $5 OR user_id::text = $6)
-		GROUP BY 1, 2`, ids, per.prevStart, per.start, per.end, per.floor, per.viewer)
+		SELECT t.user_id::text, (started_at >= $3) AS cur, count(*), COALESCE(sum(distance_m), 0), COALESCE(max(max_speed_mps), 0)
+		FROM trips t
+		JOIN unnest($1::uuid[], $5::timestamptz[]) AS f(uid, since) ON f.uid = t.user_id
+		WHERE t.user_id = ANY($1::uuid[]) AND mode = 'driving' AND started_at >= $2 AND started_at < $4
+		  AND started_at >= f.since
+		GROUP BY 1, 2`, ids, per.prevStart, per.start, per.end, per.floors)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load trips")
 		return
@@ -240,11 +288,12 @@ func (s *Server) TripsReport(w http.ResponseWriter, r *http.Request) {
 	tripRows.Close()
 
 	evRows, err := s.Pool.Query(r.Context(), `
-		SELECT user_id::text, kind, (started_at >= $3) AS cur, count(*)
-		FROM trip_events_effective
-		WHERE user_id = ANY($1::uuid[]) AND started_at >= $2 AND started_at < $4
-		  AND (started_at >= $5 OR user_id::text = $6)
-		GROUP BY 1, 2, 3`, ids, per.prevStart, per.start, per.end, per.floor, per.viewer)
+		SELECT t.user_id::text, kind, (started_at >= $3) AS cur, count(*)
+		FROM trip_events_effective t
+		JOIN unnest($1::uuid[], $5::timestamptz[]) AS f(uid, since) ON f.uid = t.user_id
+		WHERE t.user_id = ANY($1::uuid[]) AND started_at >= $2 AND started_at < $4
+		  AND started_at >= f.since
+		GROUP BY 1, 2, 3`, ids, per.prevStart, per.start, per.end, per.floors)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load events")
 		return

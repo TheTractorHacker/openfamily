@@ -368,7 +368,7 @@ func (s *Server) ListMembers(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rows.Close()
 
-	presence, err := s.placePresence(r.Context(), memberIDs)
+	presence, err := s.placePresence(r.Context(), claims.UserID, memberIDs)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list members")
 		return
@@ -422,8 +422,9 @@ func (s *Server) ListMembers(w http.ResponseWriter, r *http.Request) {
 	s.writeMemberList(w, r, members)
 }
 
-// GetFamilyMemberAvatar returns a member's avatar only when the caller and
-// member currently belong to the same family. The image itself stays behind an
+// GetFamilyMemberAvatar returns a member's avatar to the member and to people
+// who currently share a live circle with them (whether or not location sharing
+// is on: the member list shows them either way). The image itself stays behind an
 // authenticated request; list and WebSocket responses carry metadata only.
 func (s *Server) GetFamilyMemberAvatar(w http.ResponseWriter, r *http.Request) {
 	setPrivateProfileHeaders(w)
@@ -439,21 +440,26 @@ func (s *Server) GetFamilyMemberAvatar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !circles.ValidID(memberID) {
+		writeError(w, http.StatusNotFound, "member avatar not found")
+		return
+	}
+
 	var avatar []byte
 	var contentType string
 	err := s.Pool.QueryRow(r.Context(), `
 		SELECT member.avatar_data, member.avatar_content_type
-		FROM users AS caller
-		JOIN users AS member
-		  ON member.id = $2
-		 AND member.family_id = caller.family_id
-		WHERE caller.id = $1
-		  AND caller.family_id IS NOT NULL
-		  AND member.avatar_data IS NOT NULL`, claims.UserID, memberID,
+		FROM users AS member
+		WHERE member.id = $2::uuid
+		  AND member.avatar_data IS NOT NULL
+		  AND (member.id = $1::uuid OR EXISTS (
+			SELECT 1 FROM live_circle_members me
+			JOIN live_circle_members them ON them.circle_id = me.circle_id
+			WHERE me.user_id = $1::uuid AND them.user_id = member.id))`, claims.UserID, memberID,
 	).Scan(&avatar, &contentType)
 	if errors.Is(err, pgx.ErrNoRows) {
-		// Deliberately use the same response for a missing photo and a member in
-		// another family, so this endpoint does not disclose membership.
+		// Deliberately use the same response for a missing photo and a person
+		// outside the caller's circles, so this endpoint does not disclose membership.
 		writeError(w, http.StatusNotFound, "member avatar not found")
 		return
 	}

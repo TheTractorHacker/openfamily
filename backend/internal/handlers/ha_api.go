@@ -182,7 +182,7 @@ func (s *Server) HAMembers(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "server_error")
 		return
 	}
-	pres, err := s.haPresence(ctx, visible, ids)
+	pres, err := s.haPresence(ctx, integ.UserID, visible, ids)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "server_error")
 		return
@@ -299,8 +299,10 @@ type haPresenceRow struct {
 
 // haPresence is placePresence restricted to places of the token's circles,
 // returned per user as candidates ("at" first, then most recent) so the caller
-// can keep only places belonging to a circle in which the member shares.
-func (s *Server) haPresence(ctx context.Context, userIDs, circleIDs []string) (map[string][]haPresenceRow, error) {
+// can keep only places belonging to a circle in which the member shares. Only
+// places the token's owner may read count: a family-wide place stays inside
+// its family even when the token covers the family's circle.
+func (s *Server) haPresence(ctx context.Context, ownerID string, userIDs, circleIDs []string) (map[string][]haPresenceRow, error) {
 	out := map[string][]haPresenceRow{}
 	if len(userIDs) == 0 {
 		return out, nil
@@ -315,7 +317,8 @@ func (s *Server) haPresence(ctx context.Context, userIDs, circleIDs []string) (m
 			ORDER BY user_id, geofence_id, ts DESC
 		) l
 		JOIN places p ON p.id = l.place_id AND COALESCE(p.circle_id, p.family_id) = ANY($2::uuid[])
-		ORDER BY l.user_id, (l.event_type = 'enter') DESC, l.ts DESC`, userIDs, circleIDs)
+		  AND `+placeReadableSQL("p", "$3::uuid")+`
+		ORDER BY l.user_id, (l.event_type = 'enter') DESC, l.ts DESC`, userIDs, circleIDs, ownerID)
 	if err != nil {
 		return nil, err
 	}
@@ -356,7 +359,9 @@ func (s *Server) haDriving(ctx context.Context, userIDs []string) (map[string]*h
 }
 
 // haActiveFlags reports an unresolved SOS (24 h) and an unresolved possible
-// crash (6 h) per user, for alerts raised in the token's circles. They carry no
+// crash (6 h) per user, for live members of the given circles (the token's
+// circles its owner is still in). They follow circle membership, not the alert's
+// legacy family, which is NULL for people who joined by invite. They carry no
 // position, so they are reported even for Private circles.
 func (s *Server) haActiveFlags(ctx context.Context, userIDs, circleIDs []string) (sos, crash map[string]bool, err error) {
 	sos, crash = map[string]bool{}, map[string]bool{}
@@ -365,7 +370,8 @@ func (s *Server) haActiveFlags(ctx context.Context, userIDs, circleIDs []string)
 	}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT DISTINCT user_id::text FROM alerts
-		WHERE user_id = ANY($1::uuid[]) AND family_id = ANY($2::uuid[]) AND type = 'sos'
+		WHERE user_id = ANY($1::uuid[]) AND type = 'sos'
+		  AND EXISTS (SELECT 1 FROM live_circle_members m WHERE m.user_id = alerts.user_id AND m.circle_id = ANY($2::uuid[]))
 		  AND status = 'active' AND created_at > now() - interval '24 hours'`, userIDs, circleIDs)
 	if err != nil {
 		return nil, nil, err
@@ -404,7 +410,8 @@ type haPlace struct {
 	RadiusM  *float64 `json:"radius_m"`
 }
 
-// HAPlaces lists saved places (zones) of the token's readable circles.
+// HAPlaces lists saved places (zones) of the token's readable circles that the
+// token's owner may read in the app too.
 func (s *Server) HAPlaces(w http.ResponseWriter, r *http.Request) {
 	integ, ok := s.haAuth(w, r, haScopePlaces)
 	if !ok {
@@ -427,7 +434,8 @@ func (s *Server) HAPlaces(w http.ResponseWriter, r *http.Request) {
 			SELECT p.id::text, p.name, p.type, COALESCE(p.circle_id, p.family_id)::text,
 			       ST_Y(p.geom), ST_X(p.geom), p.radius_meters
 			FROM places p WHERE COALESCE(p.circle_id, p.family_id) = ANY($1::uuid[])
-			ORDER BY p.name, p.id`, ids)
+			  AND `+placeReadableSQL("p", "$2::uuid")+`
+			ORDER BY p.name, p.id`, ids, integ.UserID)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "server_error")
 			return

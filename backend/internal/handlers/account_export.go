@@ -69,7 +69,8 @@ func (s *Server) ExportMe(w http.ResponseWriter, r *http.Request) {
 
 	type placeOut struct {
 		ID           string    `json:"id"`
-		FamilyID     string    `json:"family_id"`
+		FamilyID     *string   `json:"family_id"` // null for a place of an app-made circle
+		CircleID     *string   `json:"circle_id"` // null for a family-wide place
 		Name         string    `json:"name"`
 		Type         string    `json:"type"`
 		Address      string    `json:"address"`
@@ -80,7 +81,7 @@ func (s *Server) ExportMe(w http.ResponseWriter, r *http.Request) {
 	}
 	places := []placeOut{}
 	prows, err := s.Pool.Query(ctx, `
-		SELECT id, family_id, name, type, address, ST_Y(geom), ST_X(geom), radius_meters, created_at
+		SELECT id, family_id, circle_id, name, type, address, ST_Y(geom), ST_X(geom), radius_meters, created_at
 		FROM places WHERE created_by = $1 ORDER BY created_at`, claims.UserID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load places")
@@ -88,7 +89,7 @@ func (s *Server) ExportMe(w http.ResponseWriter, r *http.Request) {
 	}
 	for prows.Next() {
 		var p placeOut
-		if err := prows.Scan(&p.ID, &p.FamilyID, &p.Name, &p.Type, &p.Address, &p.Lat, &p.Lon, &p.RadiusMeters, &p.CreatedAt); err != nil {
+		if err := prows.Scan(&p.ID, &p.FamilyID, &p.CircleID, &p.Name, &p.Type, &p.Address, &p.Lat, &p.Lon, &p.RadiusMeters, &p.CreatedAt); err != nil {
 			prows.Close()
 			writeError(w, http.StatusInternalServerError, "failed to load places")
 			return

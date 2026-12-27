@@ -124,11 +124,11 @@ App: the circle pill selects a circle (or "All circles" when in two or more), pe
 Convert from `family_id` to a circle id taken from the request and checked with `internal/circles`:
 
 - `handlers/place.go` (List/Create/Update/Delete place + admin list), `handlers/geofence.go`, `handlers/geofence_eval.go` (+ migration relaxing `places.family_id` / `geofences.family_id` FK to `circles`, adding `circle_id`).
-- `handlers/history.go` (`GetMemberHistory` still checks same `family_id`, ignores sharing), `handlers/location_request.go` (family check, sharing), `handlers/family.go` `GetFamilyMemberAvatar`, `ws.go` `broadcastAvatarUpdate`.
+- `handlers/history.go` (`GetMemberHistory` still checks same `family_id`, ignores sharing), `handlers/location_request.go` (family check, sharing).
 - `handlers/alerts.go`, `handlers/contacts.go`, `handlers/audit.go` (family-scoped fan-out and audit view).
 - `handlers/admin.go`, `admin_users.go`, `admin_ws.go` (move/assign/delete family must call circle repair).
 - `handlers/auth.go` Register / `invites.go` `consumeInviteCode` (circle invite at registration), `profile.go` DeleteMe (last-admin handling).
-- ~~Add circle id to WebSocket frames~~ (done above); `ws.go` `broadcastAvatarUpdate` is still family-scoped.
+- ~~Add circle id to WebSocket frames~~ (done above). ~~Member avatar endpoint and `broadcastAvatarUpdate`~~ (done: self or a live circle co-member).
 - Places, geofences and history per circle (a later issue), tracking history retention per circle, chat (GAP-005), notification settings (GAP-006).
 
 ## Temporary circles (migration 000114)

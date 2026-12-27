@@ -53,7 +53,9 @@ effect are returned in the report (`thresholds`). The older per-request
 - `GET /trips/report?period=week|month&start=YYYY-MM-DD&utc_offset_minutes=&circle_id=`
   Weeks start on Monday in the caller's local time (local date derived from
   `utc_offset_minutes`, default 0); `start` selects any week or month (snapped
-  to its start). `circle_id` defaults to the caller's primary circle.
+  to its start). `circle_id` defaults to the caller's family
+  circle; a caller with no family gets all their circles. Other people's drives
+  count only from the moment the caller joined the circle that shows them.
   Returns `totals`, `previous_totals`, per-member `events` and
   `previous_events`, `thresholds` and `estimated: true`. Members include
   everyone the viewer may see, also those with zero drives. Distances are in

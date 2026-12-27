@@ -60,7 +60,67 @@ func (s *Server) haLoadEvents(ctx context.Context, after int64, limit int) ([]ha
 	return out, rows.Err()
 }
 
-// haEventPayload renders ev for integ, or reports it invisible.
+// haEventSince returns the moment that decides whether ev is older than a
+// membership, and whether the event is still open. An open SOS or crash is
+// shown to everyone now in the circle, also those who joined after it (the
+// rule of alertVisibleSQL). gone is true when the SOS no longer exists.
+func (s *Server) haEventSince(ctx context.Context, ev haEvent) (at time.Time, open, gone bool, err error) {
+	at = ev.OccurredAt
+	switch ev.Kind {
+	case "sos":
+		err = s.Pool.QueryRow(ctx, `SELECT created_at, status = 'active' FROM alerts WHERE id::text = $1`, ev.RefID).Scan(&at, &open)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return at, false, true, nil
+		}
+	case "crash": // open: the same window as haActiveFlags
+		err = s.Pool.QueryRow(ctx, `
+			SELECT status = 'possible' AND resolved_at IS NULL AND occurred_at > now() - interval '6 hours'
+			FROM crash_events WHERE id::text = $1`, ev.RefID).Scan(&open)
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = nil
+		}
+	case "trip_end": // a drive belongs to the moment it started, as in the trip list
+		if d, ok := ev.Data["duration_s"].(float64); ok {
+			at = at.Add(-time.Duration(d * float64(time.Second)))
+		}
+	}
+	return at, open, false, err
+}
+
+// haPlaceVisible reports whether the token's owner may learn the place of an
+// arrival or departure, with its type. The place must be one the owner can read
+// in the app, and the circle recorded at enqueue time (or, for older rows, the
+// place's current circle) one this token reads through. For a deleted place
+// only that circle is known; when it is a family's circle the place may have
+// been family-wide, so the owner must belong to the family. Fail closed.
+func (s *Server) haPlaceVisible(ctx context.Context, ownerID string, ev haEvent, shareCircles map[string]bool) (typ string, ok bool, err error) {
+	cid := ev.PlaceCircle
+	var cur string
+	var readable bool
+	err = s.Pool.QueryRow(ctx, `
+		SELECT p.type, COALESCE(p.circle_id, p.family_id)::text, COALESCE(`+placeReadableSQL("p", "$2::uuid")+`, FALSE)
+		FROM places p WHERE p.id::text = $1`, ev.PlaceID, ownerID).Scan(&typ, &cur, &readable)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		if cid == "" {
+			return "", false, nil
+		}
+		if err = s.Pool.QueryRow(ctx, `
+			SELECT NOT EXISTS (SELECT 1 FROM families WHERE id = $1::uuid)
+			    OR EXISTS (SELECT 1 FROM users WHERE id = $2::uuid AND family_id = $1::uuid)`, cid, ownerID).Scan(&readable); err != nil {
+			return "", false, err
+		}
+	case err != nil:
+		return "", false, err
+	case cid == "":
+		cid = cur
+	}
+	return typ, readable && shareCircles[cid], nil
+}
+
+// haEventPayload renders ev for integ, or reports it invisible. An event counts
+// only through live circles of the token that its owner and the member are both
+// in, and only from the owner's join time on (the owner's own events always).
 func (s *Server) haEventPayload(ctx context.Context, integ *haIntegration, ev haEvent) (map[string]any, bool, error) {
 	if !integ.has(haScopeEvents) || !haKnownKind(ev.Kind) {
 		return nil, false, nil
@@ -68,9 +128,14 @@ func (s *Server) haEventPayload(ctx context.Context, integ *haIntegration, ev ha
 	if (ev.Kind == "trip_start" || ev.Kind == "trip_end") && !integ.has(haScopeDriving) {
 		return nil, false, nil
 	}
+	at, open, gone, err := s.haEventSince(ctx, ev)
+	if err != nil || gone {
+		return nil, false, err
+	}
+	own := ev.UserID == integ.UserID
 	rows, err := s.Pool.Query(ctx, `
 		SELECT m.circle_id::text, (m.sharing_enabled AND NOT `+pausedExprSQL("m.user_id")+`),
-		       e2ee_member_plaintext_ok(m.circle_id, m.user_id), u.name
+		       e2ee_member_plaintext_ok(m.circle_id, m.user_id), u.name, m.joined_at, v.joined_at
 		FROM live_circle_members m
 		JOIN live_circle_members v ON v.circle_id = m.circle_id AND v.user_id = $1
 		JOIN users u ON u.id = m.user_id
@@ -81,16 +146,18 @@ func (s *Server) haEventPayload(ctx context.Context, integ *haIntegration, ev ha
 	var name string
 	visible, anyReadable := false, false
 	shareCircles := map[string]bool{}
-	readableIn := map[string]bool{}
 	for rows.Next() {
 		var cid string
 		var sharing, readable bool
-		if err := rows.Scan(&cid, &sharing, &readable, &name); err != nil {
+		var memberJoined, ownerJoined time.Time
+		if err := rows.Scan(&cid, &sharing, &readable, &name, &memberJoined, &ownerJoined); err != nil {
 			rows.Close()
 			return nil, false, err
 		}
+		if !own && !open && (ownerJoined.After(at) || (ev.Kind == "sos" && memberJoined.After(at))) {
+			continue // from before they were in this circle together
+		}
 		alarm := ev.Kind == "sos" || ev.Kind == "crash"
-		readableIn[cid] = readable
 		if readable && sharing {
 			shareCircles[cid] = true
 		}
@@ -114,20 +181,9 @@ func (s *Server) haEventPayload(ctx context.Context, integ *haIntegration, ev ha
 	}
 	switch ev.Kind {
 	case "arrival", "departure":
-		// Fail closed: the circle recorded at enqueue time (or, for older rows, the
-		// place's current circle) must be one this token reads through. A deleted
-		// place with no recorded circle is hidden.
-		var typ, cur string
-		err := s.Pool.QueryRow(ctx, `SELECT p.type, COALESCE(p.circle_id, p.family_id)::text FROM places p WHERE p.id::text = $1`, ev.PlaceID).Scan(&typ, &cur)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		typ, ok, err := s.haPlaceVisible(ctx, integ.UserID, ev, shareCircles)
+		if err != nil || !ok {
 			return nil, false, err
-		}
-		cid := ev.PlaceCircle
-		if cid == "" {
-			cid = cur
-		}
-		if cid == "" || !shareCircles[cid] {
-			return nil, false, nil
 		}
 		out["place"] = haPlaceRef{ID: ev.PlaceID, Name: ev.PlaceName, IsHome: typ == "home"}
 	case "low_battery", "trip_end", "trip_start":
@@ -135,20 +191,10 @@ func (s *Server) haEventPayload(ctx context.Context, integ *haIntegration, ev ha
 			out["data"] = ev.Data
 		}
 	case "sos", "crash":
-		// Position needs: the circle readable by the server AND the member sharing in it
-		// (SOS: the circle the alert was raised in; crash: any circle). Fail closed.
+		// Position needs a circle that is readable by the server AND in which the
+		// member shares. alerts.family_id plays no part: it is NULL for people who
+		// joined by a circle invite. Fail closed.
 		coords, readable := len(shareCircles) > 0, anyReadable
-		if ev.Kind == "sos" {
-			var fam *string
-			if err := s.Pool.QueryRow(ctx, `SELECT family_id::text FROM alerts WHERE id::text = $1`, ev.RefID).Scan(&fam); err != nil || fam == nil {
-				return nil, false, nil
-			}
-			rd, ok := readableIn[*fam]
-			if !ok {
-				return nil, false, nil
-			}
-			coords, readable = shareCircles[*fam], rd
-		}
 		loc := map[string]any{"available": false}
 		switch {
 		case !coords && readable:

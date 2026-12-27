@@ -419,7 +419,7 @@ func (s *Server) circleMembersSnapshot(ctx context.Context, circleIDs []string, 
 	}
 	defer rows.Close()
 
-	presence, err := s.placePresence(ctx, memberIDs)
+	presence, err := s.placePresence(ctx, callerID, memberIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -581,10 +581,10 @@ func (s *Server) broadcastPresence(ownerID string, ts time.Time, batteryPct *flo
 	s.hub.broadcastAdmin(msg)
 }
 
-// broadcastAvatarUpdate fans out profile-photo metadata to the photo owner's
-// family and to platform admins. Each recipient fetches protected bytes via an
+// broadcastAvatarUpdate fans out profile-photo metadata to everyone in the
+// photo owner's live circles and to platform admins. Each recipient fetches protected bytes via an
 // authenticated HTTP endpoint; no image bytes or URLs travel over the stream.
-func (s *Server) broadcastAvatarUpdate(familyID *string, userID string, hasAvatar bool, avatarVersion int64, avatarUpdatedAt *time.Time) {
+func (s *Server) broadcastAvatarUpdate(userID string, hasAvatar bool, avatarVersion int64, avatarUpdatedAt *time.Time) {
 	if !s.hub.hasAny() && !s.hub.hasAdminClients() {
 		return
 	}
@@ -599,9 +599,13 @@ func (s *Server) broadcastAvatarUpdate(familyID *string, userID string, hasAvata
 		slog.Warn("avatar broadcast: marshal failed", "err", err, "user_id", userID)
 		return
 	}
-	if familyID != nil && *familyID != "" {
-		s.hub.broadcast(*familyID, msg)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ids, err := circles.New(s.Pool).CircleIDs(ctx, userID)
+	if err != nil {
+		slog.Warn("avatar broadcast: resolve circles failed", "err", err, "user_id", userID)
 	}
+	s.hub.broadcastCircles(ids, userID, msg)
 	s.hub.broadcastAdminSafe(msg)
 }
 

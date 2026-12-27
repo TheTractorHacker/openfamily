@@ -536,7 +536,7 @@ func (s *Server) PutProfileAvatar(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.logAudit(r.Context(), claims.UserID, stringValue(familyID), "profile.avatar_uploaded", "uploaded profile avatar", clientIP(r))
-	s.broadcastAvatarUpdate(familyID, claims.UserID, true, avatarVersion, &avatarUpdatedAt)
+	s.broadcastAvatarUpdate(claims.UserID, true, avatarVersion, &avatarUpdatedAt)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -574,7 +574,7 @@ func (s *Server) DeleteProfileAvatar(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.logAudit(r.Context(), claims.UserID, stringValue(familyID), "profile.avatar_deleted", "deleted profile avatar", clientIP(r))
-	s.broadcastAvatarUpdate(familyID, claims.UserID, false, avatarVersion, nil)
+	s.broadcastAvatarUpdate(claims.UserID, false, avatarVersion, nil)
 	w.WriteHeader(http.StatusNoContent)
 }
 

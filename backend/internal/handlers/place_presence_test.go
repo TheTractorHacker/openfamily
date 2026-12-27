@@ -89,7 +89,7 @@ func TestPlacePresenceDerivedFromEvents(t *testing.T) {
 	// u3: no events.
 
 	srv := &Server{Pool: pool, hub: newHub()}
-	got, err := srv.placePresence(ctx, []string{u1, u2, u3})
+	got, err := srv.placePresence(ctx, u1, []string{u1, u2, u3})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestPlacePresenceDerivedFromEvents(t *testing.T) {
 
 	// Overlapping places: leaving Work while still inside Home reports Home.
 	ev(gHome, u2, home, "enter", 3*time.Hour)
-	got, _ = srv.placePresence(ctx, []string{u2})
+	got, _ = srv.placePresence(ctx, u1, []string{u2})
 	if p := got[u2]; p == nil || p.State != "at" || p.PlaceName != "Home" {
 		t.Fatalf("u2 overlap: %+v", p)
 	}
