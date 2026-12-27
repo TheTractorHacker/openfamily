@@ -15,6 +15,13 @@ alerts:
    state before it fires, the pair is dropped, otherwise it fires once the window
    elapses (reconcile runs every 60 s).
 
+Who hears about it follows the place. A family-wide place alerts the family only.
+A place shared with one circle alerts that circle, whoever made the place: both
+people must be in it, and the person who arrives or leaves must be sharing their
+location there and not be paused. When a place moves to another circle (or becomes
+family-wide), its alerts move with it; an alert about someone who is not in the
+new circle is switched off.
+
 Stationary jitter additionally dedups at ingest (`stationaryDedupMeters`
 10 m, widened to 25 m for poor-accuracy fixes) so a parked phone does not write
 rows or flip state.

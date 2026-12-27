@@ -106,7 +106,7 @@ func (s *Server) PostCrashAlert(w http.ResponseWriter, r *http.Request) {
 			_, _ = s.Pool.Exec(ctx, `UPDATE crash_events SET help_requested = TRUE WHERE id = $1`, id)
 			go s.announceCrashAsync(claims.UserID, id, kind)
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"id": id, "status": crashStatusPossibl})
+		writeJSON(w, http.StatusOK, s.crashAnswer(ctx, claims.UserID, id))
 		return
 	case err != pgx.ErrNoRows:
 		writeError(w, http.StatusInternalServerError, "failed to save crash report")
@@ -126,15 +126,25 @@ func (s *Server) PostCrashAlert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	go s.announceCrashAsync(claims.UserID, id, kind)
-	writeJSON(w, http.StatusCreated, map[string]any{
-		"id":      id,
-		"status":  crashStatusPossibl,
-		"message": alertNotifiedMessage,
-	})
+	writeJSON(w, http.StatusCreated, s.crashAnswer(ctx, claims.UserID, id))
+}
+
+// crashAnswer is the response for a stored crash report. It is built after the
+// announcement has started, so counting never holds that up.
+func (s *Server) crashAnswer(ctx context.Context, userID, crashID string) map[string]any {
+	recipients, message := s.crashRecipients(ctx, userID, crashID)
+	out := map[string]any{"id": crashID, "status": crashStatusPossibl, "message": message}
+	if recipients != nil {
+		out["recipients"] = *recipients
+	}
+	return out
 }
 
 func (s *Server) announceCrashAsync(userID, crashID, kind string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	s.announceCrash(ctx, userID, crashID, kind)
+	if s.crashAnnouncedHook != nil {
+		s.crashAnnouncedHook()
+	}
 }

@@ -182,6 +182,9 @@ type Server struct {
 
 	// auditHook, when set (tests), receives audit entries instead of the DB.
 	auditHook func(userID, familyID, action, detail string)
+	// crashAnnouncedHook, when set (tests), runs after a crash report was
+	// announced in the background, also when there was nobody to tell.
+	crashAnnouncedHook func()
 
 	// RefreshStore tracks refresh-token families for rotation and reuse
 	// detection. Nil means the Postgres-backed store over Pool.

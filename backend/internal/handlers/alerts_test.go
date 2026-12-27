@@ -57,15 +57,19 @@ func TestShareTokenIs128BitAndUnique(t *testing.T) {
 }
 
 func TestAlertSMSBodyNeverHasCoordinatesOrEmergencyClaims(t *testing.T) {
-	got := alertSMSBody("Frank", alertSOS, "https://example.com/alerts/share/abc")
+	got := alertSMSBody("Frank", alertSOS, "https://example.com/alerts/share/abc", true)
 	if !strings.Contains(got, "https://example.com/alerts/share/abc") || !strings.Contains(got, "NOT been contacted") {
 		t.Fatalf("got %q", got)
 	}
-	noLink := alertSMSBody("Frank", alertSOS, "")
+	noLink := alertSMSBody("Frank", alertSOS, "", false)
 	for _, b := range []string{got, noLink} {
 		if regexp.MustCompile(`-?\d{1,3}\.\d{3,}`).MatchString(b) {
 			t.Fatalf("coordinates in SMS: %q", b)
 		}
+	}
+	// The circle is mentioned only when someone is in it.
+	if !strings.Contains(got, "circle is being notified") || strings.Contains(noLink, "notified") {
+		t.Fatalf("circle claim: %q / %q", got, noLink)
 	}
 	if strings.Contains(noLink, "http") {
 		t.Fatalf("no link expected: %q", noLink)

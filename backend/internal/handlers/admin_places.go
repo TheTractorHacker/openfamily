@@ -226,7 +226,7 @@ func (s *Server) AdminUpdatePlace(w http.ResponseWriter, r *http.Request) {
 	var cur placeOut
 	if err := tx.QueryRow(r.Context(), `
 		SELECT id, COALESCE(family_id::text, ''), name, type, ST_Y(geom), ST_X(geom), radius_meters, address, created_at, circle_id
-		FROM places WHERE id = $1`, id).Scan(
+		FROM places WHERE id = $1 `+placeLockSQL, id).Scan(
 		&cur.ID, &cur.FamilyID, &cur.Name, &cur.Type, &cur.Lat, &cur.Lon, &cur.RadiusMeters, &cur.Address, &cur.CreatedAt, &cur.CircleID); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			writeError(w, http.StatusNotFound, "place not found")
@@ -269,6 +269,7 @@ func (s *Server) AdminUpdatePlace(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	geometryChanged := lat != cur.Lat || lon != cur.Lon || !floatPtrsEqual(radius, cur.RadiusMeters)
+	circleChanged := !stringPtrsEqual(circleID, cur.CircleID)
 
 	if radius != nil {
 		overlaps, err := s.placeOverlaps(r.Context(), tx, familyID, id, "", lon, lat, *radius)
@@ -282,9 +283,9 @@ func (s *Server) AdminUpdatePlace(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if geometryChanged {
+	if geometryChanged || circleChanged {
 		// Same serialization as UpdatePlace: hold the geofence rows so a
-		// concurrent ingest cannot write state against the old geometry.
+		// concurrent ingest cannot write state against the old geometry or scope.
 		rows, err := tx.Query(r.Context(), `SELECT id FROM geofences WHERE place_id = $1 FOR UPDATE`, id)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to lock geofences")
@@ -304,6 +305,13 @@ func (s *Server) AdminUpdatePlace(w http.ResponseWriter, r *http.Request) {
 		WHERE id = $1`, id, name, placeType, lon, lat, radius, address, circleID); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to update place")
 		return
+	}
+	if circleChanged {
+		if err := rescopePlaceGeofences(r.Context(), tx, id); err != nil {
+			slog.Error("place geofence rescope failed", "err", err, "place_id", id)
+			writeError(w, http.StatusInternalServerError, "failed to update place alerts")
+			return
+		}
 	}
 	if geometryChanged {
 		if _, err := tx.Exec(r.Context(), `

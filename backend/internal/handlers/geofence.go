@@ -224,13 +224,11 @@ func (s *Server) CreateGeofence(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "place is not alertable (missing location or radius)")
 		return
 	}
-	// A geofence on a place of the caller's own family is a family geofence
-	// (as before); any other visible place is a circle place, and its geofence
-	// is scoped by that circle (family_id NULL).
-	familyID := ""
-	if callerFamily != "" && placeFamily == callerFamily {
-		familyID = callerFamily
-	} else if placeCircle == nil {
+	// The place decides the scope: a circle place gives a circle geofence
+	// (family_id NULL, everyone in that circle), whoever made the place; a
+	// family-wide place gives a family geofence, for that family only.
+	familyID := geofenceFamily(placeFamily, placeCircle)
+	if placeCircle == nil && (familyID == "" || familyID != callerFamily) {
 		writeError(w, http.StatusNotFound, "place not found")
 		return
 	}
@@ -273,9 +271,7 @@ func (s *Server) CreateGeofence(w http.ResponseWriter, r *http.Request) {
 	// Lock the place row to serialize the family-wide vs per-user overlap check
 	// with concurrent geofence creates/updates, so two concurrent creates cannot
 	// both pass the check.
-	var lockedPlace string
-	if err := tx.QueryRow(r.Context(), `SELECT id FROM places WHERE id = $1 FOR UPDATE`, req.PlaceID).Scan(&lockedPlace); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to lock place")
+	if !lockPlaceUnchanged(w, r, tx, req.PlaceID, placeFamily, placeCircle) {
 		return
 	}
 
@@ -370,7 +366,10 @@ func (s *Server) UpdateGeofence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Validate any referenced place/user belongs to the family.
+	// Validate the referenced place and user. Moving a geofence to another
+	// place gives it that place's scope, as in CreateGeofence.
+	newFamily, newCircle := familyID, gf.placeCircle
+	var placeFamily string
 	if req.PlaceID != nil {
 		if *req.PlaceID == "" {
 			writeError(w, http.StatusBadRequest, "place_id cannot be empty")
@@ -380,19 +379,11 @@ func (s *Server) UpdateGeofence(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "place not found")
 			return
 		}
-		// A family geofence stays on its family's places; a circle geofence
-		// moves only to another circle place the caller can see.
-		scopeSQL := `p.family_id = $3::uuid AND ` + placeVisibleSQL("p", "$2::uuid")
-		var scopeArg any = nullableUUID(familyID)
-		if familyID == "" {
-			scopeSQL, scopeArg = `p.circle_id IS NOT NULL AND $3::uuid IS NULL AND `+placeReadableSQL("p", "$2::uuid"), nil
-		}
 		var geomExists, radiusExists bool
-		var newCircle *string
 		if err := s.Pool.QueryRow(r.Context(), `
-			SELECT geom IS NOT NULL, radius_meters IS NOT NULL, p.circle_id::text
-			FROM places p WHERE p.id = $1 AND `+scopeSQL,
-			*req.PlaceID, claims.UserID, scopeArg).Scan(&geomExists, &radiusExists, &newCircle); err != nil {
+			SELECT geom IS NOT NULL, radius_meters IS NOT NULL, COALESCE(p.family_id::text, ''), p.circle_id::text
+			FROM places p WHERE p.id = $1 AND `+placeReadableSQL("p", "$2::uuid"),
+			*req.PlaceID, claims.UserID).Scan(&geomExists, &radiusExists, &placeFamily, &newCircle); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				writeError(w, http.StatusNotFound, "place not found")
 				return
@@ -404,20 +395,21 @@ func (s *Server) UpdateGeofence(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "place is not alertable (missing location or radius)")
 			return
 		}
-		if familyID == "" {
-			gf.placeCircle = newCircle
+		newFamily = geofenceFamily(placeFamily, newCircle)
+		if s.refuseIfPrivateCircle(w, r.Context(), scopedGeofence{familyID: newFamily, placeCircle: newCircle}.scope()) {
+			return
 		}
 	}
-	// The tracked user must be in scope: a new user, or the current one when a
-	// circle geofence moves to another circle's place.
+	// The tracked user must be in scope: a new user, or the current one when
+	// the geofence moves to a circle place or to another scope.
 	checkUser := (*string)(nil)
 	if req.UserID.set && req.UserID.value != nil {
 		checkUser = req.UserID.value
-	} else if !req.UserID.set && familyID == "" && req.PlaceID != nil {
+	} else if !req.UserID.set && req.PlaceID != nil && (newFamily == "" || newFamily != familyID) {
 		checkUser = curUserID
 	}
 	if checkUser != nil {
-		ok, err := s.geofenceUserInScope(r.Context(), *checkUser, familyID, gf.placeCircle)
+		ok, err := s.geofenceUserInScope(r.Context(), *checkUser, newFamily, newCircle)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to validate user")
 			return
@@ -445,6 +437,9 @@ func (s *Server) UpdateGeofence(w http.ResponseWriter, r *http.Request) {
 	if req.PlaceID != nil {
 		sets = append(sets, fmt.Sprintf("place_id = $%d", arg))
 		args = append(args, *req.PlaceID)
+		arg++
+		sets = append(sets, fmt.Sprintf("family_id = $%d::uuid", arg))
+		args = append(args, nullableUUID(newFamily))
 		arg++
 	}
 	if req.UserID.set {
@@ -484,7 +479,11 @@ func (s *Server) UpdateGeofence(w http.ResponseWriter, r *http.Request) {
 	// it). Lock the place row to serialize concurrent geofence changes.
 	if (req.PlaceID != nil || req.UserID.set) && effPlaceID != nil {
 		var lockedPlace string
-		if err := tx.QueryRow(r.Context(), `SELECT id FROM places WHERE id = $1 FOR UPDATE`, *effPlaceID).Scan(&lockedPlace); err != nil {
+		if req.PlaceID != nil {
+			if !lockPlaceUnchanged(w, r, tx, *req.PlaceID, placeFamily, newCircle) {
+				return
+			}
+		} else if err := tx.QueryRow(r.Context(), `SELECT id FROM places WHERE id = $1 `+placeLockSQL, *effPlaceID).Scan(&lockedPlace); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to lock place")
 			return
 		}
@@ -619,6 +618,62 @@ func (s *Server) geofenceUserInScope(ctx context.Context, userID, familyID strin
 		err = s.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM live_circle_members WHERE user_id = $1 AND circle_id = $2)`, userID, *circleID).Scan(&ok)
 	}
 	return ok, err
+}
+
+// geofenceFamily is the family_id a geofence on a place must have: none for a
+// circle place (the circle is the scope, also when its creator has a family),
+// the place's family for a family-wide one.
+func geofenceFamily(placeFamily string, placeCircle *string) string {
+	if placeCircle != nil {
+		return ""
+	}
+	return placeFamily
+}
+
+// placeLockSQL locks a place row against other changes. It is not FOR UPDATE:
+// an arrival being recorded holds its geofence row and then references the
+// place (foreign key), while a place change holds the place and then wants the
+// geofence rows. FOR UPDATE would make those two deadlock and lose the arrival.
+const placeLockSQL = `FOR NO KEY UPDATE`
+
+// lockPlaceUnchanged locks the place row and confirms it still has the scope
+// the request was checked against, so a geofence cannot be stored with the
+// scope the place had before a concurrent change. It writes the error.
+func lockPlaceUnchanged(w http.ResponseWriter, r *http.Request, tx pgx.Tx, placeID, family string, circle *string) bool {
+	var curFamily string
+	var curCircle *string
+	if err := tx.QueryRow(r.Context(), `
+		SELECT COALESCE(family_id::text, ''), circle_id::text FROM places WHERE id = $1 `+placeLockSQL,
+		placeID).Scan(&curFamily, &curCircle); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to lock place")
+		return false
+	}
+	if curFamily != family || !stringPtrsEqual(curCircle, circle) {
+		writeError(w, http.StatusConflict, "this place was just changed; try again")
+		return false
+	}
+	return true
+}
+
+// rescopePlaceGeofences gives the geofences of a place the scope the place has
+// now, after its circle_id changed in the same transaction. Their stored
+// inside/outside state is dropped (the next point is a new baseline, so no
+// alert fires from the change itself). A geofence that tracks someone outside
+// the new scope can never fire, so it is switched off rather than left looking
+// active; it is not deleted because its past events hang on it.
+func rescopePlaceGeofences(ctx context.Context, tx pgx.Tx, placeID string) error {
+	if _, err := tx.Exec(ctx, `
+		UPDATE geofences g SET
+		  family_id = CASE WHEN p.circle_id IS NULL THEN p.family_id END,
+		  enabled = g.enabled AND (g.user_id IS NULL
+		    OR (p.circle_id IS NULL AND EXISTS (SELECT 1 FROM users u WHERE u.id = g.user_id AND u.family_id = p.family_id))
+		    OR EXISTS (SELECT 1 FROM live_circle_members m WHERE m.circle_id = p.circle_id AND m.user_id = g.user_id))
+		FROM places p WHERE p.id = $1 AND g.place_id = p.id`, placeID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `
+		DELETE FROM geofence_states WHERE geofence_id IN (SELECT id FROM geofences WHERE place_id = $1)`, placeID)
+	return err
 }
 
 type scopedGeofence struct {

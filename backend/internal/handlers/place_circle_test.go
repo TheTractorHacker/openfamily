@@ -102,7 +102,7 @@ func TestCirclePlaceAlertRecipients(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	recipients := func(circle any) map[string]bool {
+	recipients := func(circle any, scope string) map[string]bool {
 		t.Helper()
 		var placeID, gfID, evID string
 		if err := e.pool.QueryRow(ctx, `
@@ -110,7 +110,7 @@ func TestCirclePlaceAlertRecipients(t *testing.T) {
 			VALUES ($1, 'p', ST_SetSRID(ST_MakePoint(-75, 40), 4326), 200, $2) RETURNING id`, fam, circle).Scan(&placeID); err != nil {
 			t.Fatal(err)
 		}
-		if err := e.pool.QueryRow(ctx, `INSERT INTO geofences (family_id, place_id) VALUES ($1, $2) RETURNING id`, fam, placeID).Scan(&gfID); err != nil {
+		if err := e.pool.QueryRow(ctx, `INSERT INTO geofences (family_id, place_id) VALUES ($1, $2) RETURNING id`, nullableUUID(scope), placeID).Scan(&gfID); err != nil {
 			t.Fatal(err)
 		}
 		tx, err := e.pool.Begin(ctx)
@@ -123,7 +123,7 @@ func TestCirclePlaceAlertRecipients(t *testing.T) {
 			VALUES ($1, $2, $3, 'enter', now()) RETURNING id`, gfID, e.ids["A"], placeID).Scan(&evID); err != nil {
 			t.Fatal(err)
 		}
-		if err := srv.createEventDeviceRows(ctx, tx, evID, e.ids["A"], fam, "enter"); err != nil {
+		if err := srv.createEventDeviceRows(ctx, tx, evID, e.ids["A"], scope, "enter"); err != nil {
 			t.Fatal(err)
 		}
 		rows, err := tx.Query(ctx, `SELECT dev.user_id::text FROM geofence_event_devices d JOIN devices dev ON dev.id = d.device_id WHERE d.event_id = $1`, evID)
@@ -139,10 +139,10 @@ func TestCirclePlaceAlertRecipients(t *testing.T) {
 		}
 		return out
 	}
-	if got := recipients(nil); !got[e.ids["B"]] || !got[e.ids["C"]] {
+	if got := recipients(nil, fam); !got[e.ids["B"]] || !got[e.ids["C"]] {
 		t.Fatalf("family-wide place must alert B and C: %v", got)
 	}
-	if got := recipients(x); !got[e.ids["B"]] || got[e.ids["C"]] {
+	if got := recipients(x, ""); !got[e.ids["B"]] || got[e.ids["C"]] {
 		t.Fatalf("circle place must alert B only: %v", got)
 	}
 }

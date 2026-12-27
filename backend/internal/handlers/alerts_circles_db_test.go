@@ -141,8 +141,16 @@ func TestCircleOnlyAlertsReachCircleMatesAndNobodyElse(t *testing.T) {
 	e.connect("C", c2)
 	e.connect("D", c3)
 
-	// P is in no circle at all: still refused.
-	e.mustCode("P", "POST", "/alerts/sos", map[string]any{}, 404)
+	// P is in no circle at all: refused, with a reason the app can show.
+	for _, path := range []string{"/alerts/sos", "/alerts/help", "/alerts/check-in"} {
+		if got := e.mustCode("P", "POST", path, map[string]any{}, 409); got["code"] != "no_circle" || got["error"] == "" {
+			t.Fatalf("%s without a circle: %v", path, got)
+		}
+	}
+	var stored int
+	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM alerts WHERE user_id = $1`, e.ids["P"]).Scan(&stored); err != nil || stored != 0 {
+		t.Fatalf("refused alerts stored: %d %v", stored, err)
+	}
 
 	sos := e.mustCode("A", "POST", "/alerts/sos", map[string]any{"lat": 1.5, "lon": 2.5, "note": "car"}, 201)
 	id := sos["id"].(string)
