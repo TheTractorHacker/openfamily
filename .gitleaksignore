@@ -30,3 +30,4 @@ e35e488c29e7e59a27cfcfb22a4b7ccacb12f4ae:backend/internal/e2ee/testdata/vectors.
 4410b720d5fddea30b19f0c70904d3f0ccbec092:backend/internal/config/config_test.go:generic-api-key:32
 06ed4c0ef5a3253e655d2365bda911094740d66c:backend/internal/config/config_test.go:generic-api-key:32
 7b6a0aa6af878af55bb02d29969e0e874ea877aa:app/test/services/e2ee/survive_update_test.dart:generic-api-key:247
+d967fba14150b0055a77d2731e6ffaac4faa983a:app/test/services/family_service_resume_test.dart:generic-api-key:39
