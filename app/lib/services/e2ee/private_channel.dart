@@ -1501,7 +1501,9 @@ class ChannelSync {
     }
     int after = await cursor(circleId);
     int pulled = 0;
-    for (int page = 0; pulled < maxItemsPerCall && (maxPages == null || page < maxPages); page++) {
+    // Items alone do not bound the loop: pages are counted too, whatever they hold.
+    final int pageCap = maxPages ?? maxItemsPerCall ~/ _minPageLimit;
+    for (int page = 0; pulled < maxItemsPerCall && page < pageCap; page++) {
       final Page p;
       try {
         p = await api.pull(circleId, after, purposes: purposes, limit: _limit);
@@ -1521,6 +1523,8 @@ class ChannelSync {
         _limit = pageLimit;
         break;
       }
+      // An empty page that promises more: try again on a later catch-up.
+      if (p.items.isEmpty) break;
     }
     return SyncStats(accepted, rejected);
   }

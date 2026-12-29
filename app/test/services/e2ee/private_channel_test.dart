@@ -529,6 +529,15 @@ void main() {
       expect(srv.limits, <int>[500], reason: 'back to full pages');
     });
 
+    test('a server that keeps promising more is asked a limited number of times', () async {
+      final _EndlessApi empty = _EndlessApi(perPage: 0);
+      await ChannelSync(api: empty, receiver: receiver, kv: recvKv, pageLimit: 500).catchUp(circle, onItem: (_) {});
+      expect(empty.pulls, 1);
+      final _EndlessApi one = _EndlessApi(perPage: 1);
+      await ChannelSync(api: one, receiver: receiver, kv: recvKv, pageLimit: 500).catchUp(circle, onItem: (_) {});
+      expect(one.pulls, ChannelSync.maxItemsPerCall ~/ 50);
+    });
+
     test('a server that never moves the cursor is not asked forever', () async {
       final _ClampingApi srv = _ClampingApi(total: 10, max: 0);
       final ChannelSync sync = ChannelSync(api: srv, receiver: receiver, kv: recvKv, pageLimit: 500);
@@ -565,6 +574,30 @@ class _ClampingApi implements ChannelApi {
       ],
       after + n,
       after + n < total,
+    );
+  }
+}
+
+/// Always promises another page and moves the cursor, with [perPage] items.
+class _EndlessApi implements ChannelApi {
+  _EndlessApi({required this.perPage});
+  final int perPage;
+  int pulls = 0;
+
+  @override
+  Future<List<BatchResult>> postBatch(String circleId, String deviceId, List<WireItem> items) async => <BatchResult>[];
+
+  @override
+  Future<Page> pull(String circleId, int after, {List<String>? purposes, int limit = 200}) async {
+    pulls++;
+    return Page(
+      <WireItem>[
+        for (int i = 1; i <= perPage; i++)
+          WireItem(
+              circleId: 'another-circle', deviceId: 'd', seq: after + i, purpose: 'fix', epoch: 1, sizeBucket: 256, ciphertext: Uint8List(0), id: after + i)
+      ],
+      after + 1,
+      true,
     );
   }
 }
