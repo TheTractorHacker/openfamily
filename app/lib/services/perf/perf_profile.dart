@@ -103,7 +103,7 @@ class PerfProfile {
     tileDiskCacheBytes: 50 * 1024 * 1024,
     tileConcurrency: 2,
     maxHistoryPoints: 6000, // the limit before tiers existed
-    catchUpPageSize: 200, // the page size before tiers existed
+    catchUpPageSize: 500, // the most the server hands out per request
     chatPageSize: 50,
     reduceEffects: false,
     animationScale: 1,

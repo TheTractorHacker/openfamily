@@ -120,7 +120,12 @@ Member memberFromAvatarUpdate(Member existing, Map<String, dynamic> json) {
 /// A `location` frame always carries a fresh `lat`/`lon`, so the position is
 /// updated in place; the other fields fall back to the existing values when
 /// the frame omits them.
+///
+/// A frame whose fix is older than the one [existing] already has (a queued
+/// report, a replay of a remembered position, the copy of another circle)
+/// changes nothing but the liveness it proves: see [isOlderFix].
 Member memberFromLocationUpdate(Member existing, Map<String, dynamic> json) {
+  if (isOlderFix(existing, json)) return _livenessFromOlderFix(existing, json);
   final num? lat = json['lat'] as num?;
   final num? lon = json['lon'] as num?;
   final dynamic ts = json['ts'];
@@ -206,6 +211,61 @@ Member memberFromLocationUpdate(Member existing, Map<String, dynamic> json) {
     clearSlowSince: slowSince == null,
     lastSeen: timestamp,
     accuracyMeters: accuracy?.toDouble() ?? existing.accuracyMeters,
+  );
+}
+
+/// How far ahead of the clock a known fix may be before its time is not
+/// believed any more.
+const Duration _kFutureFixTolerance = Duration(minutes: 2);
+
+/// Whether [json] carries a fix taken before the one [existing] shows. Frames
+/// without a time, and members without a timed position, never count as older.
+///
+/// A person can have two devices whose clocks differ. A known fix from the
+/// future (measured against this phone's clock and the server's receipt time,
+/// whichever is later) says nothing about order, so it never holds a new fix
+/// back.
+bool isOlderFix(Member existing, Map<String, dynamic> json) {
+  final DateTime? known = existing.fixTime;
+  final DateTime? ts = _parseTs(json['ts']);
+  if (existing.position == null || known == null || ts == null) return false;
+  if (!ts.isBefore(known)) return false;
+  final DateTime clock =
+      _newer(_parseTs(json['last_seen_at']), DateTime.now().toUtc())!;
+  return !known.isAfter(clock.add(_kFutureFixTolerance));
+}
+
+/// [existing] with only what an older fix can still add: a later "last seen"
+/// (never an earlier one) and the state that follows from it, and a battery
+/// level when none was known.
+Member _livenessFromOlderFix(Member existing, Map<String, dynamic> json) {
+  final DateTime? heardAt = _parseTs(json['last_seen_at']);
+  final num? battery = json['battery_pct'] as num?;
+  final bool newBattery = existing.batteryPercent == 0 && battery != null;
+  final DateTime? lastSeen = _newer(existing.lastSeen, heardAt);
+  if (lastSeen == existing.lastSeen && !newBattery) return existing;
+  final int batteryPercent =
+      newBattery ? battery.round() : existing.batteryPercent;
+  final bool charging =
+      newBattery ? json['charging'] == true : existing.charging;
+  return existing.copyWith(
+    status: _statusFrom(
+      position: existing.position,
+      lastSeen: lastSeen,
+      batteryPct: batteryPercent > 0 ? batteryPercent : null,
+      charging: charging,
+      accuracy: existing.accuracyMeters,
+    ),
+    batteryPercent: batteryPercent,
+    charging: charging,
+    address: isStaleAddress(existing.address)
+        ? _addressFrom(
+            position: existing.position,
+            lastSeen: lastSeen,
+            movement: existing.movement,
+          )
+        : existing.address,
+    lastSeen: lastSeen,
   );
 }
 

@@ -99,6 +99,7 @@ class MapScreen extends StatefulWidget {
     this.selectionStore,
     this.motionHub,
     this.watchClient,
+    this.now,
   });
 
   /// When hosted in the app shell, the live roster is published here so the
@@ -124,6 +125,9 @@ class MapScreen extends StatefulWidget {
 
   /// Injected in tests; defaults to a client that POSTs /locations/watch.
   final WatchClient? watchClient;
+
+  /// Injected in tests; defaults to the phone's clock.
+  final DateTime Function()? now;
 
   @override
   State<MapScreen> createState() => _MapScreenState();
@@ -303,33 +307,74 @@ class _MapScreenState extends State<MapScreen>
   }
 
   /// Opens on the last known own position (read from disk before the first
-  /// frame), then asks the phone for a fresh fix without ever prompting.
+  /// frame), then asks the phone for its last known and a fresh fix without
+  /// ever prompting.
   void _initStartCamera() {
     final LatLng? cached = OwnPositionCache.value;
     if (cached != null) {
-      _offerOwn(cached, fresh: false);
+      _offerOwn(cached, fresh: false, at: OwnPositionCache.takenAt);
     } else {
       // Not preloaded (tests, a very early open): read it now.
       unawaited(OwnPositionCache.load().then((_) {
         final LatLng? p = OwnPositionCache.value;
-        if (p != null && mounted) _offerOwn(p, fresh: false);
+        if (p != null && mounted) {
+          _offerOwn(p, fresh: false, at: OwnPositionCache.takenAt);
+        }
       }));
     }
     unawaited(_freshOwnFix());
   }
 
-  Future<void> _freshOwnFix() async {
-    final LatLng? p =
-        await LocationService.currentPosition(askPermission: false);
-    if (p == null || !mounted) return;
-    unawaited(OwnPositionCache.save(p));
-    _offerOwn(p, fresh: true);
+  /// Coming back to the app, how long the re-centre waits for a fresh fix
+  /// before it uses the newest position known meanwhile.
+  static const Duration _resumeFixWait = Duration(seconds: 3);
+
+  int _ownFixRun = 0;
+
+  /// Since when the app was away, while the fresh fix asked for on return has
+  /// not been answered. Leaving again at once must not lose that request.
+  DateTime? _fixOwedSince;
+
+  /// The phone's last known fix first (instant), then a fresh one (up to 10 s,
+  /// and often nothing indoors).
+  Future<void> _freshOwnFix({bool resumed = false}) async {
+    final int run = ++_ownFixRun;
+    final OwnFix? last = await LocationService.lastKnownFix();
+    if (!mounted || run != _ownFixRun) return;
+    if (last != null) _takeOwnFix(last, fresh: false);
+    if (resumed && !_appResumed) return; // gone again: no fix from the background
+    final Future<OwnFix?> current =
+        LocationService.currentFix(askPermission: false);
+    if (resumed) {
+      final OwnFix? quick =
+          await current.timeout(_resumeFixWait, onTimeout: () => null);
+      if (!mounted || run != _ownFixRun) return;
+      if (quick == null) {
+        final LatLng? p = _start.recentreWithoutFix();
+        if (p != null) _moveToOwn(p);
+      }
+    }
+    final OwnFix? fix = await current;
+    if (!mounted || run != _ownFixRun) return;
+    _fixOwedSince = null;
+    if (fix == null) return;
+    _takeOwnFix(fix, fresh: true);
+  }
+
+  void _takeOwnFix(OwnFix fix, {required bool fresh}) {
+    unawaited(OwnPositionCache.save(fix.position, at: fix.at));
+    _offerOwn(fix.position, fresh: fresh, at: fix.at);
   }
 
   /// Centres on your own position when the start policy allows it.
-  void _offerOwn(LatLng p, {required bool fresh}) {
+  void _offerOwn(LatLng p, {required bool fresh, DateTime? at}) {
+    if (_start.offerOwn(p, fresh: fresh, at: at, now: _now())) _moveToOwn(p);
+  }
+
+  DateTime _now() => (widget.now ?? DateTime.now)();
+
+  void _moveToOwn(LatLng p) {
     final bool hadOwn = _startOwn != null;
-    if (!_start.offerOwn(p, fresh: fresh)) return;
     _startOwn = p;
     if (!_mapReady) return; // onMapReady applies it.
     if (hadOwn || _start.placedBy == StartSource.freshOwn) {
@@ -401,7 +446,8 @@ class _MapScreenState extends State<MapScreen>
   }
 
   /// Your own member's position (your last report) is remembered on disk for
-  /// the next cold start and, until a fresh fix exists, is where the map opens.
+  /// the next cold start and, when it is newer than what the map opened on, is
+  /// where the map goes until a fresh fix exists.
   void _noteOwnPosition(List<Member> live) {
     final String? uid = _userId;
     if (uid == null) return;
@@ -409,8 +455,9 @@ class _MapScreenState extends State<MapScreen>
       if (m.id != uid) continue;
       final LatLng? p = m.position;
       if (p == null) return;
-      unawaited(OwnPositionCache.save(p, at: m.fixTime ?? m.lastSeen));
-      _offerOwn(p, fresh: false);
+      final DateTime? at = m.fixTime ?? m.lastSeen;
+      unawaited(OwnPositionCache.save(p, at: at));
+      _offerOwn(p, fresh: false, at: at);
       return;
     }
   }
@@ -746,20 +793,24 @@ class _MapScreenState extends State<MapScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
-      _pausedAt = DateTime.now();
+      _pausedAt = _now();
       TrackingJournal.instance.record('app_paused');
       unawaited(PrivateRuntime.instance.flushStores().catchError((Object _) {}));
       _reporter.stop();
       _appResumed = false;
       _syncWatch();
     } else if (state == AppLifecycleState.resumed) {
-      final DateTime? away = _pausedAt;
+      final DateTime? pausedAt = _pausedAt;
       _pausedAt = null;
+      final Duration? away =
+          pausedAt == null ? null : _now().difference(pausedAt);
       TrackingJournal.instance.record(
-          'app_resumed', away == null ? '' : 'away_s=${DateTime.now().difference(away).inSeconds}');
+          'app_resumed', away == null ? '' : 'away_s=${away.inSeconds}');
       _appResumed = true;
       _syncWatch();
-      _onResumed();
+      final DateTime? since = _fixOwedSince ?? pausedAt;
+      if (pausedAt != null) _fixOwedSince = since;
+      _onResumed(pausedAt == null ? null : _now().difference(since!));
     }
   }
 
@@ -773,8 +824,17 @@ class _MapScreenState extends State<MapScreen>
   }
 
   /// Restarts the foreground reporter and refreshes family
-  /// data.
-  Future<void> _onResumed() async {
+  /// data. [away]: how long the app was in the background (null: it was not).
+  Future<void> _onResumed(Duration? away) async {
+    // A socket that went silent while the app slept is replaced now instead of
+    // when its watchdog notices.
+    _familyService.reconnectIfSilent();
+    if (away != null && away > StartCamera.recentreAfterAway) {
+      _start.armRecentre(away, now: _now());
+      unawaited(_freshOwnFix(resumed: true));
+    } else {
+      _fixOwedSince = null;
+    }
     if (LocationSharingService.enabled.value) {
       _reporter.start();
     }
@@ -899,13 +959,16 @@ class _MapScreenState extends State<MapScreen>
       for (final Member m in _members) {
         if (m.id == uid && m.position != null) {
           _animateTo(m.position!, 15);
+          _start.centredOnOwn(at: m.fixTime ?? m.lastSeen, now: _now());
           return;
         }
       }
     }
-    final LatLng? pos = await LocationService.currentPosition();
-    if (pos == null || !mounted) return;
-    _animateTo(pos, 15);
+    final int asked = _start.takeOvers;
+    final OwnFix? fix = await LocationService.currentFix();
+    if (fix == null || !mounted || _start.takeOvers != asked) return;
+    _animateTo(fix.position, 15);
+    _start.centredOnOwn(at: fix.at, now: _now());
   }
 
   /// Expands a tapped cluster so its members fan out and become tappable.
@@ -926,7 +989,12 @@ class _MapScreenState extends State<MapScreen>
     final double? prev = _lastZoom;
     _lastZoom = camera.zoom;
     _camera = camera;
-    if (hasGesture) _start.takeOver();
+    if (hasGesture) {
+      _start.takeOver();
+      // A glide still running must not pull the map out of the user's hand.
+      _cameraAnim?.dispose();
+      _cameraAnim = null;
+    }
     // Any user pan / pinch / fling takes the camera back. Programmatic moves
     // (the follow lock itself) report hasGesture == false.
     if (hasGesture && _follow.targetId != null) _breakFollowLock();
@@ -978,6 +1046,8 @@ class _MapScreenState extends State<MapScreen>
 
   void _fitPoints(List<LatLng> points) {
     if (points.isEmpty) return;
+    _cameraAnim?.dispose();
+    _cameraAnim = null;
     if (points.length == 1) {
       _mapController.move(_aboveSheet(points.first, _ownZoom), _ownZoom);
       return;
@@ -1091,8 +1161,13 @@ class _MapScreenState extends State<MapScreen>
     });
     final String? scope = _selection.effectiveId;
     if (userPicked) _start.takeOver();
+    final int asked = _start.takeOvers;
     unawaited(_familyService.setCircle(scope).then((_) {
-      if (mounted && _mapReady && userPicked) _fitToMembers();
+      // Not when the user moved the map, picked someone or picked another
+      // circle while this one was loading.
+      if (mounted && _mapReady && userPicked && _start.takeOvers == asked) {
+        _fitToMembers();
+      }
     }));
   }
 

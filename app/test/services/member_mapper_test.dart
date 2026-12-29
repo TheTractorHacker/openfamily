@@ -156,7 +156,7 @@ void main() {
             heartbeatTs.subtract(const Duration(seconds: 2)).toIso8601String(),
       });
 
-      expect(updated.position, const LatLng(37.1, -122.1));
+      expect(updated.position, const LatLng(37.0, -122.0));
       expect(updated.lastSeen, heartbeatTs);
     });
 

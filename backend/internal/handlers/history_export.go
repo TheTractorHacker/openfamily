@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/TheTractorHacker/openfamily/backend/internal/circles"
 	"github.com/TheTractorHacker/openfamily/backend/internal/config"
 	"github.com/TheTractorHacker/openfamily/backend/internal/middleware"
 	"github.com/go-chi/chi/v5"
@@ -93,7 +94,7 @@ func (s *Server) AdminExportMemberHistory(w http.ResponseWriter, r *http.Request
 		FROM locations l
 		JOIN devices d ON d.id = l.device_id
 		WHERE d.user_id = $1 AND l.ts >= $2 AND l.ts < $3
-		  AND (l.e2ee_circle_id IS NULL OR e2ee_member_server_ok(l.e2ee_circle_id, d.user_id))
+		  AND `+circles.ServerReadableRowSQL("l.e2ee_circle_id", circles.ServerReadableIDsSQL("$1"))+`
 		  AND `+timesSQL("$5")+` @> l.ts
 		ORDER BY l.ts
 		LIMIT $4`, memberID, from, to, exportPointCap, string(times))

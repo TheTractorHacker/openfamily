@@ -7,7 +7,7 @@
 // /family/members/{id}/history endpoint the app's day-detail screen uses.
 
 import React from 'react'
-import { CircleMarker, MapContainer, Polyline, useMap } from 'react-leaflet'
+import { CircleMarker, MapContainer, Polyline, useMap } from '../map/leafletReact'
 import {
   exportMemberHistory,
   getFamilyMemberHistory,
@@ -523,8 +523,20 @@ function HistoryMap({
   heatPoints: HistoryTrailPoint[]
   playback: ReturnType<typeof usePlayback> | null
 }) {
-  const trail = (history?.trail ?? []).map((p) => [p.lat, p.lon] as [number, number])
-  const visits = (history?.visits ?? []).filter((v: HistoryVisit) => v.kind !== 'transit')
+  // Memoized: playback re-renders this on every frame, and FitTrail must only
+  // frame the trail when the day changes, or the map cannot be panned meanwhile.
+  const trail = React.useMemo(
+    () => (history?.trail ?? []).map((p) => [p.lat, p.lon] as [number, number]),
+    [history],
+  )
+  const visits = React.useMemo(
+    () => (history?.visits ?? []).filter((v: HistoryVisit) => v.kind !== 'transit'),
+    [history],
+  )
+  const fitTo = React.useMemo(
+    () => (trail.length >= 2 ? trail : visits.map((v) => [v.lat, v.lon] as [number, number])),
+    [trail, visits],
+  )
   const center: [number, number] =
     trail[0] ?? (visits[0] ? [visits[0].lat, visits[0].lon] : [37.7749, -122.4194])
 
@@ -567,7 +579,7 @@ function HistoryMap({
       ))}
       {heat && <HeatLayer points={heatPoints} />}
       {playback && <PlaybackLayer trail={history.trail} playback={playback} />}
-      <FitTrail positions={trail.length >= 2 ? trail : visits.map((v) => [v.lat, v.lon] as [number, number])} />
+      <FitTrail positions={fitTo} />
     </MapContainer>
   )
 }

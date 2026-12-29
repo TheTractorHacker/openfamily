@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -505,5 +506,65 @@ void main() {
       expect(got, isEmpty);
       expect(s.accepted, 0);
     });
+
+    test('a server that serves smaller pages than asked for is drained up to the same item cap', () async {
+      final _ClampingApi srv = _ClampingApi(total: 5000, max: 200);
+      final ChannelSync sync = ChannelSync(api: srv, receiver: receiver, kv: recvKv, pageLimit: 500);
+      await sync.catchUp(circle, onItem: (_) {});
+      expect(await sync.cursor(circle), 5000);
+      expect(srv.pulls, 25);
+    });
+
+    test('a page that gets no answer is asked for smaller next time, until all is fetched', () async {
+      final _ClampingApi srv = _ClampingApi(total: 600, max: 500, tooBig: 200);
+      final ChannelSync sync = ChannelSync(api: srv, receiver: receiver, kv: recvKv, pageLimit: 500);
+      for (int i = 0; i < 2; i++) {
+        await expectLater(sync.catchUp(circle, onItem: (_) {}), throwsA(isA<TimeoutException>()));
+      }
+      await sync.catchUp(circle, onItem: (_) {});
+      expect(await sync.cursor(circle), 600);
+      expect(srv.limits, <int>[500, 250, 125, 125, 125, 125, 125]);
+      srv.limits.clear();
+      await expectLater(sync.catchUp(circle, onItem: (_) {}), throwsA(isA<TimeoutException>()));
+      expect(srv.limits, <int>[500], reason: 'back to full pages');
+    });
+
+    test('a server that never moves the cursor is not asked forever', () async {
+      final _ClampingApi srv = _ClampingApi(total: 10, max: 0);
+      final ChannelSync sync = ChannelSync(api: srv, receiver: receiver, kv: recvKv, pageLimit: 500);
+      await sync.catchUp(circle, onItem: (_) {});
+      expect(srv.pulls, 1);
+    });
   });
+}
+
+/// Serves [total] items that no receiver accepts, at most [max] per page.
+class _ClampingApi implements ChannelApi {
+  _ClampingApi({required this.total, required this.max, this.tooBig});
+  final int total, max;
+
+  /// Requests for more items than this get no answer in time.
+  final int? tooBig;
+  final List<int> limits = <int>[];
+  int pulls = 0;
+
+  @override
+  Future<List<BatchResult>> postBatch(String circleId, String deviceId, List<WireItem> items) async => <BatchResult>[];
+
+  @override
+  Future<Page> pull(String circleId, int after, {List<String>? purposes, int limit = 200}) async {
+    pulls++;
+    limits.add(limit);
+    if (tooBig != null && limit > tooBig!) throw TimeoutException('slow');
+    final int n = <int>[limit, max, total - after].reduce((int a, int b) => a < b ? a : b);
+    return Page(
+      <WireItem>[
+        for (int i = 1; i <= n; i++)
+          WireItem(
+              circleId: 'another-circle', deviceId: 'd', seq: after + i, purpose: 'fix', epoch: 1, sizeBucket: 256, ciphertext: Uint8List(0), id: after + i)
+      ],
+      after + n,
+      after + n < total,
+    );
+  }
 }

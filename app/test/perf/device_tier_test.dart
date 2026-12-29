@@ -52,9 +52,13 @@ void main() {
       expect(l.catchUpPageSize < s.catchUpPageSize, isTrue);
       expect(l.tileMemoryCacheBytes < f.tileMemoryCacheBytes, isTrue);
     });
+    test('full asks for the largest page the server serves, low-memory tiers do not', () {
+      expect(PerfProfile.full.catchUpPageSize, 500);
+      expect(PerfProfile.standard.catchUpPageSize, 100);
+      expect(PerfProfile.lite.catchUpPageSize, 50);
+    });
     test('full keeps the pre-tier limits', () {
       expect(PerfProfile.full.maxHistoryPoints, 6000);
-      expect(PerfProfile.full.catchUpPageSize, 200);
       expect(PerfProfile.full.imageCacheMaxBytes, 100 * mib);
     });
     test('on-device processing is never allowed on lite', () {

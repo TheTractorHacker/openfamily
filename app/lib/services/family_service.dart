@@ -78,7 +78,15 @@ class FamilyInfo {
 /// The OS connectivity watcher additionally forces an immediate reconnect on
 /// network regain/handoff instead of waiting out the backoff timer.
 class FamilyService {
-  FamilyService({this.onMembersChanged, this.onUserId, this.onCircleGone});
+  FamilyService({
+    this.onMembersChanged,
+    this.onUserId,
+    this.onCircleGone,
+    @visibleForTesting this.openSocket,
+  });
+
+  /// Injected in tests; defaults to [WebSocketChannel.connect].
+  final WebSocketChannel Function(Uri uri, List<String> protocols)? openSocket;
 
   /// Fired whenever the member list is replaced or a member is updated.
   void Function(List<Member> members)? onMembersChanged;
@@ -471,8 +479,14 @@ class FamilyService {
     });
   }
 
+  /// Counts connection attempts, so one overtaken while it waited (for the
+  /// token, or for the roster before a retry) stops instead of replacing the
+  /// newer socket.
+  int _connectRun = 0;
+
   Future<void> _connect() async {
     if (_disposed) return;
+    final int run = ++_connectRun;
 
     String? token;
     try {
@@ -495,6 +509,7 @@ class FamilyService {
       // logout disposes this service, cancelling the retry timer.
       token = null;
     }
+    if (_disposed || run != _connectRun) return;
     if (token == null) {
       // No usable session yet. Keep the reconnect chain alive so a transient
       // storage hiccup cannot kill the stream for the whole session.
@@ -507,7 +522,7 @@ class FamilyService {
     // the connectivity watcher races a scheduled reconnect).
     _teardownSocket();
 
-    final WebSocketChannel channel =
+    final WebSocketChannel channel = openSocket?.call(_wsUri(), <String>[token]) ??
         WebSocketChannel.connect(_wsUri(), protocols: <String>[token]);
     _channel = channel;
     _lastInboundFrameAt = DateTime.now();
@@ -695,12 +710,21 @@ class FamilyService {
     if (id == null) return false;
     final int index = _members.indexWhere((Member m) => m.id == id);
     if (index < 0) return false;
-    _members[index] = applyPlaceAddress(
-      memberFromLocationUpdate(_members[index], map),
-      placesForScope(_places, _circleId),
-    );
+    final Member before = _members[index];
+    final bool older = isOlderFix(before, map);
+    final Member updated = memberFromLocationUpdate(before, map);
+    if (identical(updated, before)) return false; // an older fix, nothing new
+    _members[index] =
+        applyPlaceAddress(updated, placesForScope(_places, _circleId));
     _servedFromCache = false; // a live frame means the server is talking again
-    _noteLiveLocation(map, id);
+    if (older) {
+      // The stored roster keeps the newer position too.
+      final String? seen = updated.lastSeen?.toIso8601String();
+      _noteLiveLocation(
+          <String, dynamic>{if (seen != null) 'last_seen_at': seen}, id);
+    } else {
+      _noteLiveLocation(map, id);
+    }
     _emitCoalesced();
     return true;
   }
@@ -817,12 +841,14 @@ class FamilyService {
     _reconnectTimer?.cancel();
     _reconnectTimer = Timer(_backoff(), () async {
       if (_disposed) return;
+      final int run = _connectRun;
       try {
         await fetchMembers();
         _emitNow();
       } catch (_) {
         // Keep the previous members; the next reconnect will retry the fetch.
       }
+      if (run != _connectRun) return; // reconnected meanwhile
       await _connect();
     });
   }
@@ -878,7 +904,8 @@ class FamilyService {
   }
 
   /// Tears down the current socket (if any) and reconnects immediately with
-  /// the backoff reset. Callers: the connectivity watcher.
+  /// the backoff reset. Callers: the connectivity watcher and
+  /// [reconnectIfSilent].
   void _forceReconnect() {
     if (_disposed) return;
     _attempt = 0;
@@ -886,6 +913,22 @@ class FamilyService {
     _reconnectTimer = null;
     _teardownSocket();
     unawaited(_connect());
+  }
+
+  /// How long a healthy socket can be silent: the server answers a ping every
+  /// [_pingInterval].
+  static const Duration silentSocketAfter = Duration(seconds: 35);
+
+  /// Coming back to the app: replaces the socket at once when nothing arrived
+  /// on it for longer than [silentSocketAfter], instead of waiting for the
+  /// watchdog or a backoff timer. Returns whether it reconnects.
+  bool reconnectIfSilent({DateTime? now}) {
+    if (_disposed || !_started) return false;
+    final Duration silent =
+        (now ?? DateTime.now()).difference(_lastInboundFrameAt);
+    if (silent <= silentSocketAfter) return false;
+    _forceReconnect();
+    return true;
   }
 
   /// Closes the WebSocket and cancels any pending reconnect + staleness timer.

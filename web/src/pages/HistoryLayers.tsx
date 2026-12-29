@@ -1,9 +1,9 @@
 // History extras: timeline playback and a density heatmap. The pure helpers
 // (interpolation, grid bucketing) are exported for tests; the map layers must
-// render inside a react-leaflet <MapContainer>.
+// render inside a <MapContainer>.
 
 import React from 'react'
-import { CircleMarker, Polyline } from 'react-leaflet'
+import { CircleMarker, Polyline } from '../map/leafletReact'
 import type { HistoryTrailPoint } from '../lib/types'
 
 export const PLAY_COLOR = '#7c3aed'

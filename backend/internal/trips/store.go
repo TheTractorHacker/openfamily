@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/TheTractorHacker/openfamily/backend/internal/circles"
 	"github.com/TheTractorHacker/openfamily/backend/internal/config"
 )
 
@@ -72,7 +73,7 @@ func (s *Store) loadPoints(ctx context.Context, userID string, from, to time.Tim
 		FROM locations l
 		JOIN devices d ON d.id = l.device_id
 		WHERE d.user_id = $1 AND l.ts >= $2 AND l.ts <= $3
-		  AND (l.e2ee_circle_id IS NULL OR e2ee_member_server_ok(l.e2ee_circle_id, d.user_id))
+		  AND `+circles.ServerReadableRowSQL("l.e2ee_circle_id", circles.ServerReadableIDsSQL("$1"))+`
 		ORDER BY l.ts
 		LIMIT $4`, userID, from, to, limit)
 	if err != nil {
@@ -590,6 +591,46 @@ func (w *Worker) Run(ctx context.Context) {
 	}
 }
 
+// usersWithNewPointsSQL lists users with a readable point after their watermark.
+// r is computed once per user, outside the part that reads locations. The
+// LIMIT 1 per device keeps the search on the newest points: without it the
+// planner reads the whole locations table.
+var usersWithNewPointsSQL = `
+	SELECT u.id::text, COALESCE(u.family_id::text, '')
+	FROM users u
+	LEFT JOIN trip_watermarks w ON w.user_id = u.id
+	CROSS JOIN LATERAL (SELECT ` + circles.ServerReadableIDsSQL("u.id") + ` AS ids OFFSET 0) r
+	WHERE EXISTS (
+		SELECT 1 FROM devices d CROSS JOIN LATERAL (
+			SELECT 1 FROM locations l
+			WHERE l.device_id = d.id AND l.ts > COALESCE(w.last_point_at, $1::timestamptz)
+			  AND ` + circles.ServerReadableRowSQL("l.e2ee_circle_id", "r.ids") + `
+			LIMIT 1) p
+		WHERE d.user_id = u.id)
+	LIMIT $2`
+
+// PendingUser is a user whose trips are due for an incremental pass.
+type PendingUser struct{ ID, FamilyID string }
+
+// UsersWithNewPoints returns at most limit users who have points the server may
+// read after their watermark, or after since when they have none.
+func (s *Store) UsersWithNewPoints(ctx context.Context, since time.Time, limit int) ([]PendingUser, error) {
+	rows, err := s.Pool.Query(ctx, usersWithNewPointsSQL, since, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PendingUser
+	for rows.Next() {
+		var u PendingUser
+		if err := rows.Scan(&u.ID, &u.FamilyID); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
 // Pass runs one bounded sweep and prunes trips past retention.
 func (w *Worker) Pass(ctx context.Context) {
 	conc, maxUsers := w.Concurrency, w.MaxUsers
@@ -605,28 +646,11 @@ func (w *Worker) Pass(ctx context.Context) {
 	if retention < backfill {
 		backfill = retention
 	}
-	rows, err := w.Store.Pool.Query(ctx, `
-		SELECT u.id::text, COALESCE(u.family_id::text, '')
-		FROM users u
-		LEFT JOIN trip_watermarks w ON w.user_id = u.id
-		WHERE EXISTS (
-			SELECT 1 FROM devices d JOIN locations l ON l.device_id = d.id
-			WHERE d.user_id = u.id AND l.ts > COALESCE(w.last_point_at, $1::timestamptz)
-			  AND (l.e2ee_circle_id IS NULL OR e2ee_member_server_ok(l.e2ee_circle_id, d.user_id)))
-		LIMIT $2`, now.Add(-backfill), maxUsers)
+	targets, err := w.Store.UsersWithNewPoints(ctx, now.Add(-backfill), maxUsers)
 	if err != nil {
 		slog.Warn("trips: list users failed", "err", err)
 		return
 	}
-	type target struct{ id, fam string }
-	var targets []target
-	for rows.Next() {
-		var t target
-		if err := rows.Scan(&t.id, &t.fam); err == nil {
-			targets = append(targets, t)
-		}
-	}
-	rows.Close()
 
 	sem := make(chan struct{}, conc)
 	done := make(chan struct{}, len(targets))
@@ -636,12 +660,12 @@ func (w *Worker) Pass(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		}
-		go func(t target) {
+		go func(t PendingUser) {
 			defer func() { <-sem; done <- struct{}{} }()
 			uctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 			defer cancel()
-			if _, err := w.Store.ProcessUser(uctx, t.id, t.fam); err != nil && ctx.Err() == nil {
-				slog.Warn("trips: process user failed", "user", t.id, "err", err)
+			if _, err := w.Store.ProcessUser(uctx, t.ID, t.FamilyID); err != nil && ctx.Err() == nil {
+				slog.Warn("trips: process user failed", "user", t.ID, "err", err)
 			}
 		}(t)
 	}

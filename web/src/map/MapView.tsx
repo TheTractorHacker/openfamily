@@ -1,6 +1,6 @@
 // MapView — the live map for the Orbitly admin panel.
 //
-// A full-bleed Leaflet map (via react-leaflet) shows every group's members as
+// A full-bleed Leaflet map (via ./leafletReact) shows every group's members as
 // avatar bubbles with colored status rings, clusters by on-screen proximity
 // (collapsing into a count bubble that fans out on click), and stays live by
 // applying `/ws/stream` `location` frames in real time and re-evaluating
@@ -28,7 +28,7 @@ import {
   Marker,
   Popup,
   useMapEvents,
-} from "react-leaflet";
+} from "./leafletReact";
 import "./map.css";
 import { BaseMapLayer } from "./BaseMapLayer";
 import { AnimatedMarker } from "./AnimatedMarker";

@@ -4,7 +4,7 @@
 
 import React from 'react'
 import L from 'leaflet'
-import { Circle, CircleMarker, MapContainer, Marker, useMap, useMapEvents } from 'react-leaflet'
+import { Circle, CircleMarker, MapContainer, Marker, useMap, useMapEvents } from '../map/leafletReact'
 import {
   ApiError,
   createAdminPlace,

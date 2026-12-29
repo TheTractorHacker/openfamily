@@ -1,0 +1,1 @@
+Faster history and trips. The map moves on to your newest position when you open or return to the app, older positions no longer replace newer ones, and Private circles catch up quicker. About now links to the source of your exact version. Update the server too.

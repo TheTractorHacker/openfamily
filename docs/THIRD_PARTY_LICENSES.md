@@ -111,7 +111,6 @@ license gate rather than listed here.
 | @mapbox/unitbezier | 1.0.0 | BSD-2-Clause |
 | @maplibre/mlt | 1.3.0 | (MIT OR Apache-2.0) |
 | @maplibre/vt-pbf | 4.3.3 | MIT |
-| @react-leaflet/core | 2.1.0 | Hippocratic-2.1 |
 | @types/geojson | 7946.0.16 | MIT |
 | @types/leaflet | 1.9.22 | MIT |
 | earcut | 3.2.4 | ISC |
@@ -132,16 +131,12 @@ license gate rather than listed here.
 | qrcode-generator | 1.4.4 | MIT |
 | react | 18.3.1 | MIT |
 | react-dom | 18.3.1 | MIT |
-| react-leaflet | 4.2.1 | Hippocratic-2.1 |
 | resolve-protobuf-schema | 2.1.0 | MIT |
 | scheduler | 0.23.2 | MIT |
 | tinyqueue | 3.0.0 | ISC |
 
-**Attention:** `react-leaflet` and `@react-leaflet/core` are licensed under the
-Hippocratic License 2.1, an "ethical source" license that is not OSI-approved
-and adds field-of-use restrictions that are not compatible with the AGPL's
-"no further restrictions" rule. See LICENSE_COMPLIANCE.md for the finding and
-the recommended replacement.
+All of these are compatible with the AGPL-3.0. The React components around Leaflet
+(`web/src/map/leafletReact.tsx`) are first-party code.
 
 ## Flutter app (pub, `app/pubspec.lock`)
 

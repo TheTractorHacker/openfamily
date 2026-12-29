@@ -6,7 +6,7 @@
 
 import L from "leaflet";
 import { useEffect, useRef } from "react";
-import { useMap } from "react-leaflet";
+import { useMap } from "./leafletReact";
 
 interface AnimatedMarkerProps {
   position: [number, number];

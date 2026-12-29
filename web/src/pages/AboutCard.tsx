@@ -1,17 +1,12 @@
-import React from 'react'
-import { getServerVersion } from '../lib/api'
-import { BRAND_DESCRIPTION, BRAND_NAME, BRAND_TAGLINE, REPO_URL, UPSTREAM_NAME, UPSTREAM_URL } from '../lib/brand'
+import { BRAND_DESCRIPTION, BRAND_NAME, BRAND_TAGLINE, sourceUrlFor, UPSTREAM_NAME, UPSTREAM_URL } from '../lib/brand'
 import { docHash } from '../lib/docs'
+import { useServerVersion } from '../lib/serverVersion'
 import { Card, Mono } from '../components/primitives'
 
 /** Settings > About: name, version, credit to the upstream project and the source offer. */
 export function AboutCard() {
-  const [version, setVersion] = React.useState<string | null>(null)
-  React.useEffect(() => {
-    getServerVersion()
-      .then((v) => setVersion(v.version))
-      .catch(() => setVersion(null))
-  }, [])
+  const version = useServerVersion()
+  const sourceUrl = sourceUrlFor(version)
   const shown = version && version !== 'dev' ? version : null
 
   return (
@@ -30,9 +25,9 @@ export function AboutCard() {
           {UPSTREAM_NAME}
         </a>{' '}
         by wheresfrank and contributors (AGPL-3.0). {BRAND_NAME} is free software under the GNU Affero General Public
-        License v3.0. Everyone who uses this server may get its source code:{' '}
-        <a href={REPO_URL} target="_blank" rel="noopener noreferrer">
-          {REPO_URL.replace('https://', '')}
+        License v3.0. Everyone who uses this server may get the source code of the version it runs:{' '}
+        <a href={sourceUrl} target="_blank" rel="noopener noreferrer">
+          {sourceUrl.replace('https://', '')}
         </a>
         . More: <a href={docHash('about/credits-and-license.md')}>credits and license</a>.
       </p>

@@ -7,6 +7,7 @@ import 'e2ee_crypto.dart';
 import 'e2ee_models.dart';
 import 'item_open_job.dart';
 import 'lanes_wire.dart';
+import '../api_client.dart' show ApiException;
 import '../offline/offline_errors.dart';
 
 // Phase 2 of docs/design/E2EE.md: the encrypted channel of a Private circle.
@@ -1442,8 +1443,16 @@ class ChannelSync {
   final ChannelKv kv;
 
   /// Items asked for per page. Smaller pages keep the peak memory of a big catch-up low
-  /// (a lite phone asks for 50); the cap of `10000` items per call is the same.
+  /// (a lite phone asks for 50); the cap of [maxItemsPerCall] is the same. A server may answer with
+  /// fewer than asked for, so only its `has_more` says whether there is another page.
   final int pageLimit;
+
+  static const int maxItemsPerCall = 10000;
+
+  /// The page size in use. Halved after a request that got no answer, so a page too big for a slow
+  /// connection cannot block the catch-up for good; back to [pageLimit] once everything is fetched.
+  late int _limit = pageLimit;
+  static const int _minPageLimit = 50;
 
   String _cur(String circleId) => 'cursor/$circleId';
 
@@ -1491,16 +1500,27 @@ class ChannelSync {
       await handle(retry, retrying: true);
     }
     int after = await cursor(circleId);
-    final int pages = maxPages ?? ((10000 + pageLimit - 1) ~/ pageLimit);
-    for (int page = 0; page < pages; page++) {
-      final Page p = await api.pull(circleId, after, purposes: purposes, limit: pageLimit);
-      await handle(p.items, retrying: false);
-      if (p.nextCursor > after) {
-        after = p.nextCursor;
-        // Only advance the stored cursor when no purpose filter hides other items.
-        if (purposes == null) await kv.set(_cur(circleId), '$after');
+    int pulled = 0;
+    for (int page = 0; pulled < maxItemsPerCall && (maxPages == null || page < maxPages); page++) {
+      final Page p;
+      try {
+        p = await api.pull(circleId, after, purposes: purposes, limit: _limit);
+      } catch (e) {
+        final bool noAnswer = e is TimeoutException || (e is ApiException && e.status == 0);
+        if (noAnswer && _limit > _minPageLimit) _limit = max(_minPageLimit, _limit ~/ 2);
+        rethrow;
       }
-      if (!p.hasMore) break;
+      await handle(p.items, retrying: false);
+      pulled += p.items.length;
+      // A page that does not move the cursor would be asked for again forever.
+      if (p.nextCursor <= after) break;
+      after = p.nextCursor;
+      // Only advance the stored cursor when no purpose filter hides other items.
+      if (purposes == null) await kv.set(_cur(circleId), '$after');
+      if (!p.hasMore) {
+        _limit = pageLimit;
+        break;
+      }
     }
     return SyncStats(accepted, rejected);
   }

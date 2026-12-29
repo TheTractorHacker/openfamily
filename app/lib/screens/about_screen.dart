@@ -5,6 +5,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../brand.dart';
 import '../services/api_client.dart';
+import '../services/app_compat.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
 import '../widgets/settings_parts.dart';
@@ -20,14 +21,14 @@ class AboutScreen extends StatefulWidget {
     if (_registered) return;
     _registered = true;
     LicenseRegistry.addLicense(() async* {
-      yield const LicenseEntryWithLineBreaks(<String>[Brand.name], '''
+      yield LicenseEntryWithLineBreaks(const <String>[Brand.name], '''
 Orbitly is licensed under the GNU Affero General Public License v3.0.
 It is a substantially extended fork of OpenFamily by wheresfrank and contributors
 (${Brand.upstreamUrl}), also under the AGPL-3.0. Upstream copyright notices are kept.
 
-Source code of this version: ${Brand.sourceUrl}
+Source code of this version: ${Brand.sourceUrlFor(AppCompat.version)}
 Users who interact with a running Orbitly server over a network may obtain the
-Corresponding Source of the version that server runs from that address.
+Corresponding Source of the version that server runs from ${Brand.sourceUrl}
 
 Includes a modified copy of background_locator_2 (MIT; Copyright 2020 REKAB,
 Copyright 2022 Yukams).''');
@@ -97,6 +98,7 @@ class _AboutScreenState extends State<AboutScreen> {
   @override
   Widget build(BuildContext context) {
     final DsColors c = DsColors.of(context);
+    final String source = Brand.sourceUrlFor(AppCompat.version);
     return DsScreen(
       title: 'About',
       backSize: 46,
@@ -129,7 +131,7 @@ class _AboutScreenState extends State<AboutScreen> {
         ),
         DsRowGroup(
           children: <Widget>[
-            _link('Source code (${Brand.name})', Brand.sourceUrl, 'Copy source code link', 'Source code'),
+            _link('Source code (${Brand.name})', source, 'Copy source code link', 'Source code'),
             _link(
               'Original project (${Brand.upstreamName})',
               Brand.upstreamUrl,
@@ -143,8 +145,7 @@ class _AboutScreenState extends State<AboutScreen> {
                 context: context,
                 applicationName: Brand.name,
                 applicationVersion: _app.isEmpty ? null : _app,
-                applicationLegalese:
-                    '${Brand.upstreamCredit}\n${Brand.sourceUrl}',
+                applicationLegalese: '${Brand.upstreamCredit}\n$source',
               ),
             ),
           ],

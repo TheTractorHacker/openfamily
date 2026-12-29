@@ -361,7 +361,7 @@ func (s *Server) loadHistoryPointsWithin(ctx context.Context, userID string, tim
 		FROM locations l
 		JOIN devices d ON d.id = l.device_id
 		WHERE d.user_id = $1 AND l.ts >= $2 AND l.ts < $3
-		  AND (l.e2ee_circle_id IS NULL OR e2ee_member_server_ok(l.e2ee_circle_id, d.user_id))
+		  AND `+circles.ServerReadableRowSQL("l.e2ee_circle_id", circles.ServerReadableIDsSQL("$1"))+`
 		  AND `+timesSQL("$4")+` @> l.ts
 		ORDER BY l.ts`, userID, from, to, string(times))
 	if err != nil {

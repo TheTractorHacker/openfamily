@@ -1,12 +1,12 @@
 // BaseMapLayer — vector basemap (MapLibre GL via @maplibre/maplibre-gl-leaflet)
-// inside a react-leaflet map, so Leaflet markers, popups, circles and
+// inside a Leaflet map, so Leaflet markers, popups, circles and
 // polylines keep working on top. MapLibre is dynamically imported so it only
 // loads on map pages. If WebGL is unavailable or the style fails to load, a
 // raster Leaflet TileLayer is shown instead (never a blank map).
 
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { TileLayer, useMap } from "react-leaflet";
+import { TileLayer, useMap } from "./leafletReact";
 import type { Layer } from "leaflet";
 import "./BaseMapLayer.css";
 import { mapNoticeText, type BaseMapStatus } from "./mapNotice";

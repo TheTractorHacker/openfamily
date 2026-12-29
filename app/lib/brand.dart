@@ -15,6 +15,21 @@ class Brand {
   /// This project's source (AGPL-3.0 section 13: source offer for network users).
   static const String sourceUrl = 'https://github.com/TheTractorHacker/openfamily';
 
+  /// The source of the running [version]: the `v<version>` tag of [sourceUrl],
+  /// which release builds are made from. Anything that is not a released plain
+  /// x.y.z (empty, a suffix such as -rc.1, or the placeholder of a local or
+  /// untagged build) gets the repository front page instead.
+  static String sourceUrlFor(String version) {
+    if (!_plainVersion.hasMatch(version) || _untaggedVersions.contains(version)) return sourceUrl;
+    return '$sourceUrl/tree/v$version';
+  }
+
+  static final RegExp _plainVersion = RegExp(r'^\d+\.\d+\.\d+$');
+
+  /// Versions that have no tag: `version:` in pubspec.yaml (local and manual
+  /// builds) and the iOS CI build of an untagged commit.
+  static const Set<String> _untaggedVersions = <String>{'0.1.0', '0.0.0'};
+
   /// The project Orbitly is a fork of. Credit must stay visible in the app.
   static const String upstreamName = 'OpenFamily';
   static const String upstreamUrl = 'https://github.com/wheresfrank/openfamily';

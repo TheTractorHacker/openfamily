@@ -106,6 +106,7 @@ function isRootApiPath(path: string): boolean {
     path.startsWith('/locations') ||
     path.startsWith('/alerts') ||
     path.startsWith('/config') ||
+    path === '/version' ||
     path.startsWith('/healthz')
   )
 }
@@ -597,11 +598,11 @@ export function getDomainStatus(): Promise<DomainStatus> {
   return request<DomainStatus>('/api/admin/domain/status')
 }
 
-// ---- Server version (platform admin, read-only) ----
+// ---- Server version (any signed-in user, read-only) ----
 
 /** Running server version. Upgrades are done on the host with scripts/upgrade.sh. */
 export function getServerVersion(): Promise<{ version: string }> {
-  return request<{ version: string }>('/api/admin/version')
+  return request<{ version: string }>('/version')
 }
 
 
