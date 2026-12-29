@@ -88,9 +88,9 @@ type reportPeriod struct {
 	start, end, prevStart, prevEnd time.Time // [start,end) instants
 	startDay, endDay               string    // local calendar days, end inclusive
 	prevStartDay, prevEndDay       string
-	// floors[i] is the moment from which the i-th member's trips count: the
-	// viewer's join time for other people, no limit for the viewer's own.
-	floors []time.Time
+	// times[i] is when the i-th member's trips count for the viewer: see
+	// history_floor.go. No limit for the viewer's own.
+	times []string
 }
 
 // computeReportPeriod resolves the week (Monday start) or month containing
@@ -136,14 +136,14 @@ func (s *Server) canViewSubject(r *http.Request, viewerID, subjectID string) (bo
 
 // drivingScope resolves whose driving the caller reads in the driving report
 // and the weekly summary, and from when: the people who currently share their
-// location with the caller in the chosen circle(s), each with the caller's
-// join time as floor (the zero time for the caller). Without circle_id it is
+// location with the caller in the chosen circle(s), each with the times the
+// caller may read (history_floor.go; no limit for the caller). Without circle_id it is
 // the caller's family circle; a caller with no family (circle invites only)
 // gets all their circles, as in ListMembers. With several circles a person's
-// floor comes only from the circles in which that person shares, so an old
+// times come only from the circles in which that person shares, so an old
 // membership elsewhere never opens older trips. It writes the error response
 // itself.
-func (s *Server) drivingScope(w http.ResponseWriter, r *http.Request, viewerID string) (ids []string, floors []time.Time, ok bool) {
+func (s *Server) drivingScope(w http.ResponseWriter, r *http.Request, viewerID string) (ids, times []string, ok bool) {
 	ctx := r.Context()
 	az := circles.New(s.Pool)
 	scope := []string{strings.ToLower(r.URL.Query().Get("circle_id"))}
@@ -161,9 +161,9 @@ func (s *Server) drivingScope(w http.ResponseWriter, r *http.Request, viewerID s
 			}
 		}
 	}
-	joined := map[string]time.Time{}
+	mine := map[string]bool{}
 	for _, id := range scope {
-		m, err := az.RequireMember(ctx, viewerID, id)
+		_, err := az.RequireMember(ctx, viewerID, id)
 		if errors.Is(err, circles.ErrNotFound) && len(scope) > 1 {
 			continue // left or ended since the list was read
 		}
@@ -171,9 +171,9 @@ func (s *Server) drivingScope(w http.ResponseWriter, r *http.Request, viewerID s
 			circleAuthError(w, err)
 			return nil, nil, false
 		}
-		joined[id] = m.JoinedAt
+		mine[id] = true
 	}
-	if len(joined) == 0 {
+	if len(mine) == 0 {
 		circleAuthError(w, circles.ErrNotFound)
 		return nil, nil, false
 	}
@@ -182,29 +182,25 @@ func (s *Server) drivingScope(w http.ResponseWriter, r *http.Request, viewerID s
 		writeError(w, http.StatusInternalServerError, "failed to load members")
 		return nil, nil, false
 	}
-	ids, floors = []string{}, []time.Time{}
+	ids, times = []string{}, []string{}
 	for uid, cs := range byMember {
-		var floor time.Time
-		visible := false
+		var through []string
 		for _, c := range cs {
-			at, member := joined[c.CircleID]
-			if !c.Sharing || !member {
-				continue
+			if c.Sharing && mine[c.CircleID] {
+				through = append(through, c.CircleID)
 			}
-			if !visible || at.Before(floor) {
-				floor = at
-			}
-			visible = true
 		}
-		if !visible {
+		if len(through) == 0 {
 			continue
 		}
-		if uid == viewerID {
-			floor = time.Time{}
+		seen, err := s.visibleTimesIn(ctx, viewerID, uid, through)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to load members")
+			return nil, nil, false
 		}
-		ids, floors = append(ids, uid), append(floors, floor)
+		ids, times = append(ids, uid), append(times, string(seen))
 	}
-	return ids, floors, true
+	return ids, times, true
 }
 
 // TripsReport is the family driving report. GET /trips/report?period=week|month&start=YYYY-MM-DD&utc_offset_minutes=&circle_id=
@@ -234,11 +230,11 @@ func (s *Server) TripsReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ids, floors, ok := s.drivingScope(w, r, claims.UserID)
+	ids, times, ok := s.drivingScope(w, r, claims.UserID)
 	if !ok {
 		return
 	}
-	per.floors = floors
+	per.times = times
 
 	members := map[string]*reportMember{}
 	nameRows, err := s.Pool.Query(r.Context(), `SELECT id::text, name, driving_sensor_enabled, (driving_sensor_enabled AND driving_phone_use_enabled) FROM users WHERE id = ANY($1::uuid[])`, ids)
@@ -259,10 +255,10 @@ func (s *Server) TripsReport(w http.ResponseWriter, r *http.Request) {
 	tripRows, err := s.Pool.Query(r.Context(), `
 		SELECT t.user_id::text, (started_at >= $3) AS cur, count(*), COALESCE(sum(distance_m), 0), COALESCE(max(max_speed_mps), 0)
 		FROM trips t
-		JOIN unnest($1::uuid[], $5::timestamptz[]) AS f(uid, since) ON f.uid = t.user_id
+		JOIN `+readTimesSQL("$1", "$5")+` f ON f.uid = t.user_id
 		WHERE t.user_id = ANY($1::uuid[]) AND mode = 'driving' AND started_at >= $2 AND started_at < $4
-		  AND started_at >= f.since
-		GROUP BY 1, 2`, ids, per.prevStart, per.start, per.end, per.floors)
+		  AND `+tripSeenSQL("f.times", "t.started_at", "t.ended_at")+`
+		GROUP BY 1, 2`, ids, per.prevStart, per.start, per.end, per.times)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load trips")
 		return
@@ -288,12 +284,12 @@ func (s *Server) TripsReport(w http.ResponseWriter, r *http.Request) {
 	tripRows.Close()
 
 	evRows, err := s.Pool.Query(r.Context(), `
-		SELECT t.user_id::text, kind, (started_at >= $3) AS cur, count(*)
-		FROM trip_events_effective t
-		JOIN unnest($1::uuid[], $5::timestamptz[]) AS f(uid, since) ON f.uid = t.user_id
-		WHERE t.user_id = ANY($1::uuid[]) AND started_at >= $2 AND started_at < $4
-		  AND started_at >= f.since
-		GROUP BY 1, 2, 3`, ids, per.prevStart, per.start, per.end, per.floors)
+		SELECT t.user_id::text, kind, (t.started_at >= $3) AS cur, count(*)
+		FROM trip_events_effective t LEFT JOIN trips tr ON tr.id = t.trip_id
+		JOIN `+readTimesSQL("$1", "$5")+` f ON f.uid = t.user_id
+		WHERE t.user_id = ANY($1::uuid[]) AND t.started_at >= $2 AND t.started_at < $4
+		  AND `+eventSeenSQL+`
+		GROUP BY 1, 2, 3`, ids, per.prevStart, per.start, per.end, per.times)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load events")
 		return
@@ -406,7 +402,7 @@ func (s *Server) TripEvents(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to authorize")
 		return
 	}
-	if !ok || !s.tripVisibleSinceJoin(r.Context(), claims.UserID, trip.UserID, trip.StartedAt) {
+	if !ok || !s.tripVisible(r.Context(), claims.UserID, trip.UserID, trip.StartedAt, trip.EndedAt) {
 		writeError(w, http.StatusNotFound, "trip not found")
 		return
 	}

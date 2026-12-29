@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:openfamily/screens/server_config_screen.dart';
+import 'package:openfamily/services/invite_link.dart';
 import 'package:openfamily/services/server_config.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -21,6 +22,16 @@ void main() {
     await tester.pump();
 
     expect(find.text('Enter a valid HTTPS server URL.'), findsOneWidget);
+    expect(ServerConfig.instance.isConfigured, isFalse);
+  });
+
+  testWidgets('an invite names its server and changes nothing until Connect is tapped', (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: ServerConfigScreen(invite: InviteLink(server: 'https://fam.example.com', code: 'AB23CDEF')),
+    ));
+    expect(find.text('Connect to fam.example.com?'), findsOneWidget);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'https://fam.example.com');
+    expect(find.text('Connect'), findsOneWidget);
     expect(ServerConfig.instance.isConfigured, isFalse);
   });
 

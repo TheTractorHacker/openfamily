@@ -222,6 +222,26 @@ func activeKeyPub(ctx context.Context, q interface {
 	return pub, err == nil
 }
 
+// activeKeyOf is activeKeyPub plus the kind of the key. What a key may do depends on its kind:
+//
+//	device    everything: vouch for keys, revoke any own key, approve, publish and wrap circle keys
+//	recovery  vouch for a key of its owner, wrap a circle key to its owner's own keys, revoke itself
+//	web, service, server  read (and what can_upload allows); revoke themselves, nothing else
+func activeKeyOf(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, userID, deviceID string) (pub []byte, kind string, ok bool) {
+	err := q.QueryRow(ctx, `SELECT ed25519_pub, kind FROM device_keys WHERE device_id = $1 AND user_id = $2 AND revoked_at IS NULL`,
+		deviceID, userID).Scan(&pub, &kind)
+	return pub, kind, err == nil
+}
+
+// codeKeyKind is the machine-readable code for "this kind of key may not do that".
+const codeKeyKind = "e2ee_key_kind"
+
+func writeKeyKindRefusal(w http.ResponseWriter, msg string) {
+	writeE2EECode(w, http.StatusForbidden, codeKeyKind, msg)
+}
+
 type registerReq struct {
 	keyBundle
 	Kind string `json:"kind"`
@@ -232,6 +252,9 @@ type registerReq struct {
 	LogSignature string `json:"log_signature"`
 	// Reset declares that this root key replaces ALL the user's active keys.
 	Reset bool `json:"reset"`
+	// Password (and TOTPCode when two-factor is on) confirm a reset that replaces existing keys: a signed-in session
+	// alone must not be enough for it. Not asked for in any other registration.
+	stepUpFields
 	// CanUpload lets a "web" or "service" key post sealed items. Phones always
 	// can; recovery keys never; read-only kinds default to false.
 	CanUpload bool `json:"can_upload"`
@@ -334,6 +357,23 @@ func (s *Server) E2EERegisterDevice(w http.ResponseWriter, r *http.Request) {
 		writeUpdateRequired(w, nil)
 		return
 	}
+	// Replacing live keys is confirmed with the password, before anything changes. An app that does not send one keeps
+	// every key it has and shows the message. Done before the transaction: the check needs a database connection of its
+	// own, and a password hash must not be computed while locks are held.
+	resetConfirmed := false
+	if root && req.Reset {
+		var live bool
+		if err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM device_keys WHERE user_id = $1 AND revoked_at IS NULL)`, uid).Scan(&live); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to register key")
+			return
+		}
+		if live {
+			if !s.confirmKeyReset(w, r, uid, req.stepUpFields) {
+				return
+			}
+			resetConfirmed = true
+		}
+	}
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to register key")
@@ -366,11 +406,20 @@ func (s *Server) E2EERegisterDevice(w http.ResponseWriter, r *http.Request) {
 			return
 		default:
 			action = e2ee.ActReset
+			if active > 0 && !resetConfirmed { // a key was registered since the look above
+				writeError(w, http.StatusConflict, "your keys changed just now, try again")
+				return
+			}
 		}
 	default:
-		signerPub, ok = activeKeyPub(ctx, tx, uid, actor)
+		var actorKind string
+		signerPub, actorKind, ok = activeKeyOf(ctx, tx, uid, actor)
 		if !ok {
 			writeError(w, http.StatusBadRequest, "cross-signing key is not an active key of the caller")
+			return
+		}
+		if actorKind != "device" && actorKind != "recovery" {
+			writeKeyKindRefusal(w, "only a phone or the recovery phrase can add a key")
 			return
 		}
 		action = e2ee.ActRegister
@@ -503,6 +552,9 @@ func (s *Server) E2EERegisterDevice(w http.ResponseWriter, r *http.Request) {
 	if serverKept {
 		detail += " (server key kept)"
 	}
+	if action == e2ee.ActReset && active > 0 {
+		s.notifyKeyReset(ctx, uid)
+	}
 	s.logAudit(ctx, uid, "", name, detail, clientIP(r))
 	if serverKept {
 		writeJSON(w, http.StatusCreated, struct {
@@ -512,6 +564,26 @@ func (s *Server) E2EERegisterDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, out)
+}
+
+// codeResetConfirm tells an app to ask for the password before it replaces all keys.
+const codeResetConfirm = "e2ee_reset_confirm"
+
+// confirmKeyReset asks for the password (and the two-factor code when the account uses one) before all keys of an account
+// are replaced. A request without a password gets its own code and a text that also makes sense in an app that cannot ask.
+func (s *Server) confirmKeyReset(w http.ResponseWriter, r *http.Request, uid string, f stepUpFields) bool {
+	if f.Password == "" {
+		writeE2EECode(w, http.StatusBadRequest, codeResetConfirm,
+			"Resetting your encryption keys needs your password. Your keys were not changed. If this app does not ask for the password, update Orbitly and try again.")
+		return false
+	}
+	return s.stepUp(w, r, uid, f.Password, f.TOTPCode)
+}
+
+// notifyKeyReset tells the person (on every phone they have) that all their encryption keys were replaced. Best effort.
+func (s *Server) notifyKeyReset(ctx context.Context, uid string) {
+	s.notifyAccount(ctx, uid, "Your encryption keys were reset",
+		"A phone replaced all encryption keys of your account. If this was not you, change your password now and sign out other devices.")
 }
 
 // keptServer is a server key that survives an owner key reset.
@@ -691,9 +763,13 @@ func (s *Server) E2EERevokeDevice(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "device key not found")
 		return
 	}
-	actorPub, ok := activeKeyPub(ctx, tx, uid, req.ActorDeviceID)
+	actorPub, actorKind, ok := activeKeyOf(ctx, tx, uid, req.ActorDeviceID)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "acting key is not an active key of the caller")
+		return
+	}
+	if actorKind != "device" && req.ActorDeviceID != id {
+		writeKeyKindRefusal(w, "only a phone can remove another key")
 		return
 	}
 	fpRaw, _ := hex.DecodeString(fp)
@@ -887,14 +963,15 @@ func (s *Server) E2EECircleState(w http.ResponseWriter, r *http.Request) {
 		PublisherPub  string `json:"publisher_ed25519_pub"`
 		KeyCommitment string `json:"key_commitment"`
 		Signature     string `json:"signature"`
+		LogSeq        int64  `json:"log_seq"`
 	}
 	epochs := []epochOut{}
-	if er, err := s.Pool.Query(ctx, `SELECT epoch, action, user_id::text, actor_device_id::text, actor_pub, ref, signature
+	if er, err := s.Pool.Query(ctx, `SELECT epoch, action, user_id::text, actor_device_id::text, actor_pub, ref, signature, seq
 		FROM e2ee_log WHERE circle_id = $1 AND action IN (5, 6) ORDER BY seq`, m.CircleID); err == nil {
 		for er.Next() {
 			var o epochOut
 			var pub, ref, sig []byte
-			if er.Scan(&o.Epoch, &o.Action, &o.PublisherUser, &o.PublisherDev, &pub, &ref, &sig) == nil {
+			if er.Scan(&o.Epoch, &o.Action, &o.PublisherUser, &o.PublisherDev, &pub, &ref, &sig, &o.LogSeq) == nil {
 				o.PublisherPub, o.KeyCommitment, o.Signature = base64.StdEncoding.EncodeToString(pub),
 					base64.StdEncoding.EncodeToString(ref), base64.StdEncoding.EncodeToString(sig)
 				epochs = append(epochs, o)
@@ -905,10 +982,49 @@ func (s *Server) E2EECircleState(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"circle_id": m.CircleID, "mode": mode, "epoch": epoch, "rekey_required": rekey,
 		"updated_at": updated, "members": members, "epochs": epochs,
+		"former_devices": s.formerDevices(ctx, m.CircleID),
 		// Owner approval (e2ee_owner_approval.go). Phones trust the signed log
 		// entries, not these fields; they drive the screens.
 		"created_by": createdBy, "owner_approval": ownerApproval, "owner_approval_seq": ownerApprovalSeq,
 	})
+}
+
+// e2eeMaxFormerDevices bounds the list of retired keys in the circle state.
+const e2eeMaxFormerDevices = 500
+
+// formerDevices returns the public records a phone needs to check the PAST of a circle's keys against the key log, next
+// to the active keys in members: retired keys of current members (a new phone may have been added by a phone or a
+// recovery phrase that was removed since), and the keys that published an epoch or wrapped a key of this circle (their
+// owner may have left), with the keys that vouched for them. Public keys and signatures only; the label a person gave the phone is left out. Never fails the
+// request: without the list a phone keeps what it already checked.
+func (s *Server) formerDevices(ctx context.Context, circleID string) []e2eeDeviceOut {
+	out := []e2eeDeviceOut{}
+	rows, err := s.Pool.Query(ctx, `WITH RECURSIVE members AS (SELECT user_id FROM live_circle_members WHERE circle_id = $1),
+		past AS (
+			SELECT k.device_id, k.registered_by_device_id FROM device_keys k
+			WHERE (k.revoked_at IS NOT NULL AND k.user_id IN (SELECT user_id FROM members))
+			   OR (k.user_id NOT IN (SELECT user_id FROM members)
+			       AND (k.device_id IN (SELECT actor_device_id FROM e2ee_log WHERE circle_id = $1 AND action IN (5, 6))
+			         OR k.device_id IN (SELECT wrapper_device_id FROM circle_key_wraps WHERE circle_id = $1)))
+			UNION
+			SELECT v.device_id, v.registered_by_device_id FROM device_keys v JOIN past p ON v.device_id = p.registered_by_device_id
+			WHERE v.revoked_at IS NOT NULL OR v.user_id NOT IN (SELECT user_id FROM members)
+		)
+		SELECT `+e2eeDeviceCols+` FROM device_keys d WHERE d.device_id IN (SELECT device_id FROM past)
+		ORDER BY d.created_at DESC LIMIT $2`, circleID, e2eeMaxFormerDevices)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		d, err := scanE2EEDevice(rows)
+		if err != nil {
+			return out
+		}
+		d.Label = ""
+		out = append(out, d)
+	}
+	return out
 }
 
 // wrapIn is one wrapped key in a request.
@@ -964,9 +1080,12 @@ func (s *Server) insertWraps(ctx context.Context, tx pgx.Tx, circleID string, li
 		if !ok1 || !ok2 || blob[0] != e2ee.WrapVersion {
 			return 0, false, "malformed wrap"
 		}
-		wrapperEd, ok := activeKeyPub(ctx, tx, callerID, w.WrapperDeviceID)
+		wrapperEd, wrapperKind, ok := activeKeyOf(ctx, tx, callerID, w.WrapperDeviceID)
 		if !ok {
 			return 0, false, "wrapper must be an active device of the caller"
+		}
+		if wrapperKind != "device" && wrapperKind != "recovery" {
+			return 0, false, "a circle key can only be passed on by a phone"
 		}
 		var recipientUser, recipientKind string
 		var approved bool
@@ -989,8 +1108,7 @@ func (s *Server) insertWraps(ctx context.Context, tx pgx.Tx, circleID string, li
 					return 0, false, "this key line may not be wrapped to a server device"
 				}
 			}
-			var wk string
-			if tx.QueryRow(ctx, `SELECT kind FROM device_keys WHERE device_id = $1`, w.WrapperDeviceID).Scan(&wk) != nil || wk != "device" {
+			if wrapperKind != "device" {
 				return 0, false, "a server device's wrap must be made by a phone key"
 			}
 		}
@@ -999,6 +1117,10 @@ func (s *Server) insertWraps(ctx context.Context, tx pgx.Tx, circleID string, li
 		// malicious member therefore cannot pre-seed or substitute a wrap.
 		if recipientUser != callerID && callerID != publisherUserID {
 			return 0, false, "only the publisher of this epoch may wrap its key for other members"
+		}
+		// The recovery phrase restores its owner's own keys; it never issues a key to someone else.
+		if recipientUser != callerID && wrapperKind != "device" {
+			return 0, false, "a circle key can only be passed on by a phone"
 		}
 		if line == e2ee.LineServer {
 			if err := e2ee.VerifyWrapSignatureLine(wrapperEd, circleID, line, uint32(epoch), w.RecipientDeviceID, w.WrapperDeviceID, blob, sig); err != nil {
@@ -1052,9 +1174,13 @@ func (s *Server) verifyCircleAction(w http.ResponseWriter, r *http.Request, tx p
 		writeError(w, http.StatusBadRequest, "actor_device_id and log_signature required")
 		return false
 	}
-	pub, ok := activeKeyPub(ctx, tx, uid, sa.ActorDeviceID)
+	pub, kind, ok := activeKeyOf(ctx, tx, uid, sa.ActorDeviceID)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "acting key is not an active key of the caller")
+		return false
+	}
+	if kind != "device" {
+		writeKeyKindRefusal(w, "only a phone can sign this change")
 		return false
 	}
 	if err := e2ee.VerifyLogAction(pub, action, uid, sa.ActorDeviceID, circleID, subject, uint32(epoch), ref, sig); err != nil {

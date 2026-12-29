@@ -1376,6 +1376,9 @@ func (s *Server) InvitePreview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "invalid invite code")
 		return
 	}
+	if s.inviteLocked(w, r, code, "") {
+		return
+	}
 	var private, assist, legacy bool
 	var optOut, def string
 	err := s.Pool.QueryRow(r.Context(), `
@@ -1385,10 +1388,16 @@ func (s *Server) InvitePreview(w http.ResponseWriter, r *http.Request) {
 		       c.e2ee_mode = 'private' AND c.server_legacy_ck
 		FROM invite_codes ic
 		JOIN circles c ON c.id = COALESCE(ic.circle_id, ic.family_id) AND `+circleLiveSQL+`
-		WHERE ic.code = $1 AND ic.uses < ic.max_uses AND (ic.expires_at IS NULL OR ic.expires_at > now())`, code).
+		WHERE ic.code = $1 AND ic.uses < ic.max_uses AND (ic.expires_at IS NULL OR ic.expires_at > now())
+		  AND `+inviteCreatorOKSQL, code).
 		Scan(&private, &assist, &optOut, &def, &legacy)
-	if err != nil {
+	if errors.Is(err, pgx.ErrNoRows) {
+		s.inviteFailed(code, "")
 		writeError(w, http.StatusNotFound, "invalid invite code")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load invite")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")

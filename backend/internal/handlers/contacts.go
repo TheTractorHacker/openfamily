@@ -131,6 +131,9 @@ func (s *Server) DeleteContact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "id")
+	if !knownIDShape(w, id, "contact") {
+		return
+	}
 	if strings.TrimSpace(id) == "" {
 		writeError(w, http.StatusBadRequest, "contact id is required")
 		return

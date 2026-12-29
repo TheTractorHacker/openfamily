@@ -40,3 +40,7 @@ the server was set up to allow it; see [Privacy modes explained](privacy-modes.m
 
 Each person's route is stored for a limited time (90 days by default) and each
 person can choose a shorter time or erase their own history in the app.
+
+You see someone else's route only from the time you were both in the circle, and
+without the times they had paused or switched off sharing. Your own history is
+always complete.

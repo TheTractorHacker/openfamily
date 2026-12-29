@@ -77,6 +77,10 @@ void main() {
   }
 
   Future<void> paste(WidgetTester t, String code) async {
+    // The list reloads after "Done", which reads and checks the key log first.
+    for (int i = 0; i < 10 && find.byKey(const Key('viewer-code')).evaluate().isEmpty; i++) {
+      await settle(t);
+    }
     await t.enterText(find.byKey(const Key('viewer-code')), code);
     await t.tap(find.text('Check this code'));
     await settle(t);

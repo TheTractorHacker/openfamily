@@ -523,7 +523,8 @@ class _SharingSheetState extends State<SharingSheet> {
           const SizedBox(height: AppSpace.sm),
           _SheetButton(label: 'Resume sharing', height: 48, onPressed: _busy ? null : _resume),
         ] else ...<Widget>[
-          _hint('Your circles and link viewers cannot see your location while paused. SOS still shares it.'),
+          _hint('Your circles and link viewers cannot see your location while paused, and your route from that time '
+              'stays private afterwards. SOS still shares it.'),
           const SizedBox(height: AppSpace.sm),
           _evenRow(<Widget>[
             _PillChoice(label: '1 hour', onTap: _busy ? null : () => _setPause(minutes: 60)),

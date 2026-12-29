@@ -143,6 +143,10 @@ class _OpenFamilyAppState extends State<OpenFamilyApp> {
       );
       return;
     }
+    if (!ServerConfig.instance.isConfigured) {
+      navigator.push(MaterialPageRoute<void>(builder: (_) => ServerConfigScreen(allowCancel: true, invite: link)));
+      return;
+    }
     final SessionGateResult session = await ApiClient.checkSession();
     final bool signedIn = session == SessionGateResult.valid ||
         session == SessionGateResult.unreachable;
@@ -232,8 +236,8 @@ class _SessionGateState extends State<_SessionGate> {
     // done in main(); this returns immediately then.
     await ServerConfig.instance.load();
 
-    // Launched from an invite link: adopt its server (when none is set yet)
-    // and keep the code for the join/sign-up form.
+    // Launched from an invite link: keep it for the join/sign-up form (with no
+    // server set yet, the server screen shows its address for confirmation).
     final InviteLink? launchLink = await DeepLinkService.initialLink();
     if (launchLink != null) await PendingInvite.accept(launchLink);
 
@@ -337,7 +341,7 @@ class _SessionGateState extends State<_SessionGate> {
         }
         switch (snapshot.data) {
           case _GateResult.needsServerConfig:
-            return const ServerConfigScreen();
+            return ServerConfigScreen(invite: PendingInvite.current.value);
           case _GateResult.hasSession:
             final String? code = PendingInvite.code;
             if (code == null) return const AppShell();

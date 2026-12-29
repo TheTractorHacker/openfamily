@@ -23,9 +23,17 @@ examples: [Home Assistant](../integrations/home-assistant.md).
 [Dawarich](https://dawarich.app) is a self-hosted location history viewer.
 Orbitly can push points to it, one way. Configure it under **Settings >
 Integrations**: address, API key, per-member mapping. The export needs `ADMIN_LOCATION_ACCESS=true`, is audited,
-and never includes Private circles. Deleting points in Orbitly
+and never includes Private circles. Points of people without a mapping go to the main
+key's account, without the times they had paused sharing; a mapped person's own account
+gets everything. Deleting points in Orbitly
 does not delete them in Dawarich. In Private circles the Dawarich bridge is an
 approved device that members must allow. Design notes: [Dawarich](../design/DAWARICH.md).
+
+An API key belongs to the address it was entered for. If you change the scheme,
+host or port of the Dawarich address or local address, enter the main key again,
+and each person's own key too (their old key is kept and works again if you change
+the address back). Orbitly does not follow redirects: enter the address Dawarich
+really answers on, for example `https://` instead of `http://`.
 
 If Dawarich cannot be reached or refuses the key, the card turns orange ("Retrying")
 and says what failed, how many times in a row, when the next try is and when

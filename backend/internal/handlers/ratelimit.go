@@ -73,22 +73,43 @@ func authEmailKey(email, ip string) string {
 	return "login:email:" + email + "|" + limiterIP(ip)
 }
 
-// loginBlocked reports (and answers 429) when this (email, ip) pair has used
-// up its failed-login budget. It does not consume budget itself.
-func (s *Server) loginBlocked(w http.ResponseWriter, key string) bool {
-	if s.AuthLimit == nil || !s.AuthLimit.Exceeded(key, loginPerEmail, loginWindow) {
-		return false
-	}
-	writeError(w, http.StatusTooManyRequests, "too many requests")
-	return true
+// guess is one attempt at a secret, counted before the secret is checked (see
+// sms.Limiter.Reserve). It stays counted only when wrong is called.
+type guess struct {
+	undo    func()
+	counted bool
 }
 
-// loginFailed charges one failed attempt (wrong password, TOTP, unknown email
-// all count alike so the limiter does not reveal which emails exist).
-func (s *Server) loginFailed(key string) {
-	if s.AuthLimit != nil {
-		s.AuthLimit.Record(key, loginWindow)
+// wrong keeps the attempt counted: a wrong secret was presented.
+func (g *guess) wrong() { g.counted = true }
+
+// done takes the attempt back unless it was wrong. Defer it.
+func (g *guess) done() {
+	if !g.counted {
+		g.undo()
 	}
+}
+
+// beginGuess counts one attempt against key, answering 429 when max wrong ones
+// (or checks still running) are already counted in window. A nil limiter (tests)
+// allows everything.
+func (s *Server) beginGuess(w http.ResponseWriter, key string, max int, window time.Duration) (*guess, bool) {
+	if s.AuthLimit == nil {
+		return &guess{undo: func() {}}, true
+	}
+	undo, ok := s.AuthLimit.Reserve(key, max, window)
+	if !ok {
+		writeError(w, http.StatusTooManyRequests, "too many requests")
+		return nil, false
+	}
+	return &guess{undo: undo}, true
+}
+
+// beginLogin is beginGuess for the failed-login budget of an (email, ip) pair.
+// Wrong password, wrong code and unknown email all count alike, so the limiter does
+// not reveal which emails exist.
+func (s *Server) beginLogin(w http.ResponseWriter, key string) (*guess, bool) {
+	return s.beginGuess(w, key, loginPerEmail, loginWindow)
 }
 
 func (s *Server) loginSucceeded(key string) {

@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"html/template"
 	"io"
@@ -22,6 +24,19 @@ var inviteLinkCodePattern = regexp.MustCompile(`^[A-HJ-NP-Z2-9]{8}$`)
 // hostPattern is a conservative hostname[:port] check for the fallback origin
 // derived from the Host header.
 var hostPattern = regexp.MustCompile(`^[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
+
+// joinScript is the page's only script. An invite link carries the inviter's key fingerprint and the circle in its
+// FRAGMENT, which a browser never sends to the server; only the page itself can hand them on to the app. It copies the two
+// well-formed values to the app button (and to the sign-up form's address, so a failed sign-up keeps them) and touches
+// nothing else. Without script the button still works, the app then says that the inviter is not verified.
+const joinScript = `(function(){var p=new URLSearchParams(location.hash.slice(1)),f=(p.get("fp")||"").toLowerCase(),c=(p.get("c")||"").toLowerCase();if(!/^[0-9a-f]{64}$/.test(f))return;var h="#fp="+f;if(/^[0-9a-f-]{36}$/.test(c))h+="&c="+c;var a=document.getElementById("open-app");if(a)a.href=a.href.split("#")[0]+h;var s=document.getElementById("signup");if(s)s.action=s.action.split("#")[0]+h})()`
+
+// joinCSP allows exactly that script, by its hash, and nothing else.
+var joinCSP = func() string {
+	sum := sha256.Sum256([]byte(joinScript))
+	return "default-src 'none'; script-src 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) +
+		"'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+}()
 
 var joinPageTmpl = template.Must(template.New("join").Parse(`<!doctype html>
 <html lang="en">
@@ -97,7 +112,7 @@ Orbitly
 <div class="ok" role="status">Done. Install the app and sign in with the email and password you just chose to share your location. If that email already had an account on this server, nothing was changed: sign in with its existing password, or ask your admin for a reset code.</div>
 {{else}}
 <div class="code"><small>Your invite code</small><b aria-label="Invite code">{{.Code}}</b></div>
-<form class="card" method="post" action="/join/{{.Code}}">
+<form class="card" id="signup" method="post" action="/join/{{.Code}}">
 <h2>Create your account</h2>
 {{if .Error}}<div class="err" role="alert">{{.Error}}</div>{{end}}
 <label>Your name<input name="name" autocomplete="name" maxlength="80" required value="{{.Name}}"></label>
@@ -117,7 +132,7 @@ Orbitly
 <p>Open Orbitly, enter the server <b>{{.Server}}</b> and sign in with your email and password.</p></li>
 {{else}}<li><span class="n">3</span><h2>Open it and join</h2>
 <p>Already have an account? This fills in your server and invite code for you.</p>
-<a class="btn alt" href="{{.AppLink}}">Open Orbitly &amp; join</a></li>{{end}}
+<a class="btn alt" id="open-app" href="{{.AppLink}}">Open Orbitly &amp; join</a></li>{{end}}
 </ol>
 <div class="desk">{{.QR}}<p><strong>On a computer?</strong>Scan this with your phone&rsquo;s camera to open this page there.</p></div>
 <p class="fine">Button does nothing? Open the app, tap <b>Join</b>, and enter the server <b>{{.Server}}</b> and the code above.<br>Orbitly is Android-only for now. The invite expires and has limited uses, so only share it with family.</p>
@@ -128,7 +143,8 @@ Orbitly
 </div>
 {{end}}
 </main>
-</body>
+{{if and .Code (not .Done)}}<script>` + joinScript + `</script>
+{{end}}</body>
 </html>`))
 
 // joinPageData is what the landing page template renders.
@@ -198,7 +214,7 @@ func (s *Server) JoinLanding(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+	h.Set("Content-Security-Policy", joinCSP)
 	w.WriteHeader(status)
 	_ = joinPageTmpl.Execute(w, data)
 }
@@ -209,7 +225,7 @@ func writeJoinHeaders(w http.ResponseWriter) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+	h.Set("Content-Security-Policy", joinCSP)
 }
 
 // joinDataFor builds the page data for a well-formed code on this server, or ok=false.

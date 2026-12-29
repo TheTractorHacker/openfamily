@@ -479,7 +479,8 @@ func (s *Server) loadAlertByID(ctx context.Context, id string) (alertRow, *time.
 // a live circle the sender belongs to may read it; anyone else gets 404. A
 // reader other than the sender sees only the delivery rows of people they
 // share a live circle with (and the emergency-contact rows when they are the
-// family admin), and the position only through a circle allowed to hold it.
+// family admin), and the position only while the alert is active and through a
+// circle allowed to hold it.
 func (s *Server) GetAlert(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.ClaimsFromContext(r.Context())
 	if claims == nil {
@@ -497,7 +498,8 @@ func (s *Server) GetAlert(w http.ResponseWriter, r *http.Request) {
 		var circleAdmin, coordsOK bool
 		err := s.Pool.QueryRow(r.Context(), `
 			SELECT
-			  COALESCE((SELECT role = 'admin' AND family_id IS NOT NULL AND family_id = a.family_id FROM users WHERE id = $2::uuid), FALSE),
+			  COALESCE((SELECT role = 'admin' AND family_id IS NOT NULL AND family_id = a.family_id FROM users WHERE id = $2::uuid), FALSE)
+			    AND `+alertVisibleSQL("a", "$2::uuid")+`,
 			  a.type IN `+alertSafetyTypesSQL+` AND `+alertVisibleSQL("a", "$2::uuid")+` AND EXISTS (
 			    SELECT 1 FROM live_circle_members sm
 			    JOIN live_circle_members vm ON vm.circle_id = sm.circle_id

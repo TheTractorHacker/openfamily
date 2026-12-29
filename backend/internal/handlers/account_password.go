@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/TheTractorHacker/openfamily/backend/internal/auth"
@@ -50,20 +51,42 @@ func (s *Server) ChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !s.stepUp(w, r, claims.UserID, req.CurrentPassword, req.TOTPCode) {
+	user, ok := s.changeOwnPassword(w, r, claims.UserID, req.CurrentPassword, req.NewPassword, req.TOTPCode)
+	if !ok {
 		return
 	}
-	newHash, err := auth.HashPassword(req.NewPassword)
+
+	jti, err := newTokenID()
+	if err == nil {
+		err = s.refreshSessions().Create(r.Context(), user.ID, jti, time.Now().Add(s.TM.RefreshTTL()))
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to issue refresh token")
+		return
+	}
+	_ = tagSession(r, s.Pool, jti)
+	s.issueTokens(w, user, jti, claims.AMR)
+}
+
+// changeOwnPassword is what every route on which somebody changes their own
+// password does: step-up, the new hash, and the end of every session, device key
+// and public share link. Unused reset codes go with the old password (trigger of
+// migration 000433). Passkeys stay: they are the owner's to remove. It writes the
+// error response itself and returns false on failure.
+func (s *Server) changeOwnPassword(w http.ResponseWriter, r *http.Request, userID, current, next, totpCode string) (user models.User, ok bool) {
+	if !s.stepUp(w, r, userID, current, totpCode) {
+		return user, false
+	}
+	newHash, err := auth.HashPassword(next)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to hash password")
-		return
+		return user, false
 	}
-	var user models.User
 	err = s.Pool.QueryRow(r.Context(), `
 		UPDATE users SET password_hash = $1, token_version = token_version + 1, updated_at = now()
 		WHERE id = $2
 		RETURNING id, family_id, email, name, role, totp_enabled, token_version, created_at, updated_at`,
-		newHash, claims.UserID,
+		newHash, userID,
 	).Scan(&user.ID, &user.FamilyID, &user.Email, &user.Name, &user.Role,
 		&user.TOTPEnabled, &user.TokenVersion, &user.CreatedAt, &user.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -88,17 +111,7 @@ func (s *Server) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	s.dropUserSockets(user.ID)
 	s.logAudit(r.Context(), user.ID, "", "profile.password_changed", "changed password; other sessions revoked", clientIP(r))
-
-	jti, err := newTokenID()
-	if err == nil {
-		err = s.refreshSessions().Create(r.Context(), user.ID, jti, time.Now().Add(s.TM.RefreshTTL()))
-	}
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to issue refresh token")
-		return
-	}
-	_ = tagSession(r, s.Pool, jti)
-	s.issueTokens(w, user, jti, claims.AMR)
+	return user, true
 }
 
 type resetCodeResponse struct {
@@ -179,6 +192,8 @@ func (s *Server) respondResetCode(w http.ResponseWriter, r *http.Request, issuer
 	}
 	s.logAudit(r.Context(), issuerID, auditFamily, "account.reset_code_issued",
 		fmt.Sprintf("issued password reset code for user %s (sms=%t)", targetID, resp.SMSSent), clientIP(r))
+	s.notifyAccount(r.Context(), targetID, "Password reset code created",
+		"Someone who manages your account created a code to set a new password for it. If you did not ask for this, change your password: that cancels the code.")
 	writeJSON(w, http.StatusCreated, resp)
 }
 
@@ -207,8 +222,9 @@ func (s *Server) AdminIssueResetCode(w http.ResponseWriter, r *http.Request) {
 	s.respondResetCode(w, r, claims.UserID, target, af)
 }
 
-// FamilyIssueResetCode lets a family admin issue a reset code for another
-// member of the same family. Platform-admin accounts cannot be reset this way.
+// FamilyIssueResetCode lets a family admin issue a reset code for a child account
+// the family manages (see familyResetRight). For anybody else in the family the
+// answer names who can help.
 func (s *Server) FamilyIssueResetCode(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.ClaimsFromContext(r.Context())
 	if claims == nil {
@@ -231,13 +247,17 @@ func (s *Server) FamilyIssueResetCode(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "use change password for your own account")
 		return
 	}
-	var targetFamily *string
-	var targetPlatformAdmin bool
-	err := s.Pool.QueryRow(r.Context(), `SELECT family_id, platform_admin FROM users WHERE id = $1`, target).
-		Scan(&targetFamily, &targetPlatformAdmin)
-	if err != nil || targetFamily == nil || *targetFamily != *callerFamily || targetPlatformAdmin {
+	visible, allowed, err := familyResetRight(r.Context(), s.Pool, claims.UserID, target)
+	if err != nil || !visible {
 		// Same answer for "no such user" and "not yours": no probing of ids.
 		writeError(w, http.StatusNotFound, "member not found")
+		return
+	}
+	if !allowed {
+		writeJSON(w, http.StatusForbidden, map[string]string{
+			"error": "Family admins can only create a reset code for a child account that was set up in this family and is in no other circle. Ask the person who runs your Orbitly server to create the code.",
+			"code":  "server_admin_required",
+		})
 		return
 	}
 	s.respondResetCode(w, r, claims.UserID, target, *callerFamily)
@@ -246,8 +266,8 @@ func (s *Server) FamilyIssueResetCode(w http.ResponseWriter, r *http.Request) {
 // ResetPassword redeems an admin-issued reset code: POST /auth/password/reset
 // {email, code, new_password}. Every failure is the same 400, whether the
 // email is unknown, the code wrong, expired or used. On success the password
-// changes, all sessions and device ingest keys are revoked, and other unused
-// codes die. TOTP, if enabled, still applies at the next login.
+// changes, all sessions and device ingest keys are revoked, passkeys are removed
+// and other unused codes die. TOTP, if enabled, still applies at the next login.
 func (s *Server) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	if !s.allowAuth(w, authIPKey("pwreset", clientIP(r)), resetRedeemPerIP, resetRedeemWindow) {
 		return
@@ -272,15 +292,14 @@ func (s *Server) ResetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	failKey := "pwreset:fail:" + req.Email + "|" + limiterIP(clientIP(r))
-	if s.AuthLimit != nil && s.AuthLimit.Exceeded(failKey, resetFailsPerKey, resetRedeemWindow) {
-		writeError(w, http.StatusTooManyRequests, "too many requests")
+	attempt, ok := s.beginGuess(w, failKey, resetFailsPerKey, resetRedeemWindow)
+	if !ok {
 		return
 	}
+	defer attempt.done()
 	userID, err := s.redeemResetCode(r.Context(), req.Email, code, req.NewPassword)
 	if errors.Is(err, errBadResetCode) {
-		if s.AuthLimit != nil {
-			s.AuthLimit.Record(failKey, resetRedeemWindow)
-		}
+		attempt.wrong()
 		s.logAudit(r.Context(), "", "", "auth.password_reset_failed", "password reset failed", clientIP(r))
 		writeError(w, http.StatusBadRequest, "invalid or expired reset code")
 		return
@@ -296,6 +315,9 @@ func (s *Server) ResetPassword(w http.ResponseWriter, r *http.Request) {
 	if s.AuthLimit != nil {
 		s.AuthLimit.Reset(failKey)
 	}
+	// Before the phones are cut off, or they could not be told.
+	s.notifyAccount(r.Context(), userID, "Your password was changed",
+		"A new password was set for your account with a reset code. If this was not you, contact the person who runs your Orbitly server at once.")
 	if err := s.cutOffPhones(r.Context(), userID); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to revoke device keys")
 		return
@@ -312,23 +334,32 @@ func (s *Server) ResetPassword(w http.ResponseWriter, r *http.Request) {
 // redeemResetCode consumes the code and sets the new password in one
 // transaction (a failure after consumption rolls the consumption back).
 func (s *Server) redeemResetCode(ctx context.Context, email, code, newPassword string) (string, error) {
+	if strings.ContainsRune(email, 0) {
+		return "", errBadResetCode // no account has a NUL in its email
+	}
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer tx.Rollback(ctx)
 	var userID string
+	var issuerID *string
 	err = tx.QueryRow(ctx, `
 		UPDATE password_reset_codes c SET used_at = now()
 		FROM users u
 		WHERE u.id = c.user_id AND u.email = $1 AND c.code_hash = $2
 		  AND c.used_at IS NULL AND c.expires_at > now()
-		RETURNING c.user_id`, email, auth.MACCode(s.resetKey(), code)).Scan(&userID)
+		RETURNING c.user_id, c.issued_by`, email, auth.MACCode(s.resetKey(), code)).Scan(&userID, &issuerID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", errBadResetCode
 	}
 	if err != nil {
 		return "", err
+	}
+	if ok, err := resetIssuerStillAllowed(ctx, tx, issuerID, userID); err != nil {
+		return "", err
+	} else if !ok {
+		return "", errBadResetCode
 	}
 	// Returning rolls the transaction back, so the code stays usable.
 	same, err := samePassword(ctx, tx, userID, newPassword)
@@ -354,11 +385,18 @@ func (s *Server) redeemResetCode(ctx context.Context, email, code, newPassword s
 		`UPDATE refresh_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
 		return "", err
 	}
-	if _, err := tx.Exec(ctx,
-		`DELETE FROM password_reset_codes WHERE user_id = $1 AND used_at IS NULL`, userID); err != nil {
+	if err := removePasskeys(ctx, tx, userID); err != nil {
 		return "", err
 	}
 	return userID, tx.Commit(ctx)
+}
+
+// removePasskeys goes with a password set by, or with a code from, somebody else:
+// such a reset is how an intruder is thrown out, and a passkey they added signs in
+// without the password.
+func removePasskeys(ctx context.Context, db execer, userID string) error {
+	_, err := db.Exec(ctx, `DELETE FROM passkey_credentials WHERE user_id = $1`, userID)
+	return err
 }
 
 var errSamePassword = errors.New("new password must be different from the current password")

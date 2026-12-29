@@ -471,9 +471,16 @@ func (s *Server) UpdateHAToken(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if err := haCheckWebhookHost(r.Context(), u, integ.AllowPrivate); err != nil {
-				msg := err.Error()
-				if errors.Is(err, errHAWebhookBlocked) {
-					msg = "that address is not allowed (loopback, link-local and metadata addresses are always refused; private LAN addresses need the local-network option, which a server administrator must enable)"
+				// Which names resolve on the server's own network is only a server
+				// administrator's business; everybody else gets one answer.
+				var admin bool
+				_ = s.Pool.QueryRow(r.Context(), `SELECT platform_admin FROM users WHERE id = $1`, claims.UserID).Scan(&admin)
+				msg := haWebhookRefused
+				if admin {
+					msg = err.Error()
+					if errors.Is(err, errHAWebhookBlocked) {
+						msg = haWebhookRefusedAdmin
+					}
 				}
 				writeError(w, http.StatusBadRequest, msg)
 				return

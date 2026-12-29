@@ -805,3 +805,35 @@ func TestPinApprover(t *testing.T) {
 		}
 	}
 }
+
+// Only a phone or the recovery phrase adds keys: a read-only key that is on the chain breaks it, although every signature
+// verifies. A key replaced by its own successor keeps its kind and stays valid.
+func TestChainWalkOnlyPhonesAndTheRecoveryPhraseVouch(t *testing.T) {
+	for kind, want := range map[string]bool{"device": true, "recovery": true, "web": false, "service": false, "server": false} {
+		l := newTLog(t)
+		l.device(1, 0)
+		v := l.device(2, 1)
+		v.Kind = kind
+		l.recs[v.DeviceID] = v
+		added := l.device(3, 2)
+		idx, c := l.index()
+		if !c.OK() {
+			t.Fatal(c.Detail)
+		}
+		if got := idx.ChainLogged(added, members(l, 1, 2, 3)); got != want {
+			t.Errorf("a phone added by a %s key: accepted=%v, want %v", kind, got, want)
+		}
+	}
+	l := newTLog(t)
+	l.device(1, 0)
+	old := l.device(2, 1)
+	old.Kind = "service"
+	l.recs[old.DeviceID] = old
+	next := l.deviceAs(3, 2, ActRotate)
+	next.Kind = "service"
+	l.recs[next.DeviceID] = next
+	idx, _ := l.index()
+	if !idx.ChainLogged(next, members(l, 1, 2, 3)) {
+		t.Error("a service key replaced by its own successor must stay valid")
+	}
+}

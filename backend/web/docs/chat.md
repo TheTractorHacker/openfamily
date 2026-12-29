@@ -19,6 +19,10 @@ see [Encrypted chat](design/E2EE_CHAT.md).
 | `POST /circles/{id}/chat/photo` | Photo message (JPEG/PNG, 5 MiB, re-encoded to drop EXIF). `GET .../{msgId}/photo` serves it to members only. |
 | `GET /chat/unread` | `{"circles": {id: n}, "total": n}`, other people's messages newer than your read marker. |
 
+A member reads messages and photos, and gets unread counts, from the moment they
+joined (`circle_members.joined_at`). Someone who leaves and comes back starts at
+the new join time. An edit is sent live to the people who can read the message.
+
 Limits: body is trimmed, 1 to 2000 characters (413 above that), at most 20
 sends per user per minute (429). Messages live in `chat_messages` (migration
 000110) and are deleted with their circle or sender.
@@ -81,9 +85,10 @@ What that means in practice:
   already had it. A reinstalled or new phone can only restore what is still on
   the server.
 * People who leave the circle cannot read anything sent after they left.
-  A newly joined person can read recent messages still stored on the server
-  (up to 30 days) that were sealed with the key they received. Ask an admin to
-  make a new circle key before inviting if that matters.
+  The server hands a newly joined person only messages sent since they joined
+  (to the minute). The key they receive could open older ones, so ask an admin
+  to make a new circle key before inviting if you do not want to rely on the
+  server for that.
 * A family member whose app is too old cannot read or send encrypted chat; the
   chat screen says "<name> needs to update Orbitly to read encrypted chat."
   and an old app that tries to send gets the message "Chat in this circle is

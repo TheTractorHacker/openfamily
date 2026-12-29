@@ -335,6 +335,10 @@ test('authorizeWrap fails closed', async () => {
       const st = clone(); findDevice(st.members, s.w.A.deviceId).member.role = 'member'
       return AW(s, rep.logIndex, st.members, w0, rec0)
     },
+    'publisher is not a phone': () => {
+      const st = clone(); findDevice(st.members, s.w.A.deviceId).dev.kind = 'web'
+      return AW(s, rep.logIndex, st.members, w0, rec0)
+    },
     'epoch record not in log': () => AW(s, rep.logIndex, rep.state.members, w0, { ...rec0, key_commitment: c.b64(new Uint8Array(32)) }),
     'wrapper missing': () => AW(s, rep.logIndex, rep.state.members, { ...w0, wrapper_device_id: 'ffffffff-ffff-4fff-8fff-ffffffffffff' }, rec0),
     'wrapper wrong key': () => AW(s, rep.logIndex, rep.state.members, { ...w0, wrapper_ed25519_pub: c.b64(s.w.B.ed) }, rec0),
@@ -345,6 +349,35 @@ test('authorizeWrap fails closed', async () => {
     },
   }
   for (const [name, f] of Object.entries(cases)) assert.notEqual(f(), null, name)
+})
+
+test('only a phone or the recovery phrase adds keys: a phone added by a read-only key is refused', async () => {
+  for (const [kind, ok] of [['device', true], ['recovery', true], ['web', false], ['service', false], ['server', false]]) {
+    const s = await setup()
+    await pair(s)
+    const logged = (sub, actor, k) => {
+      const ref = c.fingerprint(sub.ed, sub.x)
+      const msg = c.logActionMessage(1, USER_B, actor.deviceId, { subjectId: sub.deviceId, ref })
+      s.w.appendLog(1, USER_B, actor, { subject: sub.deviceId, ref, sig: ed25519.sign(msg, actor.edSeed), msg })
+      s.w.devices.push(deviceRecord(sub, { actor, kind: k }))
+    }
+    const mid = phone(7, USER_B, '77777777-7777-4777-8777-777777777777')
+    const leaf = phone(8, USER_B, '88888888-8888-4888-8888-888888888888')
+    logged(mid, s.w.B, kind)
+    logged(leaf, mid, 'device')
+    const rep = await vw.syncCircle(deps(s), CIRCLE)
+    const why = authorizeSender(ctx(s, rep.logIndex, rep.state.members), findDevice(rep.state.members, leaf.deviceId))
+    assert.equal(why === null, ok, `${kind}: ${why}`)
+  }
+})
+
+test('an item is shown once, also after hundreds of newer ones', async () => {
+  const { s, d, rep } = await synced()
+  const rx = new vw.Receiver(CIRCLE, (e) => d.vault.getCircleKey(CIRCLE, e), () => rep.state, () => NOW, () => rep.logIndex)
+  const first = s.w.seal(s.w.B, 1, 'fix', 1, NOW - 100000, { lat: 1, lon: 2 })
+  assert.equal((await rx.handle(first)).type, 'points')
+  for (let i = 2; i <= 520; i++) await rx.handle(s.w.seal(s.w.B, 1, 'fix', i, NOW - 90000 + i, { lat: 1, lon: 2 }))
+  assert.equal((await rx.handle(first)).type, 'ignored')
 })
 
 test('a wrapper that is not in the verified log is refused; revoked in the log too', async () => {

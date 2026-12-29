@@ -805,6 +805,10 @@ func lockPlaceScope(w http.ResponseWriter, r *http.Request, tx pgx.Tx, familyID 
 			writeError(w, http.StatusBadRequest, "circle_id is required")
 			return false
 		}
+		if !circles.ValidID(*circleID) {
+			writeError(w, http.StatusBadRequest, "circle not found")
+			return false
+		}
 		q, arg = `SELECT id::text FROM circles WHERE id = $1 FOR UPDATE`, *circleID
 	}
 	var locked string

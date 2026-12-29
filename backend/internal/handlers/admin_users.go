@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/TheTractorHacker/openfamily/backend/internal/auth"
+	"github.com/TheTractorHacker/openfamily/backend/internal/circles"
 	"github.com/TheTractorHacker/openfamily/backend/internal/middleware"
 	"github.com/TheTractorHacker/openfamily/backend/internal/models"
 	"github.com/TheTractorHacker/openfamily/backend/internal/sms"
@@ -164,6 +165,9 @@ func (s *Server) AdminCreateUser(w http.ResponseWriter, r *http.Request) {
 
 	if familyID != "" {
 		var exists bool
+		if !knownIDShape(w, familyID, "family") {
+			return
+		}
 		if err := s.Pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM families WHERE id = $1)`, familyID).Scan(&exists); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to verify family")
 			return
@@ -176,8 +180,8 @@ func (s *Server) AdminCreateUser(w http.ResponseWriter, r *http.Request) {
 
 	var userID string
 	err = s.Pool.QueryRow(r.Context(), `
-		INSERT INTO users (family_id, email, name, role, password_hash)
-		VALUES (NULLIF($1, '')::uuid, $2, $3, $4, $5)
+		INSERT INTO users (family_id, email, name, role, password_hash, managed_by_family_id)
+		VALUES (NULLIF($1, '')::uuid, $2, $3, $4::text, $5, CASE WHEN $4::text = 'child' THEN NULLIF($1, '')::uuid END)
 		RETURNING id`, familyID, input.Email, input.Name, input.Role, hash).Scan(&userID)
 	if err != nil {
 		if isUniqueViolation(err) {
@@ -208,6 +212,9 @@ func (s *Server) AdminAssignUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID := chi.URLParam(r, "id")
+	if !knownIDShape(w, userID, "user") {
+		return
+	}
 	var req adminFamilyAssignmentRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -239,6 +246,9 @@ func (s *Server) AdminUpdateUserRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID := chi.URLParam(r, "id")
+	if !knownIDShape(w, userID, "user") {
+		return
+	}
 	var req adminRoleRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -274,6 +284,9 @@ func (s *Server) AdminResetUserPassword(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	userID := chi.URLParam(r, "id")
+	if !knownIDShape(w, userID, "user") {
+		return
+	}
 	var req adminPasswordRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -297,7 +310,13 @@ func (s *Server) AdminResetUserPassword(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, "failed to hash password")
 		return
 	}
-	command, err := s.Pool.Exec(r.Context(),
+	tx, err := s.Pool.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to reset password")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	command, err := tx.Exec(r.Context(),
 		`UPDATE users SET password_hash = $1, token_version = token_version + 1, updated_at = now() WHERE id = $2`,
 		hash, userID)
 	if err != nil {
@@ -306,6 +325,16 @@ func (s *Server) AdminResetUserPassword(w http.ResponseWriter, r *http.Request) 
 	}
 	if command.RowsAffected() == 0 {
 		writeError(w, http.StatusNotFound, "user not found")
+		return
+	}
+	if userID != claims.UserID { // one's own is an ordinary change: passkeys stay
+		if err := removePasskeys(r.Context(), tx, userID); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to reset password")
+			return
+		}
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to reset password")
 		return
 	}
 	if err := s.revokeCredentialArtifacts(r.Context(), userID); err != nil {
@@ -341,6 +370,9 @@ func (s *Server) adminMoveUser(ctx context.Context, userID string, destination *
 	if destination != nil {
 		trimmed := strings.TrimSpace(*destination)
 		if trimmed != "" {
+			if !circles.ValidID(trimmed) {
+				return adminUser{}, false, &adminOperationError{http.StatusNotFound, "family not found"}
+			}
 			var exists bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM families WHERE id = $1)`, trimmed).Scan(&exists); err != nil {
 				return adminUser{}, false, &adminOperationError{http.StatusInternalServerError, "failed to verify family"}
@@ -495,6 +527,9 @@ func (s *Server) AdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID := chi.URLParam(r, "id")
+	if !knownIDShape(w, userID, "user") {
+		return
+	}
 	var req adminUpdateUserRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")

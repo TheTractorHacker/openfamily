@@ -19,6 +19,8 @@ where they are. Orbitly still never contacts emergency services (see
   neither the sender's name nor the note.
 - `GET /checkins` lists check-ins you received; `?direction=sent` lists yours.
   `limit` 1-100 (default 30).
+- A received check-in is listed only while you still share a circle with its
+  sender. Senders always see their own.
 - A check-in is an explicit act, so it works while sharing is paused.
 - Audit entry `checkin.send` (counts only).
 
@@ -41,8 +43,43 @@ aware clients; expiry sends no frame, clients pick the pin up on the next
 location frame or snapshot.
 
 The phone keeps recording its own history and geofences while paused.
+
+### What a pause hides afterwards
+
+`sharing_gaps` (migration 000434) stores when a person was not sharing: a pause
+(`circle_id` NULL) or the switch of one circle. Database triggers on
+`sharing_pauses` and `circle_members` write it. A pause's end is stored when it
+starts, so one that runs out by itself needs no job; resuming early moves the
+end to that moment.
+
+`location_visible_times(viewer, subject, circles)` turns this into the times the
+viewer may read: per circle from the later of the two join times on, without the
+subject's gaps in that circle; the circles together; without the subject's
+pauses. Member history (also `/family/history/query`), trips, trip events,
+reports, the weekly summary and its push, the "completed a drive" push, closed
+crash reports and the Home Assistant events and drive totals use it. A trip that
+overlaps a gap is left out as a whole. The person themselves always sees
+everything. The admin web history, its export and the arrivals and departures in
+the admin activity feed leave out pauses, not the switch of a single circle.
+
+Alerts about family-wide places go only to people the person was sharing with at
+that moment. "At <place> since" never names a hidden moment: it then starts at the
+last readable one.
+
+Not hidden: the last known position after resuming (that is the live map), SOS
+at any time, and a crash report that nobody has answered yet (6 hours).
+
+Before the migration nothing was recorded, so earlier pauses cannot be hidden.
+Sharing that was off when the server was updated counts as off since the join:
+history from before the switch does not come back for that circle.
+
+`POST /family/members/{id}/location-request` answers 404 while the person is
+paused or shares in no circle with the caller. While they have an active SOS or
+help alert (up to a day old), relatives can still ask.
+
 SOS (`/alerts/sos`) does not use these helpers and always shares.
-Platform-admin consoles are outside circles and are not affected.
+Platform-admin consoles are outside circles; apart from the pauses above they are
+not affected.
 
 ## Live share with one person
 

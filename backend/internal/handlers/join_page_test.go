@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -67,12 +69,36 @@ func TestJoinLandingHasInstallPathAndQR(t *testing.T) {
 			t.Errorf("page missing %q", want)
 		}
 	}
-	// The CSP forbids scripts, so the page must not rely on any.
-	if strings.Contains(body, "<script") {
-		t.Error("page must not contain scripts")
-	}
 	if got := rec.Header().Get("Content-Security-Policy"); !strings.Contains(got, "default-src 'none'") {
 		t.Errorf("CSP loosened: %q", got)
+	}
+}
+
+// The inviter's key fingerprint travels in the URL fragment, which only the page can pass on to the app. The page has
+// one fixed script for that, and the CSP allows exactly its bytes.
+func TestJoinLandingPassesTheFragmentToTheAppWithOnePinnedScript(t *testing.T) {
+	rec := joinReq(&Server{PublicBaseURL: "https://fam.example.com"}, "/join/AB23CDEF", "x")
+	body := rec.Body.String()
+	if strings.Count(body, "<script") != 1 {
+		t.Fatalf("want exactly one script, got %d", strings.Count(body, "<script"))
+	}
+	_, rest, _ := strings.Cut(body, "<script>")
+	js, _, ok := strings.Cut(rest, "</script>")
+	if !ok {
+		t.Fatal("script has attributes or is not closed")
+	}
+	sum := sha256.Sum256([]byte(js))
+	csp := rec.Header().Get("Content-Security-Policy")
+	if !strings.Contains(csp, "script-src 'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"';") || strings.Contains(csp, "script-src 'unsafe") {
+		t.Fatalf("the CSP must allow exactly the served script: %q", csp)
+	}
+	for _, want := range []string{"location.hash", `getElementById("open-app")`} {
+		if !strings.Contains(js, want) {
+			t.Errorf("script misses %q", want)
+		}
+	}
+	if !strings.Contains(body, `id="open-app" href="openfamily://join?`) {
+		t.Error("the app button the script extends is missing")
 	}
 }
 

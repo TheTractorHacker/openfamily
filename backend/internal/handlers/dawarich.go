@@ -8,13 +8,18 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/TheTractorHacker/openfamily/backend/internal/auth"
 	"github.com/TheTractorHacker/openfamily/backend/internal/middleware"
+	"github.com/TheTractorHacker/openfamily/backend/internal/netpolicy"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 )
@@ -26,7 +31,66 @@ const (
 	dawarichHTTPLimit = 20 * time.Second
 )
 
-var dawarichClient = &http.Client{Timeout: dawarichHTTPLimit}
+// dawarichClient carries an API key, so it talks only to the address that was
+// saved: redirects are not followed, and link-local and cloud metadata
+// addresses are refused at connect time. Dawarich often runs on the same
+// machine or LAN, so loopback and private addresses are fine.
+var dawarichClient = newDawarichClient()
+
+func newDawarichClient() *http.Client {
+	d := &net.Dialer{
+		Timeout: 10 * time.Second,
+		Control: func(_, address string, _ syscall.RawConn) error {
+			ap, err := netip.ParseAddrPort(address)
+			if err != nil || netpolicy.IsLinkLocalOrMetadata(ap.Addr()) {
+				return errors.New("that address is not allowed")
+			}
+			return nil
+		},
+	}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.DialContext = d.DialContext
+	return &http.Client{
+		Timeout:       dawarichHTTPLimit,
+		Transport:     tr,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
+// dawarichStatusErr describes a refusal; for a redirect it names the origin to
+// enter instead.
+func dawarichStatusErr(resp *http.Response) error {
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		if loc, err := resp.Location(); err == nil && loc.Host != "" {
+			return fmt.Errorf("Dawarich answered %d, a redirect to %s://%s; enter that address instead", resp.StatusCode, loc.Scheme, loc.Host)
+		}
+	}
+	return fmt.Errorf("Dawarich answered %d", resp.StatusCode)
+}
+
+// dawarichOrigin is scheme, host and port of an address in one spelling.
+func dawarichOrigin(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	scheme, port := strings.ToLower(u.Scheme), u.Port()
+	if port == "" {
+		port = map[string]string{"http": "80", "https": "443"}[scheme]
+	}
+	return scheme + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
+}
+
+// origins lists where this row's API keys may be sent.
+func (r dawarichRow) origins() []string {
+	out := []string{}
+	for _, e := range r.endpoints() {
+		if e != "" {
+			out = append(out, dawarichOrigin(e))
+		}
+	}
+	return out
+}
 
 type dawarichRow struct {
 	BaseURL      string
@@ -83,9 +147,13 @@ func (r dawarichRow) endpoints() []string {
 
 // postPoints sends one batch, falling back to the next address only when an
 // address is unreachable (a real HTTP error from Dawarich is not retried).
-func (r dawarichRow) postPoints(ctx context.Context, key string, body []byte) error {
-	var netErr error
+// keyOrigins, when set, limits the key to the addresses it was entered for.
+func (r dawarichRow) postPoints(ctx context.Context, key string, keyOrigins []string, body []byte) error {
+	netErr := errDawarichKeyStale
 	for _, base := range r.endpoints() {
+		if keyOrigins != nil && !slices.Contains(keyOrigins, dawarichOrigin(base)) {
+			continue
+		}
 		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/v1/points", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer "+key)
@@ -100,7 +168,7 @@ func (r dawarichRow) postPoints(ctx context.Context, key string, body []byte) er
 			return fmt.Errorf("Dawarich answered %d (check the API key)", resp.StatusCode)
 		}
 		if resp.StatusCode >= 300 {
-			return fmt.Errorf("Dawarich answered %d", resp.StatusCode)
+			return dawarichStatusErr(resp)
 		}
 		return nil
 	}
@@ -116,6 +184,8 @@ func scrubDawarichErr(err error) error {
 	}
 	return err
 }
+
+var errDawarichKeyStale = errors.New("the Dawarich address changed; enter this person's API key again")
 
 const keyPurposeDawarich = "dawarich-api-key"
 
@@ -244,6 +314,17 @@ func (s *Server) AdminPutDawarich(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to load Dawarich settings")
 		return
 	}
+	// A stored key belongs to the address it was entered for. It never follows
+	// a change of scheme, host or port.
+	known := existing.origins()
+	moved := false
+	for _, o := range (dawarichRow{BaseURL: base, LocalURL: local}).origins() {
+		moved = moved || (len(known) > 0 && !slices.Contains(known, o))
+	}
+	if moved && key == "" && existing.APIKey != "" {
+		writeError(w, http.StatusBadRequest, "the Dawarich address changed; enter the main API key again")
+		return
+	}
 	if key == "" {
 		key = existing.APIKey
 	}
@@ -261,9 +342,24 @@ func (s *Server) AdminPutDawarich(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to protect API key")
 		return
 	}
+	tx, err := s.Pool.Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to save Dawarich settings")
+		return
+	}
+	defer tx.Rollback(context.WithoutCancel(r.Context()))
+	if moved {
+		// Per-person keys stay stored but tied to the addresses they were entered
+		// for: they work again if the address is changed back.
+		if _, err := tx.Exec(r.Context(),
+			`UPDATE dawarich_user_map SET key_origins = $1 WHERE key_origins IS NULL`, known); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to save Dawarich settings")
+			return
+		}
+	}
 	// Sync is add-only and starts from now unless the admin asks for history
 	// (backfill_days, applied only when the settings row is first created).
-	_, err = s.Pool.Exec(r.Context(), `
+	_, err = tx.Exec(r.Context(), `
 		INSERT INTO dawarich_settings (id, base_url, local_url, api_key, enabled, send_unmapped, since, last_error, updated_at)
 		VALUES (1, $1, $4, $2, $3, $5, now() - make_interval(days => $6), '', now())
 		ON CONFLICT (id) DO UPDATE SET
@@ -271,6 +367,9 @@ func (s *Server) AdminPutDawarich(w http.ResponseWriter, r *http.Request) {
 			enabled = EXCLUDED.enabled, send_unmapped = EXCLUDED.send_unmapped, last_error = '',
 			consecutive_failures = 0, next_retry_at = NULL, updated_at = now()`,
 		base, sealedKey, req.Enabled, local, req.SendUnmapped, days)
+	if err == nil {
+		err = tx.Commit(r.Context())
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to save Dawarich settings")
 		return
@@ -288,12 +387,19 @@ func (s *Server) AdminDeleteDawarich(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthenticated")
 		return
 	}
-	if _, err := s.Pool.Exec(r.Context(), `DELETE FROM dawarich_settings WHERE id = 1`); err != nil {
+	// All or nothing: a person's key must not outlive the address it was entered
+	// for, or the next address saved would receive it.
+	if err := pgx.BeginFunc(r.Context(), s.Pool, func(tx pgx.Tx) error {
+		for _, table := range []string{"dawarich_settings", "dawarich_cursor", "dawarich_user_map"} {
+			if _, err := tx.Exec(r.Context(), `DELETE FROM `+table); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to clear Dawarich settings")
 		return
 	}
-	_, _ = s.Pool.Exec(r.Context(), `DELETE FROM dawarich_cursor`)
-	_, _ = s.Pool.Exec(r.Context(), `DELETE FROM dawarich_user_map`)
 	s.dawarichBO.reset()
 	s.logAudit(r.Context(), claims.UserID, "", "dawarich.settings_cleared", "disconnected Dawarich sync", clientIP(r))
 	writeJSON(w, http.StatusOK, s.dawarichJSON(r.Context(), dawarichRow{}))
@@ -315,8 +421,8 @@ func (s *Server) AdminTestDawarich(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		resp.Body.Close()
-		if resp.StatusCode >= 400 {
-			lastErr = fmt.Errorf("%s answered %d", base, resp.StatusCode)
+		if resp.StatusCode >= 300 {
+			lastErr = fmt.Errorf("%s: %w", base, dawarichStatusErr(resp))
 			continue
 		}
 		if row.APIKey != "" {
@@ -374,6 +480,8 @@ type dawarichTarget struct {
 	UserID string
 	Key    string
 	Since  time.Time
+	// Origins the key was entered for; nil means the current address.
+	Origins []string
 }
 
 func (s *Server) dawarichTargets(ctx context.Context, row dawarichRow) ([]dawarichTarget, error) {
@@ -381,14 +489,14 @@ func (s *Server) dawarichTargets(ctx context.Context, row dawarichRow) ([]dawari
 	if row.SendUnmapped && row.APIKey != "" {
 		out = append(out, dawarichTarget{Key: row.APIKey, Since: row.Since})
 	}
-	rows, err := s.Pool.Query(ctx, `SELECT user_id::text, api_key, since FROM dawarich_user_map WHERE enabled`)
+	rows, err := s.Pool.Query(ctx, `SELECT user_id::text, api_key, since, key_origins FROM dawarich_user_map WHERE enabled`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var t dawarichTarget
-		if err := rows.Scan(&t.UserID, &t.Key, &t.Since); err != nil {
+		if err := rows.Scan(&t.UserID, &t.Key, &t.Since, &t.Origins); err != nil {
 			return nil, err
 		}
 		if t.Key, err = auth.OpenSecret(s.dawarichKey(), t.Key); err != nil {
@@ -522,7 +630,7 @@ func (s *Server) pushDawarich(ctx context.Context, row dawarichRow, t dawarichTa
 			feats[i] = p.feature
 		}
 		body, _ := json.Marshal(map[string]any{"locations": feats})
-		if err := row.postPoints(ctx, t.Key, body); err != nil {
+		if err := row.postPoints(ctx, t.Key, t.Origins, body); err != nil {
 			return total, err
 		}
 		newest := map[string]time.Time{}
@@ -563,6 +671,10 @@ func (s *Server) nextDawarichBatch(ctx context.Context, t dawarichTarget) ([]daw
 		  AND l.e2ee_circle_id IS NULL
 		  AND CASE WHEN $2::text = '' THEN NOT EXISTS (SELECT 1 FROM dawarich_user_map m WHERE m.user_id = u.id)
 		           ELSE u.id::text = $2::text END
+		  -- The main key's account is not the person's own: it gets no pauses.
+		  AND ($2::text <> '' OR NOT EXISTS (
+		    SELECT 1 FROM sharing_gaps g WHERE g.user_id = u.id AND g.circle_id IS NULL
+		      AND l.ts >= g.started_at AND l.ts < g.ended_at))
 		ORDER BY l.ts ASC
 		LIMIT $3`, t.Since, t.UserID, dawarichBatchSize)
 	if err != nil {
@@ -709,6 +821,7 @@ func (s *Server) AdminPutDawarichUser(w http.ResponseWriter, r *http.Request) {
 		_, err := s.Pool.Exec(r.Context(), `
 			UPDATE dawarich_user_map
 			SET api_key = CASE WHEN $2 = '' THEN api_key ELSE $2 END,
+			    key_origins = CASE WHEN $2 = '' THEN key_origins END,
 			    label = $3, enabled = $4, last_error = '', failures = 0, next_retry_at = NULL
 			WHERE user_id = $1`, userID, sealedKey, label, req.Enabled)
 		if err != nil {
@@ -738,6 +851,9 @@ func (s *Server) AdminDeleteDawarichUser(w http.ResponseWriter, r *http.Request)
 	claims := middleware.ClaimsFromContext(r.Context())
 	if claims == nil {
 		writeError(w, http.StatusUnauthorized, "unauthenticated")
+		return
+	}
+	if !knownIDShape(w, chi.URLParam(r, "id"), "user") {
 		return
 	}
 	if _, err := s.Pool.Exec(r.Context(), `DELETE FROM dawarich_user_map WHERE user_id = $1`, chi.URLParam(r, "id")); err != nil {
@@ -775,6 +891,8 @@ func (s *Server) EnsureDawarichSchema(ctx context.Context) error {
 		ALTER TABLE dawarich_user_map
 			ADD COLUMN IF NOT EXISTS last_ok_at TIMESTAMPTZ,
 			ADD COLUMN IF NOT EXISTS failures INT NOT NULL DEFAULT 0,
+			-- Addresses api_key was entered for; NULL means the current one.
+			ADD COLUMN IF NOT EXISTS key_origins TEXT[],
 			ADD COLUMN IF NOT EXISTS next_retry_at TIMESTAMPTZ;
 		-- Earlier builds could store the request URL (and so the key) in an error.
 		UPDATE dawarich_settings SET last_error = '' WHERE last_error LIKE '%api_key=%';

@@ -145,7 +145,9 @@ func TestE2EEOwnerApproval(t *testing.T) {
 	// A non-creator admin can never approve their own device, policy or not.
 	e.mustCode("A", "PATCH", "/circles/"+c+"/members/"+e.ids["B"], map[string]string{"role": "admin"}, 200)
 	b2 := newTDev(t, e.ids["B"])
-	e.mustCode("B", "POST", "/e2ee/devices", regBody(t, b2, "device", nil, e2ee.ActReset, true), 201)
+	bReset := regBody(t, b2, "device", nil, e2ee.ActReset, true)
+	bReset["password"] = "b-password-123"
+	e.mustCode("B", "POST", "/e2ee/devices", bReset, 201)
 	if code, m, raw := approve("B", b2, b2, "b-password-123"); code != 403 || m["can_enable_owner_approval"] != false {
 		t.Fatalf("non-creator self approval: %d %s", code, raw)
 	}

@@ -49,7 +49,9 @@ Without the custom component the API is plain JSON, so a REST sensor works too (
 | SOS / crash in a Private circle | the event and the `sos_active` flag exist (the server knows an alert was raised), with `location: {available: false, reason: "unavailable_private_circle"}` and no position |
 | SOS / crash while the member paused sharing (or sharing is off in every circle of the token) | event delivered, `location: {available: false, reason: "sharing_off"}`; a position needs a readable circle **and** active sharing in it |
 | Who counts for SOS / crash | everyone in a live circle of the token that its owner is also in; it does not matter which family, if any, the sender belongs to |
-| Event from before the token's owner joined the circle | hidden (the owner's own events are shown). An SOS that is still active and a possible crash of the last 6 hours are shown; a closed SOS only when both people were already in the circle |
+| SOS that is already resolved | the event stays, with `location: {available: false, reason: "resolved"}` (the owner's own SOS keeps its position) |
+| Drive, arrival, departure, low battery or closed crash report from a time the member had paused or switched off sharing | hidden, also after sharing resumes; a drive that overlaps such a time is hidden as a whole and left out of the drive totals |
+| Event from before the token's owner and the member were both in the circle | hidden (the owner's own events are shown). An SOS that is still active and a possible crash of the last 6 hours are shown; a closed SOS only when both people were already in the circle |
 | Family-wide place, owner in the family's circle but not in that family | never named: not in `places`, not as `state` or `place`, no arrival / departure event |
 | Arrival / departure at a place that was deleted later | shown only if the circle recorded when the event was queued is one the token reads through (for a family's own circle: only if the owner is in that family); otherwise hidden |
 | SOS without the `location` scope | `location: {available: false, reason: "scope"}` |

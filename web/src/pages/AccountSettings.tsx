@@ -11,6 +11,7 @@ import {
   updateProfile,
   uploadProfileAvatar,
 } from '../lib/api'
+import { asksForCode, codeMessage } from '../lib/secondFactor'
 import type { Profile } from '../lib/types'
 import { useUnsavedChanges } from '../lib/unsaved'
 import { Button, Card, Spinner } from '../components/primitives'
@@ -129,6 +130,9 @@ export function AccountSettings({ email, onLogout }: AccountSettingsProps) {
   const [currentPassword, setCurrentPassword] = React.useState('')
   const [newPassword, setNewPassword] = React.useState('')
   const [confirmPassword, setConfirmPassword] = React.useState('')
+  const [passwordCode, setPasswordCode] = React.useState('')
+  // Set once the server asks for a two-factor code.
+  const [needCode, setNeedCode] = React.useState(false)
   const [passwordSaving, setPasswordSaving] = React.useState(false)
   const [passwordMessage, setPasswordMessage] = React.useState<ProfileMessage>(null)
 
@@ -277,13 +281,21 @@ export function AccountSettings({ email, onLogout }: AccountSettingsProps) {
     setPasswordMessage(null)
     setPasswordSaving(true)
     try {
-      await changePassword(currentPassword, newPassword)
+      await changePassword(currentPassword, newPassword, needCode ? passwordCode : undefined)
       setCurrentPassword('')
       setNewPassword('')
       setConfirmPassword('')
+      setPasswordCode('')
+      setNeedCode(false)
       setPasswordMessage({ tone: 'success', text: 'Password updated. You are still signed in here.' })
     } catch (error) {
-      setPasswordMessage({ tone: 'error', text: messageFromError(error, 'Could not update your password.') })
+      if (error instanceof ApiError && asksForCode(error.status, error.message)) {
+        setPasswordMessage({ tone: 'error', text: codeMessage(passwordCode.trim() !== '') })
+        setNeedCode(true)
+        setPasswordCode('')
+      } else {
+        setPasswordMessage({ tone: 'error', text: messageFromError(error, 'Could not update your password.') })
+      }
     } finally {
       setPasswordSaving(false)
     }
@@ -422,7 +434,8 @@ export function AccountSettings({ email, onLogout }: AccountSettingsProps) {
       <form className="wb-settings-section" onSubmit={(event) => void savePassword(event)}>
         <h4 className="wb-settings-section-title">Password</h4>
         <p className="wb-settings-section-help">
-          At least {MIN_PASSWORD_LENGTH} characters. You stay signed in on this browser.
+          At least {MIN_PASSWORD_LENGTH} characters. You stay signed in on this browser; other devices are signed out and public
+          share links stop working.
         </p>
         <label className="wb-field" htmlFor="wb-settings-current-password">
           <span className="wb-label">Current password</span>
@@ -465,6 +478,24 @@ export function AccountSettings({ email, onLogout }: AccountSettingsProps) {
             required
           />
         </label>
+        {needCode && (
+          <label className="wb-field" htmlFor="wb-settings-password-code">
+            <span className="wb-label">Two-factor code or recovery code</span>
+            <input
+              id="wb-settings-password-code"
+              className="wb-input"
+              type="text"
+              value={passwordCode}
+              onChange={(event) => setPasswordCode(event.target.value)}
+              autoComplete="one-time-code"
+              autoCapitalize="none"
+              spellCheck={false}
+              disabled={passwordSaving}
+              required
+              autoFocus
+            />
+          </label>
+        )}
         <div className="wb-settings-form-actions">
           <Button type="submit" loading={passwordSaving} disabled={passwordSaving}>
             Change password

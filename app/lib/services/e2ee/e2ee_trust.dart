@@ -132,6 +132,81 @@ class TrustStore {
       kv.set('invite:$circleId', fingerprintHex);
   Future<String?> expectedInviter(String circleId) => kv.get('invite:$circleId');
 
+  // ---- people and keys this phone already accepted (see key_authority.dart)
+
+  /// Everyone this phone ever saw as a member of [circleId]. Empty: it never looked.
+  Future<List<String>> knownMembers(String circleId) => _list('members:$circleId');
+
+  Future<void> rememberMembers(String circleId, Iterable<String> userIds) async {
+    final List<String> have = await knownMembers(circleId);
+    final List<String> all = _norm(<String>[...have, ...userIds]);
+    if (all.length != have.length) await kv.set('members:$circleId', jsonEncode(all));
+  }
+
+  /// The owner and fingerprint (`user/fingerprint`) under which the key log confirmed the sender [deviceId], so that a log that cannot be read for a
+  /// while does not hide people this phone already knows.
+  Future<String?> confirmedSender(String deviceId) => kv.get('sender:$deviceId');
+  Future<void> confirmSender(String deviceId, String ownerAndFingerprint) => kv.set('sender:$deviceId', ownerAndFingerprint);
+  Future<void> forgetSender(String deviceId) => kv.remove('sender:$deviceId');
+
+  // ---- alarms found while nobody was looking
+
+  static const String _alarmKey = 'alarms';
+  static const int _maxAlarms = 30;
+
+  Future<List<({E2eeAlarm alarm, bool seen})>> _alarms() async {
+    final String? raw = await kv.get(_alarmKey);
+    if (raw == null) return <({E2eeAlarm alarm, bool seen})>[];
+    try {
+      return <({E2eeAlarm alarm, bool seen})>[
+        for (final dynamic m in jsonDecode(raw) as List<dynamic>)
+          if (m is Map<String, dynamic>)
+            if (E2eeAlarm.tryFromJson(m) case final E2eeAlarm a) (alarm: a, seen: m['seen'] == true)
+      ];
+    } catch (_) {
+      return <({E2eeAlarm alarm, bool seen})>[];
+    }
+  }
+
+  Future<void> _putAlarms(List<({E2eeAlarm alarm, bool seen})> l) => kv.set(
+      _alarmKey, jsonEncode(<Map<String, dynamic>>[for (final a in l) <String, dynamic>{...a.alarm.toJson(), 'seen': a.seen}]));
+
+  /// The alarms kept on this phone, oldest first.
+  Future<List<E2eeAlarm>> keptAlarms() async => <E2eeAlarm>[for (final a in await _alarms()) a.alarm];
+
+  /// The severe ones nobody has looked at yet (the main screen shows that there are some).
+  Future<List<E2eeAlarm>> unseenAlarms() async => <E2eeAlarm>[for (final a in await _alarms()) if (!a.seen && a.alarm.severe) a.alarm];
+
+  /// Keeps [alarms] until they are dismissed. One that is already kept stays as it is.
+  Future<void> keepAlarms(Iterable<E2eeAlarm> alarms) async {
+    final List<({E2eeAlarm alarm, bool seen})> l = await _alarms();
+    final Set<String> have = <String>{for (final a in l) a.alarm.id};
+    final int before = l.length;
+    for (final E2eeAlarm a in alarms) {
+      if (have.add(a.id)) l.add((alarm: a, seen: false));
+    }
+    if (l.length == before) return;
+    // Over the limit the harmless notices go first, then the oldest.
+    while (l.length > _maxAlarms) {
+      final int i = l.indexWhere((({E2eeAlarm alarm, bool seen}) a) => !a.alarm.severe);
+      l.removeAt(i < 0 ? 0 : i);
+    }
+    await _putAlarms(l);
+  }
+
+  Future<void> markAlarmsSeen() async {
+    final List<({E2eeAlarm alarm, bool seen})> l = await _alarms();
+    if (l.every((({E2eeAlarm alarm, bool seen}) a) => a.seen)) return;
+    await _putAlarms(<({E2eeAlarm alarm, bool seen})>[for (final a in l) (alarm: a.alarm, seen: true)]);
+  }
+
+  Future<void> dropAlarm(String id) async {
+    final List<({E2eeAlarm alarm, bool seen})> l = await _alarms();
+    final int before = l.length;
+    l.removeWhere((({E2eeAlarm alarm, bool seen}) a) => a.alarm.id == id);
+    if (l.length != before) await _putAlarms(l);
+  }
+
   // ---- owner approval (docs/design/E2EE.md "Owner approval")
 
   /// The circle's owner-approval rule as this phone last verified it from the
@@ -543,6 +618,15 @@ enum AlarmKind {
 
   /// Someone approved their own key and no verified rule allows it.
   invalidSelfApproval,
+
+  /// A circle key was not taken because the key log does not back it (key_authority.dart).
+  circleKeyRefused,
+
+  /// A sender's key is not backed by the key log, so what it sends is not shown.
+  senderKeyRefused,
+
+  /// All keys of MY account were replaced by another phone.
+  ownKeysReset,
 }
 
 class E2eeAlarm {
@@ -553,8 +637,29 @@ class E2eeAlarm {
   final String? userId;
   final String? circleId;
   final int? seq;
+
+  /// The same finding has the same id, however often it is found.
+  String get id => '${kind.name}/${userId ?? ''}/${circleId ?? ''}/${seq ?? ''}';
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'k': kind.name, 't': title, 'b': body,
+        if (userId != null) 'u': userId,
+        if (circleId != null) 'c': circleId,
+        if (seq != null) 's': seq,
+      };
+
+  static E2eeAlarm? tryFromJson(Map<String, dynamic> j) {
+    final AlarmKind? k = AlarmKind.values.asNameMap()[j['k']];
+    final Object? t = j['t'], b = j['b'];
+    if (k == null || t is! String || b is! String) return null;
+    return E2eeAlarm(k, t, b, userId: j['u'] as String?, circleId: j['c'] as String?, seq: (j['s'] as num?)?.toInt());
+  }
+
   bool get severe =>
       kind == AlarmKind.serverKeyIsCircleKey ||
+      kind == AlarmKind.circleKeyRefused ||
+      kind == AlarmKind.senderKeyRefused ||
+      kind == AlarmKind.ownKeysReset ||
       kind == AlarmKind.verifiedKeyChanged ||
       kind == AlarmKind.logProblem ||
       kind == AlarmKind.inviterMismatch ||
@@ -564,6 +669,9 @@ class E2eeAlarm {
 /// Alarms from NEW visible log entries: a member resetting all their keys, and
 /// a circle epoch published by someone this phone never verified (a verified
 /// admin is the only comfortable source of a new key).
+///
+/// [selfDeviceId]: this phone. A reset of the own account made by another phone, after this phone was registered, is a
+/// severe alarm.
 ///
 /// Owner approval: [circleRoles] (creator and admins per circle) and
 /// [deviceOwners] (device id -> user id) let it check self-approvals. A rule
@@ -577,12 +685,17 @@ Future<List<E2eeAlarm>> alarmsFromLog({
   required TrustStore trust,
   required Map<String, String> userNames,
   required Map<String, String> circleNames,
+  String? selfDeviceId,
   Map<String, CircleRoles> circleRoles = const <String, CircleRoles>{},
   Map<String, String> deviceOwners = const <String, String>{},
   Future<OwnerPolicy?> Function(String circleId)? policyFallback,
 }) async {
   final List<E2eeAlarm> out = <E2eeAlarm>[];
   final Map<String, String> owners = Map<String, String>.of(deviceOwners);
+  int mySince = 0; // where this phone's own key stands in this slice (0: earlier)
+  for (final LogEntry e in events) {
+    if (selfDeviceId != null && e.subjectId == selfDeviceId && e.action != E2ee.actApprove && e.action != E2ee.actRevoke && mySince == 0) mySince = e.seq;
+  }
   for (final LogEntry e in events) {
     final String who = userNames[e.userId] ?? 'A member';
     if (e.subjectId != null && e.userId != null &&
@@ -635,6 +748,12 @@ Future<List<E2eeAlarm>> alarmsFromLog({
             break;
         }
       }
+    }
+    if (e.action == E2ee.actReset && e.userId == selfUserId && selfDeviceId != null && e.subjectId != selfDeviceId && e.seq > mySince) {
+      out.add(E2eeAlarm(AlarmKind.ownKeysReset, 'Another phone replaced all your keys',
+          'Someone signed in to your account replaced all your encryption keys. If you just set up another phone, this is expected. '
+          'If not, change your password now, sign out your other devices, and tell your circle not to approve the new key.',
+          userId: e.userId, seq: e.seq));
     }
     if (e.action == E2ee.actReset && e.userId != selfUserId) {
       final bool ver = await trust.isVerified(e.userId!);

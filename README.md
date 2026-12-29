@@ -653,7 +653,7 @@ documented in [docs/integrations/home-assistant.md](docs/integrations/home-assis
 | POST | `/auth/register` | Create account. An already-registered email gets the same 201 shape (nothing is created), so responses do not reveal which emails exist |
 | POST | `/auth/login` | Password + TOTP or recovery code (when enabled) → token pair. Unknown emails cost the same Argon2 work and get the same 401; each TOTP time step works once per user |
 | POST | `/auth/refresh` | Rotate refresh token |
-| POST | `/auth/password/reset` | Redeem an admin-issued reset code `{email, code, new_password}`. Single use, 30 min, rate-limited per IP and per email; every failure is the same 400; revokes all sessions and device keys |
+| POST | `/auth/password/reset` | Redeem an admin-issued reset code `{email, code, new_password}`. Single use, 30 min, rate-limited per IP and per email; every failure is the same 400; revokes all sessions, device keys and share links and removes the account's passkeys. Changing the password or email cancels an unused code |
 | POST | `/auth/password/change` | Change password `{current_password, new_password, totp_code?}`; revokes all other sessions and returns a fresh token pair |
 | POST | `/auth/totp/setup` | Start TOTP enrollment `{password}` → secret + otpauth URI. Secret is stored AES-256-GCM sealed (key derived from `JWT_SECRET` with HKDF), not active until confirmed |
 | POST | `/auth/totp/enable` | Confirm with a code `{code}` → 10 one-time recovery codes, shown once, stored as HMACs |
@@ -663,7 +663,7 @@ documented in [docs/integrations/home-assistant.md](docs/integrations/home-assis
 | POST | `/auth/logout-all` | End every session, suspend device keys, drop sockets; other phones need the password typed again |
 | GET | `/me` | Signed-in profile |
 | PATCH | `/me` | Update display name and/or phone |
-| PATCH | `/me/password` | Change password (requires current password; throttled; revokes all sessions) |
+| PATCH | `/me/password` | Change password `{current_password, new_password, totp_code?}`. Same rules as `POST /auth/password/change` (the two-factor code is required when enabled; all sessions, device keys and public share links end), but answers 204 without tokens |
 | DELETE | `/me` | Delete the account and its data `{password, totp_code?}`. Refused (409) for the last admin of a family that still has other members: promote someone first. A sole member's family is dissolved. Audit-logged |
 | GET | `/me/export` | Stream your profile, devices, places you created and stored location history as JSON (ends with `"complete":true`; 2 per hour; audit-logged; no push tokens or keys) |
 | GET | `/me/contacts` | List emergency contacts |
@@ -689,7 +689,7 @@ documented in [docs/integrations/home-assistant.md](docs/integrations/home-assis
 | GET | `/family/members` | List members |
 | PATCH | `/family/members/{id}/role` | Change a member's role |
 | PATCH | `/family/members/{id}` | Circle/family admin edits a member's `name` and/or `phone` (E.164, empty clears). Not email, role, password or 2FA. 404 if you share no circle with them, 403 if you are not an admin of it, 403 for another platform admin's account. Audit-logged (field names only). `GET /family/members` includes `phone` only for admins |
-| POST | `/family/members/{id}/reset-code` | Family admin issues a password reset code for a same-family member (not for platform admins or yourself) |
+| POST | `/family/members/{id}/reset-code` | Family admin issues a password reset code for a child account that was set up in this family and is in no other circle. Anyone else in the family: 403 with code `server_admin_required`; a platform admin issues that code. The account is notified |
 | POST | `/family/invites` | Create an invite code (admin) |
 | POST | `/family/join` | Join by invite code |
 | GET / POST | `/family/places` | List / create places |

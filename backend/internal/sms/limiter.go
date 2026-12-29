@@ -80,8 +80,13 @@ func (l *Limiter) maybeSweepLocked(now time.Time) {
 
 // Allow records a hit when fewer than max events occurred in window.
 func (l *Limiter) Allow(key string, max int, window time.Duration) bool {
+	_, ok := l.allow(key, max, window)
+	return ok
+}
+
+func (l *Limiter) allow(key string, max int, window time.Duration) (at time.Time, ok bool) {
 	if l == nil || max <= 0 {
-		return false
+		return at, false
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -95,10 +100,43 @@ func (l *Limiter) Allow(key string, max int, window time.Duration) bool {
 	e.window = window
 	e.prune(now)
 	if len(e.hits) >= max {
-		return false
+		return at, false
 	}
 	e.hits = append(e.hits, now)
-	return true
+	return now, true
+}
+
+// Reserve counts an attempt BEFORE it is checked, so that attempts sent at the
+// same moment cannot all pass a limit none of them has reached yet. ok is false
+// when max events are already counted, checks in progress included. The caller
+// calls undo when the attempt turns out not to count (it succeeded, or nothing
+// was checked); undo is never nil and safe to call twice.
+func (l *Limiter) Reserve(key string, max int, window time.Duration) (undo func(), ok bool) {
+	at, ok := l.allow(key, max, window)
+	if !ok {
+		return func() {}, false
+	}
+	var once sync.Once
+	return func() { once.Do(func() { l.forget(key, at) }) }, true
+}
+
+// forget takes back the event of key recorded at at, if it is still there.
+func (l *Limiter) forget(key string, at time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	e := l.hits[key]
+	if e == nil {
+		return
+	}
+	for i, ts := range e.hits {
+		if ts.Equal(at) {
+			e.hits = append(e.hits[:i], e.hits[i+1:]...)
+			break
+		}
+	}
+	if len(e.hits) == 0 {
+		delete(l.hits, key)
+	}
 }
 
 // Exceeded reports whether key already has max or more events in window,

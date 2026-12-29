@@ -188,10 +188,23 @@ func (p pgRefreshStore) Rotate(ctx context.Context, userID, oldJTI, newJTI strin
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return rotateUnknown, "", err
 	}
-	if _, err := tx.Exec(ctx, `
-		UPDATE refresh_sessions SET revoked_at = now()
-		WHERE family_id = $1 AND revoked_at IS NULL`, family); err != nil {
-		return rotateUnknown, "", err
+	var revokedNow int64
+	for i := 0; i < 2; i++ { // twice: see endFamilies
+		tag, err := tx.Exec(ctx, `
+			UPDATE refresh_sessions SET revoked_at = now()
+			WHERE family_id = $1 AND revoked_at IS NULL`, family)
+		if err != nil {
+			return rotateUnknown, "", err
+		}
+		revokedNow += tag.RowsAffected()
+	}
+	// The access tokens of the sign-in stop with it (middleware.SessionSignedOut).
+	// Not ended_by: nobody signed this phone out, so it is not locked. Not for a
+	// sign-in that was over already: its old tokens are no sign of a theft.
+	if revokedNow > 0 {
+		if _, err := tx.Exec(ctx, `UPDATE refresh_sessions SET reused_at = now() WHERE family_id = $1`, family); err != nil {
+			return rotateUnknown, "", err
+		}
 	}
 	return rotateReused, "", tx.Commit(ctx)
 }

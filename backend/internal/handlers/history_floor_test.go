@@ -83,18 +83,5 @@ func TestNewMemberReadsHistoryOnlyFromJoinTime(t *testing.T) {
 
 // s2ok: may viewer read subject's trip that started at t?
 func s2ok(e *circleEnv, subject, viewer string, at time.Time) bool {
-	return e.srv.tripVisibleSinceJoin(context.Background(), e.ids[viewer], e.ids[subject], at)
-}
-
-func TestClampFrom(t *testing.T) {
-	now := time.Now()
-	if got := clampFrom(now.Add(-time.Hour), time.Time{}); !got.Equal(now.Add(-time.Hour)) {
-		t.Fatal("zero floor must not clamp")
-	}
-	if got := clampFrom(now.Add(-time.Hour), now.Add(-time.Minute)); !got.Equal(now.Add(-time.Minute)) {
-		t.Fatal("floor must raise from")
-	}
-	if got := clampFrom(now, now.Add(-time.Minute)); !got.Equal(now) {
-		t.Fatal("a later from stays")
-	}
+	return e.srv.tripVisible(context.Background(), e.ids[viewer], e.ids[subject], at, at.Add(5*time.Minute))
 }

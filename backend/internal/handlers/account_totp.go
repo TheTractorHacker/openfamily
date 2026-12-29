@@ -89,10 +89,11 @@ func (s *Server) TOTPEnable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	failKey := "totp:enable:fail:" + claims.UserID
-	if s.AuthLimit != nil && s.AuthLimit.Exceeded(failKey, stepUpFailsPerUser, stepUpFailsWindow) {
-		writeError(w, http.StatusTooManyRequests, "too many requests")
+	attempt, ok := s.beginGuess(w, failKey, stepUpFailsPerUser, stepUpFailsWindow)
+	if !ok {
 		return
 	}
+	defer attempt.done()
 	var stored string
 	var enabled bool
 	err := s.Pool.QueryRow(r.Context(),
@@ -120,9 +121,7 @@ func (s *Server) TOTPEnable(w http.ResponseWriter, r *http.Request) {
 	}
 	step, ok := auth.MatchTOTPStep(secret, req.Code, time.Now())
 	if !ok {
-		if s.AuthLimit != nil {
-			s.AuthLimit.Record(failKey, stepUpFailsWindow)
-		}
+		attempt.wrong()
 		writeError(w, http.StatusBadRequest, "invalid verification code")
 		return
 	}

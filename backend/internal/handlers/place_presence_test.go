@@ -88,6 +88,11 @@ func TestPlacePresenceDerivedFromEvents(t *testing.T) {
 	ev(gWork, u2, work, "exit", 25*time.Minute)
 	// u3: no events.
 
+	// They have been a family for longer than these events (history_floor.go).
+	if _, err := pool.Exec(ctx, `UPDATE circle_members SET joined_at = now() - interval '1 day' WHERE circle_id = $1`, fam); err != nil {
+		t.Fatal(err)
+	}
+
 	srv := &Server{Pool: pool, hub: newHub()}
 	got, err := srv.placePresence(ctx, u1, []string{u1, u2, u3})
 	if err != nil {

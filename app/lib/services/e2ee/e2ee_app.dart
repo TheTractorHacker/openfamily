@@ -73,4 +73,15 @@ class InviteAnchor {
     if (fingerprintHex == null || !RegExp(r'^[0-9a-f]{64}$').hasMatch(fingerprintHex)) return;
     await E2eeApp.service.trust.savePendingInviter(fingerprintHex);
   }
+
+  /// Right after joining: looks for the inviter's key among the keys of [circleIds]. True when it is there (it is then
+  /// pinned), false when it is not, null when it could not be looked up now or the invite carried none (the Encryption
+  /// keys screen looks again). Never throws.
+  static Future<bool?> check(Iterable<String> circleIds) async {
+    try {
+      return await E2eeApp.service.checkPendingInviter(circleIds);
+    } catch (_) {
+      return null;
+    }
+  }
 }

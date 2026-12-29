@@ -38,7 +38,8 @@ func InstallIDHeader(r *http.Request) string {
 }
 
 // SessionSignedOut reports whether a person (the user, an admin, a logout)
-// ended the sign-in an access token was minted from. Such a token must stop
+// ended the sign-in an access token was minted from, or the server did because a
+// spent refresh token of it was presented again (reused_at). Such a token must stop
 // working at once instead of living out its 15 minutes: with it a phone could
 // still obtain a new reporting key. An unknown or empty sid is not signed out.
 func SessionSignedOut(ctx context.Context, pool *pgxpool.Pool, userID, sid string) (bool, error) {
@@ -48,7 +49,9 @@ func SessionSignedOut(ctx context.Context, pool *pgxpool.Pool, userID, sid strin
 	var out bool
 	err := pool.QueryRow(ctx, `
 		SELECT EXISTS (SELECT 1 FROM refresh_sessions
-		               WHERE family_id = $1 AND user_id = $2 AND ended_by IS NOT NULL)`, sid, userID).Scan(&out)
+		               WHERE family_id = $1 AND user_id = $2 AND ended_by IS NOT NULL)
+		    OR EXISTS (SELECT 1 FROM refresh_sessions
+		               WHERE family_id = $1 AND user_id = $2 AND reused_at IS NOT NULL)`, sid, userID).Scan(&out)
 	return out, err
 }
 

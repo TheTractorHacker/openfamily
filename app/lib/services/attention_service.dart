@@ -9,6 +9,7 @@
 //   * DeliveryHints             -> nobody sending in a Private circle, this phone's key not approved yet
 //   * ServerPrompts rules       -> "Use the server?", "Use the server again?" after a key reset,
 //                                  admin setup, the auto-apply notice, "Your server wants to join"
+//   * TrustStore.unseenAlarms   -> the key log check found something a person must look at
 //   * Diagnostics (evaluateDiagnostics) -> location off / no permission / background stopped / key unreadable
 //
 // Dismiss and snooze reuse what each source already remembers (AppCompat.dismissed,
@@ -29,6 +30,7 @@ import 'diagnostics/diag_model.dart';
 import 'diagnostics/diagnostics_probe.dart';
 import 'e2ee/e2ee_app.dart';
 import 'e2ee/e2ee_models.dart' show ServerJoinInfo;
+import 'e2ee/e2ee_trust.dart' show E2eeAlarm;
 import 'e2ee/private_runtime.dart';
 import 'offline/server_reachability.dart';
 
@@ -42,6 +44,7 @@ enum AttentionKind {
   offline,
   signedOut,
   keyUnreadable,
+  keyAlarm,
   keyWaiting,
   phoneProblem,
   nobodySending,
@@ -137,6 +140,7 @@ class AttentionService extends ChangeNotifier implements ValueListenable<List<At
   Future<ServerJoinInfo> Function() serverJoinLoader = () => E2eeApp.service.api.serverJoin();
   Future<ServerChoiceLost?> Function(Circle c) choiceLostLoader =
       (Circle c) => PrivateRuntime.instance.lanesService.serverChoiceLostToNewKey(c.id);
+  Future<List<E2eeAlarm>> Function() keyAlarmLoader = () => E2eeApp.service.trust.unseenAlarms();
   Future<List<DiagCheck>> Function() diagnosticsLoader =
       () async => evaluateDiagnostics(await DiagnosticsProbe.collect(light: true));
 
@@ -144,6 +148,7 @@ class AttentionService extends ChangeNotifier implements ValueListenable<List<At
   List<AutoNotice> _autoNotices = const <AutoNotice>[];
   ServerJoinInfo _join = ServerJoinInfo.none;
   bool _joinDismissed = false;
+  List<E2eeAlarm> _keyAlarms = const <E2eeAlarm>[];
   final Map<String, ServerChoiceLost> _choiceLost = <String, ServerChoiceLost>{};
   List<DiagCheck> _diag = const <DiagCheck>[];
   final Set<String> _snoozed = <String>{};
@@ -169,6 +174,7 @@ class AttentionService extends ChangeNotifier implements ValueListenable<List<At
     if (_started) return;
     _started = true;
     PrivateRuntime.autoApplied.addListener(_scheduleAsync);
+    PrivateRuntime.keyLogChecked.addListener(_scheduleAsync);
     reachability.onRecovered.add(_onRecovered);
     _life = AppLifecycleListener(onResume: () => unawaited(refresh(diagnostics: true)));
     unawaited(refresh(diagnostics: true));
@@ -184,6 +190,9 @@ class AttentionService extends ChangeNotifier implements ValueListenable<List<At
     } catch (_) {}
     try {
       _join = await serverJoinLoader();
+    } catch (_) {}
+    try {
+      _keyAlarms = await keyAlarmLoader();
     } catch (_) {}
     await _refreshChoiceLost();
     if (diagnostics && (_diagAt == null || DateTime.now().difference(_diagAt!) > const Duration(minutes: 1))) {
@@ -254,7 +263,8 @@ class AttentionService extends ChangeNotifier implements ValueListenable<List<At
   // ------------------------------------------------------------- test hooks
 
   @visibleForTesting
-  void debugSet({List<AutoNotice>? autoNotices, ServerJoinInfo? join, Map<String, ServerChoiceLost>? choiceLost, List<DiagCheck>? diagnostics}) {
+  void debugSet({List<AutoNotice>? autoNotices, ServerJoinInfo? join, Map<String, ServerChoiceLost>? choiceLost, List<DiagCheck>? diagnostics, List<E2eeAlarm>? keyAlarms}) {
+    if (keyAlarms != null) _keyAlarms = keyAlarms;
     if (autoNotices != null) _autoNotices = autoNotices;
     if (join != null) _join = join;
     if (choiceLost != null) {
@@ -271,6 +281,7 @@ class AttentionService extends ChangeNotifier implements ValueListenable<List<At
     _autoNotices = const <AutoNotice>[];
     _join = ServerJoinInfo.none;
     _joinDismissed = false;
+    _keyAlarms = const <E2eeAlarm>[];
     _choiceLost.clear();
     _diag = const <DiagCheck>[];
     _snoozed.clear();
@@ -285,6 +296,7 @@ class AttentionService extends ChangeNotifier implements ValueListenable<List<At
     }
     if (_started) {
       PrivateRuntime.autoApplied.removeListener(_scheduleAsync);
+      PrivateRuntime.keyLogChecked.removeListener(_scheduleAsync);
       reachability.onRecovered.remove(_onRecovered);
       _life?.dispose();
     }
@@ -311,6 +323,7 @@ class AttentionService extends ChangeNotifier implements ValueListenable<List<At
     _compat(out);
     _connection(out);
     _diagnostics(out);
+    _keyLog(out);
     final Set<String> waitingKey = _delivery(out);
     _server(out, waitingKey);
     // Stable sort: severity first, then the order above.
@@ -414,6 +427,25 @@ class AttentionService extends ChangeNotifier implements ValueListenable<List<At
         ));
       }
     }
+  }
+
+  void _keyLog(List<AttentionItem> out) {
+    if (_keyAlarms.isEmpty) return;
+    out.add(AttentionItem(
+      id: 'key-alarm',
+      kind: AttentionKind.keyAlarm,
+      severity: AttentionSeverity.critical,
+      title: _keyAlarms.length == 1 ? '${_keyAlarms.single.title}.' : 'There are ${_keyAlarms.length} warnings about encryption keys.',
+      why: 'Orbitly checks the encryption keys of your circles by itself. Please look at what it found.',
+      info: _keyAlarms.length == 1 ? _keyAlarms.single.body : null,
+      action: 'Open Encryption keys',
+    ));
+  }
+
+  /// The warnings were opened: drop the item at once (the next refresh confirms).
+  void keyAlarmsOpened() {
+    _keyAlarms = const <E2eeAlarm>[];
+    _rebuild();
   }
 
   /// Adds delivery items; returns the circles where this phone's key is not usable yet.

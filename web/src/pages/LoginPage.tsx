@@ -3,7 +3,8 @@
 
 import { ThemeCycleButton } from '../components/ThemeCycleButton'
 import React from 'react'
-import { login } from '../lib/api'
+import { ApiError, login } from '../lib/api'
+import { asksForCode, codeMessage } from '../lib/secondFactor'
 import { setTokens, setEmail as setSessionEmail } from '../lib/auth'
 import { Button, Spinner } from '../components/primitives'
 import { AboutFooter } from '../components/AboutFooter'
@@ -16,6 +17,9 @@ interface LoginPageProps {
 export function LoginPage({ onLoggedIn }: LoginPageProps) {
   const [email, setEmail] = React.useState('')
   const [password, setPassword] = React.useState('')
+  const [code, setCode] = React.useState('')
+  // Set once the server asks for a two-factor code for this account.
+  const [needCode, setNeedCode] = React.useState(false)
   const [submitting, setSubmitting] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const formRef = React.useRef<HTMLFormElement>(null)
@@ -26,12 +30,18 @@ export function LoginPage({ onLoggedIn }: LoginPageProps) {
     setError(null)
     setSubmitting(true)
     try {
-      const tokens = await login(email.trim(), password)
+      const tokens = await login(email.trim(), password, needCode ? code : undefined)
       setTokens(tokens)
       setSessionEmail(email.trim())
       onLoggedIn()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sign in failed')
+      if (err instanceof ApiError && asksForCode(err.status, err.message)) {
+        setError(needCode ? codeMessage(code.trim() !== '') : null)
+        setNeedCode(true)
+        setCode('')
+      } else {
+        setError(err instanceof Error ? err.message : 'Sign in failed')
+      }
     } finally {
       setSubmitting(false)
     }
@@ -85,7 +95,11 @@ export function LoginPage({ onLoggedIn }: LoginPageProps) {
                 autoComplete="username"
                 placeholder="you@example.com"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value)
+                  setNeedCode(false)
+                  setCode('')
+                }}
                 required
                 autoFocus
               />
@@ -106,6 +120,30 @@ export function LoginPage({ onLoggedIn }: LoginPageProps) {
                 required
               />
             </div>
+
+            {needCode && (
+              <div className="wb-field">
+                <label className="wb-label" htmlFor="wb-code">
+                  Two-factor code
+                </label>
+                <input
+                  id="wb-code"
+                  className="wb-input"
+                  type="text"
+                  autoComplete="one-time-code"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  aria-describedby="wb-code-help"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  required
+                  autoFocus
+                />
+                <span id="wb-code-help" className="wb-login-code-help">
+                  {codeMessage(false)}
+                </span>
+              </div>
+            )}
 
             {error && (
               <div className="wb-login-error" role="alert">

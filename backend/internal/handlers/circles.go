@@ -684,6 +684,21 @@ func (s *Server) RemoveCircleMember(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "cannot remove or leave as the last admin")
 		return
 	}
+	if target == uid {
+		// The circle behind a child account's family follows LeaveFamily; any
+		// other circle a child joined can be left.
+		var role models.Role
+		if err := tx.QueryRow(r.Context(), `
+			SELECT CASE WHEN family_id = $2::uuid THEN role ELSE 'member' END FROM users WHERE id = $1`,
+			uid, circleID).Scan(&role); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to load user")
+			return
+		}
+		if childLeaveBlocked(role, admins) {
+			writeE2EECode(w, http.StatusForbidden, childLeaveCode, childLeaveMsg)
+			return
+		}
+	}
 	if err := removeMemberTx(r.Context(), tx, circleID, target); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to remove member")
 		return
@@ -970,6 +985,10 @@ func (s *Server) JoinCircle(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 
+	if err := lockInviteRights(r.Context(), tx, code); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to validate invite code")
+		return
+	}
 	var primary *string
 	if err := tx.QueryRow(r.Context(), `SELECT family_id FROM users WHERE id = $1 FOR UPDATE`, uid).Scan(&primary); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load user")
@@ -988,7 +1007,7 @@ func (s *Server) JoinCircle(w http.ResponseWriter, r *http.Request) {
 		SELECT ic.id, COALESCE(ic.circle_id, ic.family_id), ic.family_id, ic.role, ic.max_uses, ic.uses, ic.expires_at
 		FROM invite_codes ic
 		JOIN circles c ON c.id = COALESCE(ic.circle_id, ic.family_id) AND `+circleLiveSQL+`
-		WHERE ic.code = $1 FOR UPDATE OF ic`, code,
+		WHERE ic.code = $1 AND `+inviteCreatorOKSQL+` FOR UPDATE OF ic`, code,
 	).Scan(&inviteID, &circleID, &familyID, &role, &maxUses, &uses, &expiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		s.inviteFailed(code, uid)

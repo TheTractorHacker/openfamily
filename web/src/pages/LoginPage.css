@@ -97,6 +97,10 @@
   flex-direction: column;
   gap: var(--space-4);
 }
+.wb-login-code-help {
+  font-size: var(--font-sm);
+  color: var(--text-muted);
+}
 .wb-login-submit {
   margin-top: var(--space-2);
   width: 100%;

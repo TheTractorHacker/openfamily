@@ -693,6 +693,7 @@ type ChainNode struct{ ID, Pub string }
 //     it was registered, not merely to what the server lists);
 //   - the voucher's key as used in the hop equals the key that device id has always
 //     signed with in the log and the key the state lists;
+//   - the voucher is of a kind that may add keys (mayVouch);
 //   - a voucher retired in the log (revoke, rotation, reset) BEFORE the vouched
 //     registration cannot mint devices (earlier registrations stay valid).
 func (x *LogIndex) WalkChain(d DeviceRecord, members []CircleMember) ([]ChainNode, bool) {
@@ -734,7 +735,7 @@ func (x *LogIndex) WalkChain(d DeviceRecord, members []CircleMember) ([]ChainNod
 			return nodes, true // self-registered root, anchored by its own key
 		}
 		vd, _ := FindDevice(members, v)
-		if vd == nil || vd.Ed25519Pub != k || vd.UserID != d.UserID || !VerifyRegistration(*vd) || !x.RegistrationLogged(*vd) {
+		if vd == nil || vd.Ed25519Pub != k || vd.UserID != d.UserID || !mayVouch(vd.Kind, cur) || !VerifyRegistration(*vd) || !x.RegistrationLogged(*vd) {
 			return nil, false
 		}
 		if r, revoked := x.RevokeSeq(v); revoked && r < regSeq {
@@ -744,6 +745,16 @@ func (x *LogIndex) WalkChain(d DeviceRecord, members []CircleMember) ([]ChainNod
 		cur = *vd
 	}
 	return nil, false
+}
+
+// mayVouch reports whether a key of voucherKind may register the key d: only a phone or the recovery phrase adds keys. A
+// key may always be REPLACED by its own successor (rotation), which keeps the kind.
+func mayVouch(voucherKind string, d DeviceRecord) bool {
+	switch voucherKind {
+	case "device", "recovery":
+		return true
+	}
+	return d.RegistrationAction == int(ActRotate) && voucherKind == d.Kind
 }
 
 // ChainLogged reports whether WalkChain succeeds.
@@ -893,6 +904,9 @@ func (t Trust) AuthorizeWrap(circleID string, w WrapRecord, rec *EpochRecord) (s
 	if pm.Role != "admin" {
 		return "", errors.New("epoch publisher is not a circle admin")
 	}
+	if pd.Kind != "device" {
+		return "", errors.New("epoch publisher is not a phone")
+	}
 	if err := usable(t.Index, t.Members, pd); err != nil {
 		return "", fmt.Errorf("epoch publisher: %w", err)
 	}
@@ -902,6 +916,9 @@ func (t Trust) AuthorizeWrap(circleID string, w WrapRecord, rec *EpochRecord) (s
 	}
 	if wd.Ed25519Pub != w.WrapperEd25519Pub || wd.UserID != wm.UserID {
 		return "", errors.New("wrapper key differs from the registered key")
+	}
+	if wd.Kind != "device" {
+		return "", errors.New("wrapper is not a phone")
 	}
 	if err := usable(t.Index, t.Members, wd); err != nil {
 		return "", fmt.Errorf("wrapper: %w", err)

@@ -195,6 +195,9 @@ func (s *Server) RotateDeviceIngestKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "id")
+	if !knownIDShape(w, id, "device") {
+		return
+	}
 	if id == "" {
 		writeError(w, http.StatusBadRequest, "device id required")
 		return
@@ -242,6 +245,9 @@ func (s *Server) DeleteDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "id")
+	if !knownIDShape(w, id, "device") {
+		return
+	}
 	if id == "" {
 		writeError(w, http.StatusBadRequest, "device id required")
 		return
@@ -281,6 +287,9 @@ func (s *Server) UpdateDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "id")
+	if !knownIDShape(w, id, "device") {
+		return
+	}
 	if id == "" {
 		writeError(w, http.StatusBadRequest, "device id required")
 		return
@@ -417,6 +426,9 @@ func (s *Server) HeartbeatDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.DeviceID == "" {
 		writeError(w, http.StatusBadRequest, "device_id is required")
+		return
+	}
+	if !knownIDShape(w, req.DeviceID, "device") {
 		return
 	}
 

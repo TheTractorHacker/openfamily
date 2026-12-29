@@ -139,14 +139,13 @@ func (s *Server) stepUp(w http.ResponseWriter, r *http.Request, userID, password
 		return false
 	}
 	failKey := "pwchange:fail:" + userID
-	if s.AuthLimit != nil && s.AuthLimit.Exceeded(failKey, stepUpFailsPerUser, stepUpFailsWindow) {
-		writeError(w, http.StatusTooManyRequests, "too many requests")
+	attempt, ok := s.beginGuess(w, failKey, stepUpFailsPerUser, stepUpFailsWindow)
+	if !ok {
 		return false
 	}
+	defer attempt.done()
 	fail := func(msg string) bool {
-		if s.AuthLimit != nil {
-			s.AuthLimit.Record(failKey, stepUpFailsWindow)
-		}
+		attempt.wrong()
 		writeError(w, http.StatusBadRequest, msg)
 		return false
 	}
@@ -164,7 +163,7 @@ func (s *Server) stepUp(w http.ResponseWriter, r *http.Request, userID, password
 		writeError(w, http.StatusInternalServerError, "failed to load account")
 		return false
 	}
-	ok, err := auth.VerifyPassword(password, hash)
+	ok, err = auth.VerifyPassword(password, hash)
 	if err != nil && !errors.Is(err, auth.ErrInvalidPassword) {
 		writeError(w, http.StatusInternalServerError, "failed to verify password")
 		return false

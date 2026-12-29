@@ -79,6 +79,11 @@ func (s *Server) AdminExportMemberHistory(w http.ResponseWriter, r *http.Request
 		writeE2EECode(w, http.StatusForbidden, "keeps_data_on_phone", "this member keeps their data on their phone")
 		return
 	}
+	times, err := s.unpausedTimes(r.Context(), claims.UserID, memberID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load history")
+		return
+	}
 	var name string
 	_ = s.Pool.QueryRow(r.Context(), `SELECT name FROM users WHERE id = $1`, memberID).Scan(&name)
 
@@ -89,8 +94,9 @@ func (s *Server) AdminExportMemberHistory(w http.ResponseWriter, r *http.Request
 		JOIN devices d ON d.id = l.device_id
 		WHERE d.user_id = $1 AND l.ts >= $2 AND l.ts < $3
 		  AND (l.e2ee_circle_id IS NULL OR e2ee_member_server_ok(l.e2ee_circle_id, d.user_id))
+		  AND `+timesSQL("$5")+` @> l.ts
 		ORDER BY l.ts
-		LIMIT $4`, memberID, from, to, exportPointCap)
+		LIMIT $4`, memberID, from, to, exportPointCap, string(times))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load history")
 		return

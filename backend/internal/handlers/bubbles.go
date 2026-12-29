@@ -173,7 +173,8 @@ func (s *Server) CreateBubble(w http.ResponseWriter, r *http.Request) {
 
 // ListBubbles returns the caller's active Bubbles ("bubbles", with geometry)
 // and the active Bubbles around the caller ("about_me", without geometry).
-// Expired rows are never served.
+// Expired rows are never served, nor are Bubbles between two people who share no
+// circle any more.
 func (s *Server) ListBubbles(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.ClaimsFromContext(r.Context())
 	if claims == nil {
@@ -184,7 +185,7 @@ func (s *Server) ListBubbles(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.Pool.Query(r.Context(), `
 		SELECT b.id, b.subject_id, u.name, b.lat, b.lon, b.radius_m, b.notify_reenter, b.last_inside, b.created_at, b.expires_at
 		FROM bubbles b JOIN users u ON u.id = b.subject_id
-		WHERE b.creator_id = $1 AND b.expires_at > now()
+		WHERE b.creator_id = $1 AND b.expires_at > now() AND `+inOneCircleSQL("b.creator_id", "b.subject_id")+`
 		ORDER BY b.expires_at, b.id`, claims.UserID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load bubbles")
@@ -205,7 +206,7 @@ func (s *Server) ListBubbles(w http.ResponseWriter, r *http.Request) {
 	rows, err = s.Pool.Query(r.Context(), `
 		SELECT b.id, b.creator_id, u.name, b.expires_at
 		FROM bubbles b JOIN users u ON u.id = b.creator_id
-		WHERE b.subject_id = $1 AND b.expires_at > now()
+		WHERE b.subject_id = $1 AND b.expires_at > now() AND `+inOneCircleSQL("b.creator_id", "b.subject_id")+`
 		ORDER BY b.expires_at, b.id`, claims.UserID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load bubbles")

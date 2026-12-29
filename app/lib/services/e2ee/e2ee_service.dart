@@ -13,6 +13,7 @@ import 'e2ee_models.dart';
 import 'e2ee_trust.dart';
 import 'lanes_wire.dart';
 import 'e2ee_vault.dart';
+import 'key_authority.dart';
 import 'key_backup.dart';
 
 /// This phone's identity. The private halves ([edSeed], [xSecret]) live only
@@ -363,6 +364,9 @@ class E2eeService {
   final TickVault vault;
   final TrustStore trust;
   final Future<String> Function() userIdProvider;
+
+  /// Checks keys against the signed key log (one verified copy of it for the whole app).
+  late final KeyAuthority keyAuthority = KeyAuthority(api: api);
 
   /// The copy of this phone's identity that survives a reinstall (see key_backup.dart). Null in the background
   /// isolate and on platforms without one: then nothing is saved or restored.
@@ -1204,8 +1208,13 @@ class E2eeService {
   /// [keepServer] (reset only): the account's built-in server key to KEEP. This phone, as the new root, signs a
   /// re-attachment of exactly that key (log action 13) and sends it with the reset; a server that does not know the
   /// field revokes the key as before and the answer has no `serverKept`.
-  Future<DeviceKey> registerThisDevice({LinkApproval? approval, bool reset = false, String label = '', DeviceKey? keepServer}) async {
-    final DeviceKey k = await _registerThisDevice(approval: approval, reset: reset, label: label, keepServer: keepServer);
+  ///
+  /// [password] and [totpCode] confirm a reset that replaces existing keys: the server asks for them. They are sent with
+  /// that one request only and never kept.
+  Future<DeviceKey> registerThisDevice(
+      {LinkApproval? approval, bool reset = false, String label = '', DeviceKey? keepServer, String password = '', String totpCode = ''}) async {
+    final DeviceKey k = await _registerThisDevice(
+        approval: approval, reset: reset, label: label, keepServer: keepServer, password: password, totpCode: totpCode);
     // The server now lists this phone's key under the signed-in account: if the note of which account the key
     // belongs to is missing, it can be written back (best effort; never touches the key).
     try {
@@ -1214,7 +1223,8 @@ class E2eeService {
     return k;
   }
 
-  Future<DeviceKey> _registerThisDevice({LinkApproval? approval, bool reset = false, String label = '', DeviceKey? keepServer}) async {
+  Future<DeviceKey> _registerThisDevice(
+      {LinkApproval? approval, required bool reset, required String label, DeviceKey? keepServer, required String password, required String totpCode}) async {
     final LocalIdentity id = (await identity(create: true))!;
     final List<DeviceKey> mine = await api.myKeys();
     final bool anyActive = mine.any((DeviceKey k) => k.isActive);
@@ -1238,6 +1248,10 @@ class E2eeService {
         actorEdSeed: id.edSeed,
         reset: !first && anyActive,
         label: label);
+    if (!first && anyActive && password.isNotEmpty) {
+      body['password'] = password;
+      if (totpCode.isNotEmpty) body['totp_code'] = totpCode;
+    }
     if (keepServer != null && !first && anyActive) {
       final Uint8List sig = await E2ee.sign(id.edSeed,
           E2ee.logActionMessage(E2ee.actServerAttach, id.userId, id.deviceId, subjectId: keepServer.deviceId, ref: E2ee.unhex(keepServer.fingerprint)));
@@ -1398,8 +1412,11 @@ class E2eeService {
   /// that includes the key the built-in server uses (a `server` key of THIS account), the server makes a new key
   /// at once and this phone, which just signed the reset, approves it ([rejoinServerAfterReset]), so the owner is
   /// not asked "Your server wants to join" again. [serverWait] bounds how long it waits for the server's new key.
+  /// [password] and [totpCode]: see [registerThisDevice].
   Future<KeyResetResult> resetThisDevice({
     String label = 'Reset',
+    String password = '',
+    String totpCode = '',
     Duration serverWait = const Duration(seconds: 20),
     Duration step = const Duration(seconds: 1),
   }) async {
@@ -1410,7 +1427,7 @@ class E2eeService {
     };
     await identity(create: true); // the new root's id and key are needed to sign the re-attachment before the request
     final DeviceKey? keep = oldServerKeys.isEmpty ? null : await serverKeyToKeep(before);
-    final DeviceKey key = await registerThisDevice(reset: true, label: label, keepServer: keep);
+    final DeviceKey key = await registerThisDevice(reset: true, label: label, keepServer: keep, password: password, totpCode: totpCode);
     // The copy that survives a reinstall now holds exactly the key that stays (never one the reset revoked).
     await backUpIdentityNow();
     // Nothing was revoked (this phone's key was still active): the server key is untouched.
@@ -1782,7 +1799,14 @@ class E2eeService {
       // with explicit informed approval.
       if (line == E2ee.linePhone && lanesOn && (k.kind == 'service' || k.kind == 'web')) continue;
       final WrapDecisionResult d = await decideWrap(key: k, selfUserId: me.userId, trust: trust, ownKnownDeviceIds: own);
-      if (d.decision == WrapDecision.auto) out.add(k);
+      if (d.decision != WrapDecision.auto) continue;
+      final KeyCheck c = await keyAuthority.check(k, st);
+      // A new key that leaves out honest phones would cut them off, so without the log there is no new key yet.
+      if (c.verdict == KeyVerdict.unavailable) {
+        throw StateError('The key log could not be checked right now, so no new circle key was made. The current key stays in use. Try again later.');
+      }
+      // Left out here, a key the log does not back is reported by [processPending] and gets nothing on its own.
+      if (c.ok) out.add(k);
     }
     if (line == E2ee.linePhone && out.any((DeviceKey k) => k.kind == 'server')) {
       throw StateError('internal error: the phone key line must never be wrapped to a server key');
@@ -1864,8 +1888,12 @@ class E2eeService {
   /// Fetches wraps addressed to this phone and stores the circle keys. For each
   /// wrap: the wrapper signature must verify, the epoch's signed log record must
   /// verify (publisher signature), the AAD binds circle/epoch/recipient/wrapper,
-  /// and the unwrapped key must match the publisher's KEY COMMITMENT. A bogus or
-  /// substituted wrap therefore never gets stored. Returns the NEW keys stored.
+  /// the unwrapped key must match the publisher's KEY COMMITMENT, and the signed
+  /// key log must back both the epoch and the phones that published and wrapped it
+  /// ([KeyAuthority.authorizeWrap]): signatures alone prove nothing about keys the
+  /// server made itself. Returns the NEW keys stored. A refused key leaves the
+  /// current one in use and raises an alarm. Throws when the server or its key log
+  /// cannot be reached (nothing is refused then; the next call tries again).
   Future<int> syncCircleKeys(String circleId, {String? asDeviceId, Uint8List? xSecret, Uint8List? xPub}) async {
     final LocalIdentity me = await requireIdentity();
     final String dev = asDeviceId ?? me.deviceId;
@@ -1874,6 +1902,7 @@ class E2eeService {
     final CircleE2eeState st = await api.circleState(circleId);
     int n = 0;
     rejectedWraps = 0;
+    final List<E2eeAlarm> alarms = <E2eeAlarm>[];
     for (final WrapRecord w in await api.myWraps(circleId, dev)) {
       if (w.line != E2ee.linePhone) continue; // server-line wraps: syncServerKeys
       if (await vault.read(_ckName(circleId, w.epoch)) != null) continue;
@@ -1902,15 +1931,46 @@ class E2eeService {
           await _raiseSkEqualsCk(circleId, ckSide: true);
           continue;
         }
+        final E2eeAlarm refused = E2eeAlarm(AlarmKind.circleKeyRefused, 'A new circle key was not accepted',
+            'The key log does not show that a phone of this circle made the newest circle key, so this phone keeps using the one it has. '
+            'Ask a circle admin whether they changed the key, and compare safety numbers in person.',
+            circleId: circleId, seq: w.epoch);
+        final KeyCheck c = await keyAuthority.authorizeWrap(st, w, rec,
+            ownUserId: me.userId, publisherStrange: await _publisherStrange(st, rec, me.userId));
+        if (!c.ok) {
+          rejectedWraps++;
+          _noteKeyEvent('circle_key_refused', c.reason);
+          // A log that does not hold together is reported by [syncLog]; it says nothing about this key.
+          if (c.verdict == KeyVerdict.refused) alarms.add(refused);
+          continue;
+        }
         await vault.write(_ckName(circleId, w.epoch), key);
+        await trust.dropAlarm(refused.id);
         n++;
       } on E2eeAuthException {
         rejectedWraps++;
         continue; // tampered or not for us
       }
     }
+    if (alarms.isNotEmpty) {
+      // An older key than the one in use is only missing history (somebody came and went while this phone was off).
+      final List<int> held = await heldEpochs(circleId);
+      await trust.keepAlarms(alarms.where((E2eeAlarm a) => held.isEmpty || a.seq! > held.last));
+    }
+    await noteMembers(st);
     return n;
   }
+
+  /// Whether the publisher of [rec] is someone this phone never saw in this circle although it knows who was in it. A
+  /// person who left is remembered; a phone that knows nobody yet has nothing to compare with.
+  Future<bool> _publisherStrange(CircleE2eeState st, EpochRecord rec, String me) async {
+    if (rec.publisherUserId == me || st.members.any((CircleE2eeMember m) => m.userId == rec.publisherUserId)) return false;
+    final List<String> known = await trust.knownMembers(st.circleId);
+    return known.isNotEmpty && !known.contains(rec.publisherUserId);
+  }
+
+  /// Remembers who is in the circle now (see [TrustStore.knownMembers]).
+  Future<void> noteMembers(CircleE2eeState st) => trust.rememberMembers(st.circleId, st.members.map((CircleE2eeMember m) => m.userId));
 
   Future<bool> _epochRecordValid(String circleId, EpochRecord rec) async {
     try {
@@ -1944,7 +2004,13 @@ class E2eeService {
         confirm.add(PendingItem(k, const WrapDecisionResult(WrapDecision.confirm, 'a web viewer in a circle with server processing: needs your explicit approval')));
         continue;
       }
-      final WrapDecisionResult d = await decideWrap(key: k, selfUserId: me.userId, trust: trust, ownKnownDeviceIds: own);
+      WrapDecisionResult d = await decideWrap(key: k, selfUserId: me.userId, trust: trust, ownKnownDeviceIds: own);
+      if (d.decision == WrapDecision.auto) {
+        // Nobody is asked, so the key log must back the key. If it cannot be read now, the next run decides.
+        final KeyCheck c = await keyAuthority.check(k, st);
+        if (c.verdict == KeyVerdict.unavailable) continue;
+        if (!c.ok) d = const WrapDecisionResult(WrapDecision.refuse, 'the key log does not back this key');
+      }
       switch (d.decision) {
         case WrapDecision.auto:
           if (key != null && (iAmPublisher || k.userId == me.userId)) wraps.add(await _wrapTo(me, circleId, st.epoch, key, k));
@@ -2257,18 +2323,44 @@ class E2eeService {
 
   /// After joining via a link that carried the inviter's fingerprint [expected]:
   /// checks that the keys the SERVER now returns include it. Returns the inviter's
-  /// user id when it matches (and pins them as verified), or null on a mismatch.
+  /// user id when it matches, or null on a mismatch. Pinned as verified are that key
+  /// and the keys that descend from it (a chain of signatures of its owner), never
+  /// other keys the server lists next to it: the link says nothing about those.
   Future<String?> checkInviter(String circleId, String expectedHex) async {
     final CircleE2eeState st = await api.circleState(circleId);
+    final Uint8List expected = Uint8List.fromList(utf8.encode(expectedHex.toLowerCase()));
     for (final CircleE2eeMember m in st.members) {
       for (final DeviceKey d in m.devices) {
-        if (E2ee.constEq(utf8.encode(d.fingerprint), utf8.encode(expectedHex.toLowerCase())) && await verifyRegistration(d)) {
-          await trust.markVerified(m.userId, m.devices.map((DeviceKey x) => x.fingerprint), method: 'invite');
-          return m.userId;
+        if (d.userId != m.userId || !E2ee.constEq(utf8.encode(d.fingerprint), expected) || !await verifyRegistration(d)) continue;
+        final Map<String, DeviceKey> anchored = <String, DeviceKey>{d.deviceId: d};
+        for (bool grew = true; grew;) {
+          grew = false;
+          for (final DeviceKey x in m.devices) {
+            final DeviceKey? v = anchored[x.registeredByDeviceId];
+            if (v == null || anchored.containsKey(x.deviceId) || x.userId != m.userId) continue;
+            if ((v.kind != 'device' && v.kind != 'recovery') || !E2ee.constEq(v.edPub, x.registeredByPub) || !await verifyRegistration(x)) continue;
+            anchored[x.deviceId] = x;
+            grew = true;
+          }
         }
+        await trust.markVerified(m.userId, anchored.values.map((DeviceKey x) => x.fingerprint), method: 'invite');
+        return m.userId;
       }
     }
     return null;
+  }
+
+  /// Looks for the inviter's key that an invite carried ([TrustStore.pendingInviter]) in [circleIds]. True: found and
+  /// pinned. False: not there. Null: nothing to look for.
+  Future<bool?> checkPendingInviter(Iterable<String> circleIds) async {
+    final String? fp = await trust.pendingInviter();
+    if (fp == null || circleIds.isEmpty) return null;
+    for (final String c in circleIds) {
+      if (await checkInviter(c, fp) == null) continue;
+      await trust.clearPendingInviter();
+      return true;
+    }
+    return false;
   }
 
   // ------------------------------------------------------------ recovery
@@ -2405,15 +2497,29 @@ class E2eeService {
   // ---------------------------------------------------------- transparency
 
   /// Fetches the log from the pinned head, verifies the chain and signatures,
-  /// pins the new head and returns alarms. A problem is itself an alarm.
+  /// pins the new head and returns alarms. A problem is itself an alarm. What it
+  /// finds is also kept on this phone ([TrustStore.keptAlarms]), because it runs
+  /// in the background too; the history before the first look is not (nothing in
+  /// it is news).
   Future<LogSync> syncLog({Map<String, String> userNames = const <String, String>{}, Map<String, String> circleNames = const <String, String>{}}) async {
     final LocalIdentity? me = await identity();
     final LogHead? pinned = await trust.pinnedHead();
     final int after = pinned == null ? 0 : (pinned.seq > 0 ? pinned.seq - 1 : 0);
-    final r = await api.log(after);
-    final LogCheck check = await verifyLogSlice(pinned: pinned, entries: r.entries, head: r.head);
+    // The server hands out the log in pages.
+    final List<LogEntry> entries = <LogEntry>[];
+    LogHead head = LogHead(0, E2ee.genesisHash);
+    for (int page = 0, from = after; page < 2000; page++) {
+      final r = await api.log(from);
+      head = r.head;
+      entries.addAll(r.entries);
+      if (r.entries.isEmpty || r.entries.last.seq >= head.seq || r.entries.last.seq <= from) break;
+      from = r.entries.last.seq;
+    }
+    final LogCheck check = await verifyLogSlice(pinned: pinned, entries: entries, head: head);
     if (!check.ok) {
-      return LogSync(check, <E2eeAlarm>[E2eeAlarm(AlarmKind.logProblem, 'Key log verification FAILED', check.detail)], r.head);
+      final E2eeAlarm bad = E2eeAlarm(AlarmKind.logProblem, 'Key log verification FAILED', check.detail);
+      await trust.keepAlarms(<E2eeAlarm>[bad]);
+      return LogSync(check, <E2eeAlarm>[bad], head);
     }
     // Owner approval: roles and device owners of the circles whose approvals or
     // rule changes are in this slice (current roles, as the server reports them).
@@ -2431,19 +2537,21 @@ class E2eeService {
         }
       } catch (_) {}
     }
-    final List<E2eeAlarm> alarms = <E2eeAlarm>[
+    final List<E2eeAlarm> found = <E2eeAlarm>[
       if (me != null)
         ...await alarmsFromLog(
             events: check.events,
             selfUserId: me.userId,
+            selfDeviceId: me.deviceId,
             trust: trust,
             userNames: userNames,
             circleNames: circleNames,
             circleRoles: roles,
             deviceOwners: owners,
             policyFallback: (String c) => _latestOwnerPolicy(states[c], roles[c])),
-      ...await laneAlarmList(),
     ];
+    await trust.keepAlarms(found.where((E2eeAlarm a) => pinned != null || a.kind == AlarmKind.ownKeysReset));
+    final List<E2eeAlarm> alarms = <E2eeAlarm>[...found, ...await laneAlarmList()];
     if (check.newHead != null && check.newHead!.seq > 0) await trust.pinHead(check.newHead!);
     return LogSync(check, alarms, check.newHead);
   }

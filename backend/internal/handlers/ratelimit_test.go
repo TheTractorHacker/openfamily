@@ -73,19 +73,21 @@ func TestLoginLockoutIsPerIPAndEmail(t *testing.T) {
 	victim := authEmailKey("victim@example.com", "203.0.113.7")
 	for i := 0; i < loginPerEmail; i++ {
 		w := httptest.NewRecorder()
-		if srv.loginBlocked(w, attacker) {
+		g, ok := srv.beginLogin(w, attacker)
+		if !ok {
 			t.Fatalf("blocked after only %d failures", i)
 		}
-		srv.loginFailed(attacker)
+		g.wrong()
+		g.done()
 	}
-	if !srv.loginBlocked(httptest.NewRecorder(), attacker) {
+	if _, ok := srv.beginLogin(httptest.NewRecorder(), attacker); ok {
 		t.Fatal("attacker pair not blocked after budget")
 	}
-	if srv.loginBlocked(httptest.NewRecorder(), victim) {
+	if _, ok := srv.beginLogin(httptest.NewRecorder(), victim); !ok {
 		t.Fatal("victim from another address was locked out")
 	}
 	srv.loginSucceeded(attacker)
-	if srv.loginBlocked(httptest.NewRecorder(), attacker) {
+	if _, ok := srv.beginLogin(httptest.NewRecorder(), attacker); !ok {
 		t.Fatal("success should reset the failure budget")
 	}
 }

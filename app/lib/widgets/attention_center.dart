@@ -360,6 +360,9 @@ class AttentionActions {
       case AttentionKind.keyUnreadable:
       case AttentionKind.keyWaiting:
         await openEncryptionKeys(c);
+      case AttentionKind.keyAlarm:
+        c.service.keyAlarmsOpened();
+        await openEncryptionKeys(c);
       case AttentionKind.phoneProblem:
         await openDiagnostics(c);
       case AttentionKind.nobodySending:

@@ -183,7 +183,7 @@ func (s *Server) pushCredentialValid(ctx context.Context, userID, deviceID, sess
 	err := s.Pool.QueryRow(ctx, `
 		SELECT u.token_version, CASE WHEN d.ingest_key_suspended_at IS NULL THEN d.ingest_key_hash END, d.ingest_key_expires_at,
 		       EXISTS (SELECT 1 FROM refresh_sessions rs
-		               WHERE rs.family_id = $3 AND rs.user_id = d.user_id AND rs.ended_by IS NOT NULL)
+		               WHERE rs.family_id = $3 AND rs.user_id = d.user_id AND (rs.ended_by IS NOT NULL OR rs.reused_at IS NOT NULL))
 		FROM devices d JOIN users u ON u.id = d.user_id
 		WHERE d.id::text = $1 AND d.user_id::text = $2`, deviceID, userID, sessionID).Scan(&version, &keyHash, &keyExp, &signedOut)
 	if err != nil {

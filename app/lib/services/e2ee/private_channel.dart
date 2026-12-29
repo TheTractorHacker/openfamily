@@ -377,7 +377,8 @@ class BatchResult {
   const BatchResult(this.seq, this.status, {this.error});
   final int seq;
 
-  /// stored | duplicate | rejected
+  /// stored | duplicate | conflict | rejected. A conflict: the server holds ANOTHER item of this phone under that number
+  /// (older servers answer `duplicate` for that too).
   final String status;
   final String? error;
 }
@@ -458,6 +459,25 @@ class ChannelSealer {
         }
         await kv.set(_seqKey(circle, device), '${cur + 1}');
         c.complete(cur + 1);
+      } catch (e) {
+        c.completeError(e);
+      }
+    });
+    return c.future;
+  }
+
+  int _skips = 0;
+
+  /// Moves the counter of [device] in [circle] ahead because the server already holds other items under the next numbers.
+  /// Every call jumps twice as far (64 up to about a million), so a long used range is left behind after a few tries.
+  Future<void> skipAhead(String circle, String device) {
+    final int by = 64 << min(_skips++, 14);
+    final Completer<void> c = Completer<void>();
+    _lock = _lock.then((_) async {
+      try {
+        final int cur = int.tryParse(await kv.getFresh(_seqKey(circle, device)) ?? '') ?? 0;
+        await kv.set(_seqKey(circle, device), '${cur + by}');
+        c.complete();
       } catch (e) {
         c.completeError(e);
       }
@@ -736,6 +756,11 @@ class SealedQueue {
   /// the policy is still on). Otherwise the item is replaced by its phone-line
   /// twin or dropped (see [reconcileLanes]). Without a [lanes] source no
   /// server-line item is ever sent.
+  ///
+  /// [onConflict] is asked when the server holds another item under the number
+  /// of a queued one: it returns the same item under a new number (it takes the
+  /// place of the old one and goes out in this call), null when that can never
+  /// work, or throws when it cannot work now (the item then stays queued).
   Future<int> flush(ChannelApi api,
       {required String Function(String circleId) deviceFor,
       int batchSize = 50,
@@ -743,8 +768,10 @@ class SealedQueue {
       void Function(String circleId)? onNeedKeySync,
       Future<void> Function(String circleId, String code)? onLaneRefused,
       Future<void> Function(String circleId)? onRequiredServerRefused,
-      void Function()? onIdentityRefused}) async {
+      void Function()? onIdentityRefused,
+      Future<WireItem?> Function(WireItem item)? onConflict}) async {
     int delivered = 0;
+    int conflictRounds = 0;
     final Set<String> laneRetried = <String>{}; // one immediate re-send per circle and call: no hot loop
     // Items the relay refused with required_server in THIS call: they stay queued (counted once against the retry
     // counter) and are not asked again until the next call, so they neither loop nor block exempt items behind them.
@@ -805,7 +832,12 @@ class SealedQueue {
       String? rejectedCode;
       final Set<String> requiredRefused = <String>{};
       final Set<int> requiredSeqs = <int>{};
+      final Set<int> conflicts = <int>{};
       for (final BatchResult r in results) {
+        if (r.status == 'conflict' && onConflict != null) {
+          conflicts.add(r.seq);
+          continue;
+        }
         if (r.status != 'rejected') {
           // stored/duplicate: the server has it.
           done.add(r.seq);
@@ -849,6 +881,28 @@ class SealedQueue {
         try {
           await onRequiredServerRefused(circle);
         } catch (_) {}
+      }
+      if (conflicts.isNotEmpty) {
+        await noteUpload(code: 'seq_conflict');
+        bool later = false;
+        for (final WireItem i in items.where((WireItem i) => conflicts.contains(i.seq))) {
+          final List<Map<String, dynamic>> one = batch.where((Map<String, dynamic> m) => m['s'] == i.seq).toList();
+          try {
+            final WireItem? again = await onConflict!(i);
+            if (again == null) {
+              await noteUndelivered(circle, 'seq_conflict');
+              done.add(i.seq);
+            } else {
+              await _replace(i, again);
+            }
+          } catch (_) {
+            later = true;
+            await _bump(one);
+          }
+        }
+        await _remove(batch, done);
+        if (later || ++conflictRounds > 6) return delivered; // the next upload goes on from there
+        continue;
       }
       if (laneSeqs.isNotEmpty) {
         if (onLaneRefused != null) {
@@ -899,6 +953,12 @@ class SealedQueue {
           n++;
         }
         return n;
+      });
+
+  /// Puts [now] in the place of the queued item [was].
+  Future<void> _replace(WireItem was, WireItem now) => _mutate((List<Map<String, dynamic>> l) async {
+        final int i = l.indexWhere((Map<String, dynamic> m) => m['c'] == was.circleId && m['d'] == was.deviceId && m['s'] == was.seq);
+        if (i >= 0) l[i] = <String, dynamic>{...now.toStore(), 'q': l[i]['q'], 'n': 0};
       });
 
   static Future<int> _laneVersion(LaneSource? lanes, String circle) async {
@@ -1012,6 +1072,80 @@ Duration uploadJitter(Random rng, {Duration max = const Duration(seconds: 8)}) =
 
 // ------------------------------------------------------------------ receiver
 
+/// The item numbers of one sender this phone already took, as ranges. Exact however long the history gets, because a
+/// sender numbers its items one after another; only when there are very many gaps are the oldest ones closed (what was
+/// missing there then counts as taken), so an old item can never pass as a new one.
+class SeqRanges {
+  SeqRanges._(this._r);
+  SeqRanges() : _r = <(int, int)>[];
+
+  /// Sorted, no two touch.
+  final List<(int, int)> _r;
+
+  static const int maxRanges = 400;
+
+  /// Older versions kept only the newest [_oldWindow] numbers, as a plain list.
+  static const int _oldWindow = 512;
+
+  factory SeqRanges.parse(String? raw) {
+    final SeqRanges s = SeqRanges();
+    if (raw == null || raw.isEmpty) return s;
+    if (!raw.startsWith('r:')) {
+      final List<int> old = raw.split(',').map(int.parse).toList()..sort();
+      // A full list was cut off: everything before it was already taken, or is too old to be new.
+      if (old.length >= _oldWindow && old.first > 1) s._r.add((1, old.first - 1));
+      old.forEach(s.add);
+      return s;
+    }
+    return SeqRanges._(<(int, int)>[
+      for (final String p in raw.substring(2).split(','))
+        if (p.contains('-')) (int.parse(p.split('-')[0]), int.parse(p.split('-')[1])) else (int.parse(p), int.parse(p))
+    ]);
+  }
+
+  /// The first range that ends at or after [seq].
+  int _at(int seq) {
+    int lo = 0, hi = _r.length;
+    while (lo < hi) {
+      final int mid = (lo + hi) >> 1;
+      if (_r[mid].$2 < seq) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo;
+  }
+
+  bool contains(int seq) {
+    final int i = _at(seq);
+    return i < _r.length && _r[i].$1 <= seq;
+  }
+
+  void add(int seq) {
+    final int i = _at(seq);
+    if (i < _r.length && _r[i].$1 <= seq) return;
+    final bool left = i > 0 && _r[i - 1].$2 == seq - 1;
+    final bool right = i < _r.length && _r[i].$1 == seq + 1;
+    if (left && right) {
+      _r[i - 1] = (_r[i - 1].$1, _r[i].$2);
+      _r.removeAt(i);
+    } else if (left) {
+      _r[i - 1] = (_r[i - 1].$1, seq);
+    } else if (right) {
+      _r[i] = (seq, _r[i].$2);
+    } else {
+      _r.insert(i, (seq, seq));
+      if (_r.length > maxRanges) {
+        _r[0] = (_r[0].$1, _r[1].$2);
+        _r.removeAt(1);
+      }
+    }
+  }
+
+  String encode() => 'r:${_r.map(((int, int) p) => p.$1 == p.$2 ? '${p.$1}' : '${p.$1}-${p.$2}').join(',')}';
+}
+
 /// Verifies and decrypts incoming items.
 ///
 /// v1 items are the phone line. v2 items carry (line, generation) in the signed
@@ -1060,15 +1194,11 @@ class ChannelReceiver {
 
   Future<int> _int(String key) async => int.tryParse(await kv.get(key) ?? '') ?? 0;
 
-  /// Seen (device, seq) pairs at or below the high-water mark are tracked in a
-  /// small window set so out-of-order but new items are still accepted.
+  /// The numbers taken from each sender, so out-of-order but new items are
+  /// still accepted and nothing is ever accepted twice.
   String _winKey(String c, String d) => 'win/$c/$d';
 
-  Future<Set<int>> _window(String c, String d) async {
-    final String? raw = await kv.get(_winKey(c, d));
-    if (raw == null || raw.isEmpty) return <int>{};
-    return raw.split(',').map(int.parse).toSet();
-  }
+  Future<SeqRanges> _window(String c, String d) async => SeqRanges.parse(await kv.get(_winKey(c, d)));
 
   Future<DeviceKey> _sender(WireItem item) async {
     DeviceKey? dev = await directory.sender(item.circleId, item.deviceId);
@@ -1106,7 +1236,7 @@ class ChannelReceiver {
 
   Future<List<ItemOutcome>> _processBatch(List<WireItem> items) async {
     final List<ItemOutcome?> outs = List<ItemOutcome?>.filled(items.length, null);
-    final Map<String, Set<int>> windows = <String, Set<int>>{};
+    final Map<String, SeqRanges> windows = <String, SeqRanges>{};
     final Set<String> dirtyWindows = <String>{};
     final Map<String, int> ints = <String, int>{};
     final Set<String> dirtyInts = <String>{};
@@ -1145,7 +1275,7 @@ class ChannelReceiver {
 
         // Duplicate? (cheap check before any crypto)
         final String wk = _winKey(item.circleId, item.deviceId);
-        final Set<int> win = windows[wk] ??= await _window(item.circleId, item.deviceId);
+        final SeqRanges win = windows[wk] ??= await _window(item.circleId, item.deviceId);
         if (win.contains(item.seq)) throw const ItemRejected(ItemRejection.duplicate);
 
         // The key comes from the line in the signed header, never from anything else.
@@ -1198,7 +1328,7 @@ class ChannelReceiver {
 
         // The same (device, seq) twice in one batch: the first one wins.
         final String wk = _winKey(item.circleId, item.deviceId);
-        final Set<int> win = windows[wk]!;
+        final SeqRanges win = windows[wk]!;
         if (win.contains(item.seq)) throw const ItemRejected(ItemRejection.duplicate);
 
         // ---- epoch / generation rollback, per key line -----------------------
@@ -1289,10 +1419,7 @@ class ChannelReceiver {
       }
     }
     for (final String wk in dirtyWindows) {
-      // keep the window bounded: only the newest 512 seqs
-      final List<int> sorted = windows[wk]!.toList()..sort();
-      final List<int> kept = sorted.length > 512 ? sorted.sublist(sorted.length - 512) : sorted;
-      await kv.set(wk, kept.join(','));
+      await kv.set(wk, windows[wk]!.encode());
     }
     return outs.cast<ItemOutcome>();
   }

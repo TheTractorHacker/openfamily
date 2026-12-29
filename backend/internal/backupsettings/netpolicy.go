@@ -24,6 +24,9 @@ var (
 	globalV6   = mustCIDR("2000::/3")
 	docV6      = mustCIDR("2001:db8::/32")
 	ulaV6      = mustCIDR("fc00::/7")
+	// Never an S3 server: Azure wire server, IETF protocol assignments (holds
+	// Oracle's metadata address), reserved space and broadcast.
+	reservedV4 = []*net.IPNet{mustCIDR("168.63.129.16/32"), mustCIDR("192.0.0.0/24"), mustCIDR("240.0.0.0/4")}
 )
 
 // embeddedIPv4 extracts the IPv4 address of an understood transition address:
@@ -53,6 +56,11 @@ func checkV4(ip net.IP, allowPrivate bool) error {
 		return errors.New("link-local, multicast and unspecified addresses are not allowed (cloud metadata endpoints live there)")
 	case ip.Equal(net.ParseIP("100.100.100.200")):
 		return errors.New("cloud metadata addresses are not allowed")
+	}
+	for _, n := range reservedV4 {
+		if n.Contains(ip) {
+			return errors.New("reserved and cloud platform addresses are not allowed")
+		}
 	}
 	if !allowPrivate && (ip.IsLoopback() || ip.IsPrivate() || cgnat.Contains(ip)) {
 		return errors.New("private, loopback and shared addresses are refused; enable \"Allow private network\" if your S3 server is on your own network")
@@ -85,7 +93,7 @@ func CheckIP(ip net.IP, allowPrivate bool) error {
 	if ip == nil {
 		return errors.New("invalid address")
 	}
-	if ip.Equal(net.ParseIP("fd00:ec2::254")) {
+	if ip.Equal(net.ParseIP("fd00:ec2::254")) || ip.Equal(net.ParseIP("fd20:ce::254")) { // AWS, Google Cloud
 		return errors.New("cloud metadata addresses are not allowed")
 	}
 	if localNAT64.Contains(ip) {

@@ -11,8 +11,10 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/TheTractorHacker/openfamily/backend/internal/auth"
 	"github.com/TheTractorHacker/openfamily/backend/internal/e2ee"
 	"github.com/TheTractorHacker/openfamily/backend/internal/sms"
 )
@@ -66,8 +68,16 @@ func regBody(t *testing.T, d *tdev, kind string, actor *tdev, action byte, reset
 	if actor != nil {
 		b["actor_device_id"] = actor.id
 	}
+	if reset {
+		b["password"] = e2eeTestPassword
+	}
 	return b
 }
+
+// e2eeTestPassword is the password of every user in an E2EE test environment (a key reset asks for it).
+const e2eeTestPassword = "correct horse battery"
+
+var e2eeTestHash = sync.OnceValues(func() (string, error) { return auth.HashPassword(e2eeTestPassword) })
 
 func (e *circleEnv) route(method, path string, h func(http.ResponseWriter, *http.Request)) {
 	e.rt.MethodFunc(method, path, h)
@@ -90,6 +100,15 @@ func newE2EEEnv(t *testing.T) *circleEnv {
 	e.route("POST", "/circles/{id}/e2ee/approvals", e.srv.E2EEApproveDevice)
 	e.route("POST", "/circles/{id}/e2ee/owner-approval", e.srv.E2EESetOwnerApproval)
 	e.route("GET", "/e2ee/log", e.srv.E2EELog)
+	h, err := e2eeTestHash()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range e.ids {
+		if _, err := e.pool.Exec(context.Background(), `UPDATE users SET password_hash = $2 WHERE id = $1`, id, h); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return e
 }
 

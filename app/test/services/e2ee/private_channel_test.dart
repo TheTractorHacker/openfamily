@@ -277,6 +277,39 @@ void main() {
       await receiver.process(two);
     });
 
+    test('an item stays a duplicate however many came after it, also after a restart', () async {
+      final WireItem first = await sealFix(a);
+      await receiver.process(first);
+      final List<WireItem> more = <WireItem>[for (int i = 0; i < 600; i++) await sealFix(a)];
+      await receiver.processMany(more);
+      expect(recvKv.data['win/$circle/${a.deviceId}'], 'r:1-601');
+      final ChannelReceiver again = ChannelReceiver(keys: keys, directory: dir, kv: recvKv, clock: clock);
+      await expectLater(again.process(first), throwsA(isA<ItemRejected>().having((ItemRejected e) => e.reason, 'r', ItemRejection.duplicate)));
+    });
+
+    test('item numbers are kept as ranges; the list of an older version is taken over', () {
+      final SeqRanges r = SeqRanges();
+      <int>[5, 1, 2, 9, 4, 3, 2].forEach(r.add);
+      expect(r.encode(), 'r:1-5,9');
+      expect(<int>[1, 5, 9].every(r.contains), isTrue);
+      expect(<int>[6, 8, 10].any(r.contains), isFalse);
+      expect(SeqRanges.parse(r.encode()).encode(), r.encode());
+      // A short list is complete; a full one was cut off at its smallest number.
+      expect(SeqRanges.parse('7,8,10').encode(), 'r:7-8,10');
+      expect(SeqRanges.parse(<int>[for (int i = 100; i < 612; i++) i].join(',')).encode(), 'r:1-611');
+      expect(SeqRanges.parse(null).contains(1), isFalse);
+    });
+
+    test('with very many gaps the oldest ones close, so nothing old can pass as new', () {
+      final SeqRanges r = SeqRanges();
+      for (int i = 1; i <= SeqRanges.maxRanges + 50; i++) {
+        r.add(i * 2);
+      }
+      expect(r.encode().split(','), hasLength(SeqRanges.maxRanges));
+      expect(r.contains(3), isTrue);
+      expect(r.contains((SeqRanges.maxRanges + 50) * 2 - 1), isFalse);
+    });
+
     test('a signed timestamp far in the future is refused; skew inside the limit is fine', () async {
       await receiver.process(await sealFix(a, at: clock.t.add(const Duration(minutes: 9))));
       await expectLater(receiver.process(await sealFix(a, at: clock.t.add(const Duration(hours: 2)))),

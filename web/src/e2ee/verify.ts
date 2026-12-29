@@ -386,6 +386,7 @@ export class LogIndex {
         !listed ||
         listed.dev.ed25519_pub !== k ||
         listed.dev.user_id !== d.user_id ||
+        !mayVouch(listed.dev.kind, cur) ||
         !verifyRegistration(listed.dev) ||
         !this.registrationLogged(listed.dev)
       ) {
@@ -421,6 +422,15 @@ export class LogIndex {
       e.signature === r.signature
     )
   }
+}
+
+/**
+ * Whether a key of voucherKind may register the key d: only a phone or the recovery phrase adds keys. A key may always be
+ * replaced by its own successor (rotation, log action 2), which keeps the kind.
+ */
+function mayVouch(voucherKind: string, d: DeviceRecord): boolean {
+  if (voucherKind === 'device' || voucherKind === 'recovery') return true
+  return d.registration_action === 2 && voucherKind === d.kind
 }
 
 function hexOf(b: Uint8Array): string {
@@ -555,11 +565,13 @@ export function authorizeWrap(
     return no('epoch publisher key differs from the registered key')
   }
   if (pub.member.role !== 'admin') return no('epoch publisher is not a circle admin')
+  if (pub.dev.kind !== 'device') return no('epoch publisher is not a phone')
   const pr = usable(t.index, t.members, pub.dev)
   if (pr) return no(`epoch publisher: ${pr}`)
   const wr = findDevice(t.members, w.wrapper_device_id)
   if (!wr) return no('wrapper is not in the circle state')
   if (wr.dev.ed25519_pub !== w.wrapper_ed25519_pub || wr.dev.user_id !== wr.member.user_id) return no('wrapper key differs from the registered key')
+  if (wr.dev.kind !== 'device') return no('wrapper is not a phone')
   const wu = usable(t.index, t.members, wr.dev)
   if (wu) return no(`wrapper: ${wu}`)
   if (t.ownUserId && wr.dev.user_id === t.ownUserId) {

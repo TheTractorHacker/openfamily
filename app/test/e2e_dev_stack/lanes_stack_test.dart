@@ -242,7 +242,7 @@ void main() {
       annaNew = Phone('Anna-new-phone', env.ownerEmail, env.ownerPassword)..ip = nextIp();
       await annaNew.loginExisting(env.e2e, anna.userId);
       annaNew.startRuntime();
-      reset = await annaNew.run(() => annaNew.service.resetThisDevice(serverWait: const Duration(seconds: 60)));
+      reset = await annaNew.run(() => annaNew.service.resetThisDevice(serverWait: const Duration(seconds: 60), password: env.ownerPassword));
       expect(reset.serverKeyRevoked, isTrue, reason: 'the account held the server key');
       // The reset phone approves the server's new key without asking. On a busy disk the approval answer can
       // miss the app's 15 second limit while the server still finishes it, so the END STATE decides, not

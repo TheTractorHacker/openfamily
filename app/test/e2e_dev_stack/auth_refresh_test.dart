@@ -161,15 +161,19 @@ void main() {
       expect(await db.count("SELECT count(*) FROM refresh_sessions WHERE user_id = '${p.userId}'"), 2, reason: 'no second live successor was ever issued');
     });
 
-    test('an access token stays valid after its refresh family was revoked after reuse, and logout ends it', () async {
+    test('reuse of a spent refresh token ends the access token of that sign-in at once; a new sign-in works, and logout ends it', () async {
       final Phone p = await account('Access');
-      final String access = p.token!;
+      final String reused = p.token!;
       final String r1 = p.refreshToken!;
       await refresh(p, r1);
+      expect((await call(env, 'GET', '/me', token: reused, ip: p.ip)).status, 200);
       await db.exec("UPDATE refresh_sessions SET used_at = now() - interval '4 minutes' WHERE jti = '${jtiOf(r1)}' RETURNING 1");
       expect((await refresh(p, r1)).status, 401);
+      expect((await call(env, 'GET', '/me', token: reused, ip: p.ip)).status, 401);
+      await p.loginExisting(env.e2e, p.userId);
+      final String access = p.token!;
       expect((await call(env, 'GET', '/me', token: access, ip: p.ip)).status, 200);
-      // Logout, on the other hand, ends this sign-in's access token at once.
+      // Logout ends this sign-in's access token at once too.
       expect((await call(env, 'POST', '/auth/logout', token: access, ip: p.ip)).status, lessThan(300));
       expect((await call(env, 'GET', '/me', token: access, ip: p.ip)).status, 401);
     });

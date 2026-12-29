@@ -75,6 +75,9 @@ func (s *Server) AdminListFamilyMembers(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	familyID := chi.URLParam(r, "id")
+	if !knownIDShape(w, familyID, "family") {
+		return
+	}
 	if familyID == "" {
 		writeError(w, http.StatusBadRequest, "family id is required")
 		return
@@ -232,6 +235,9 @@ func (s *Server) GetAdminMemberAvatar(w http.ResponseWriter, r *http.Request) {
 	}
 
 	memberID := chi.URLParam(r, "id")
+	if !knownIDShape(w, memberID, "member avatar") {
+		return
+	}
 	if memberID == "" {
 		writeError(w, http.StatusBadRequest, "member id is required")
 		return
@@ -417,6 +423,9 @@ func (s *Server) AdminRenameFamily(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	familyID := chi.URLParam(r, "id")
+	if !knownIDShape(w, familyID, "family") {
+		return
+	}
 	var req struct {
 		Name string `json:"name"`
 	}
@@ -453,6 +462,9 @@ func (s *Server) AdminDeleteFamily(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	familyID := chi.URLParam(r, "id")
+	if !knownIDShape(w, familyID, "family") {
+		return
+	}
 
 	tag, err := s.Pool.Exec(r.Context(), `DELETE FROM families WHERE id = $1`, familyID)
 	if err != nil {
@@ -482,6 +494,9 @@ func (s *Server) AdminMoveMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	userID := chi.URLParam(r, "id")
+	if !knownIDShape(w, userID, "member") {
+		return
+	}
 	var req struct {
 		FamilyID string      `json:"family_id"`
 		Role     models.Role `json:"role"`
@@ -505,6 +520,9 @@ func (s *Server) AdminMoveMember(w http.ResponseWriter, r *http.Request) {
 
 	// Verify the target family exists (clear 404 over a FK 500).
 	var exists bool
+	if !knownIDShape(w, req.FamilyID, "family") {
+		return
+	}
 	if err := s.Pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM families WHERE id = $1)`, req.FamilyID).Scan(&exists); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to verify family")
 		return

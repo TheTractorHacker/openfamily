@@ -41,6 +41,7 @@ Creating a second Bubble on the same person replaces the first.
   have: pausing or switching off sharing. While paused (or not sharing with the
   creator) a Bubble is not evaluated at all: no alert and no state change, so
   nothing about their movement leaks.
+- `GET /bubbles` lists a Bubble only while the two people share a circle.
 - Push payloads never contain coordinates.
 
 ## Evaluation

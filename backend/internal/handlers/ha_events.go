@@ -60,17 +60,17 @@ func (s *Server) haLoadEvents(ctx context.Context, after int64, limit int) ([]ha
 	return out, rows.Err()
 }
 
-// haEventSince returns the moment that decides whether ev is older than a
-// membership, and whether the event is still open. An open SOS or crash is
+// haEventSpan returns the time ev is about, which decides whether the owner may
+// read it (history_floor.go), and whether the event is still open. An open SOS or crash is
 // shown to everyone now in the circle, also those who joined after it (the
 // rule of alertVisibleSQL). gone is true when the SOS no longer exists.
-func (s *Server) haEventSince(ctx context.Context, ev haEvent) (at time.Time, open, gone bool, err error) {
-	at = ev.OccurredAt
+func (s *Server) haEventSpan(ctx context.Context, ev haEvent) (at, end time.Time, open, gone bool, err error) {
+	at, end = ev.OccurredAt, ev.OccurredAt
 	switch ev.Kind {
 	case "sos":
 		err = s.Pool.QueryRow(ctx, `SELECT created_at, status = 'active' FROM alerts WHERE id::text = $1`, ev.RefID).Scan(&at, &open)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return at, false, true, nil
+			return at, end, false, true, nil
 		}
 	case "crash": // open: the same window as haActiveFlags
 		err = s.Pool.QueryRow(ctx, `
@@ -83,8 +83,13 @@ func (s *Server) haEventSince(ctx context.Context, ev haEvent) (at time.Time, op
 		if d, ok := ev.Data["duration_s"].(float64); ok {
 			at = at.Add(-time.Duration(d * float64(time.Second)))
 		}
+	case "trip_start": // the drive counts as a whole, like its trip_end
+		err = s.Pool.QueryRow(ctx, `SELECT GREATEST(started_at, ended_at) FROM trips WHERE id::text = $1`, ev.RefID).Scan(&end)
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = nil
+		}
 	}
-	return at, open, false, err
+	return at, end, open, false, err
 }
 
 // haPlaceVisible reports whether the token's owner may learn the place of an
@@ -120,7 +125,8 @@ func (s *Server) haPlaceVisible(ctx context.Context, ownerID string, ev haEvent,
 
 // haEventPayload renders ev for integ, or reports it invisible. An event counts
 // only through live circles of the token that its owner and the member are both
-// in, and only from the owner's join time on (the owner's own events always).
+// in, and only for times the owner may read there (the owner's own events
+// always; an SOS whenever both were in the circle, because it always shares).
 func (s *Server) haEventPayload(ctx context.Context, integ *haIntegration, ev haEvent) (map[string]any, bool, error) {
 	if !integ.has(haScopeEvents) || !haKnownKind(ev.Kind) {
 		return nil, false, nil
@@ -128,18 +134,20 @@ func (s *Server) haEventPayload(ctx context.Context, integ *haIntegration, ev ha
 	if (ev.Kind == "trip_start" || ev.Kind == "trip_end") && !integ.has(haScopeDriving) {
 		return nil, false, nil
 	}
-	at, open, gone, err := s.haEventSince(ctx, ev)
+	at, end, open, gone, err := s.haEventSpan(ctx, ev)
 	if err != nil || gone {
 		return nil, false, err
 	}
 	own := ev.UserID == integ.UserID
 	rows, err := s.Pool.Query(ctx, `
 		SELECT m.circle_id::text, (m.sharing_enabled AND NOT `+pausedExprSQL("m.user_id")+`),
-		       e2ee_member_plaintext_ok(m.circle_id, m.user_id), u.name, m.joined_at, v.joined_at
+		       e2ee_member_plaintext_ok(m.circle_id, m.user_id), u.name,
+		       CASE WHEN $4 = 'sos' THEN GREATEST(m.joined_at, v.joined_at) <= $5::timestamptz
+		            ELSE location_visible_times($1, $2, ARRAY[m.circle_id]) @> tstzrange($5::timestamptz, GREATEST($5::timestamptz, $6::timestamptz), '[]') END
 		FROM live_circle_members m
 		JOIN live_circle_members v ON v.circle_id = m.circle_id AND v.user_id = $1
 		JOIN users u ON u.id = m.user_id
-		WHERE m.user_id = $2 AND m.circle_id = ANY($3::uuid[])`, integ.UserID, ev.UserID, integ.CircleIDs)
+		WHERE m.user_id = $2 AND m.circle_id = ANY($3::uuid[])`, integ.UserID, ev.UserID, integ.CircleIDs, ev.Kind, at, end)
 	if err != nil {
 		return nil, false, err
 	}
@@ -148,14 +156,13 @@ func (s *Server) haEventPayload(ctx context.Context, integ *haIntegration, ev ha
 	shareCircles := map[string]bool{}
 	for rows.Next() {
 		var cid string
-		var sharing, readable bool
-		var memberJoined, ownerJoined time.Time
-		if err := rows.Scan(&cid, &sharing, &readable, &name, &memberJoined, &ownerJoined); err != nil {
+		var sharing, readable, inTime bool
+		if err := rows.Scan(&cid, &sharing, &readable, &name, &inTime); err != nil {
 			rows.Close()
 			return nil, false, err
 		}
-		if !own && !open && (ownerJoined.After(at) || (ev.Kind == "sos" && memberJoined.After(at))) {
-			continue // from before they were in this circle together
+		if !own && !open && !inTime {
+			continue // from before they were in this circle together, or not shared then
 		}
 		alarm := ev.Kind == "sos" || ev.Kind == "crash"
 		if readable && sharing {
@@ -203,6 +210,8 @@ func (s *Server) haEventPayload(ctx context.Context, integ *haIntegration, ev ha
 			loc["reason"] = haStateUnavailablePrivate
 		case !integ.has(haScopeLocation):
 			loc["reason"] = "scope"
+		case ev.Kind == "sos" && !open && !own:
+			loc["reason"] = "resolved" // as in the app: a finished SOS keeps no position
 		default:
 			lat, lon := s.haAlarmPosition(ctx, ev)
 			if lat != nil && lon != nil {

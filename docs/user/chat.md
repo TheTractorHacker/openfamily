@@ -20,7 +20,8 @@ Every circle has a chat for its members only, end-to-end encrypted in Private ci
 
 ![Chat in dark mode](../images/app/chat-dark.png)
 
-Who can read the chat? In a **Private** circle chat is end-to-end encrypted: messages, edits, deletes
+Who can read the chat? People in the circle, from the moment they joined: a new member does not see earlier
+messages. In a **Private** circle chat is end-to-end encrypted: messages, edits, deletes
 and photos are locked on your phone and opened on the other members' phones, and the server only relays them. In a **Normal**
 circle chat is stored readable on the server, like locations. Messages written before a circle turned Private stay readable until a circle admin
 deletes them. Choosing between modes: [Concepts](../concepts.md). Technical notes: [Chat](../chat.md) and

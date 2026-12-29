@@ -44,7 +44,10 @@ endpoints (stage 2 will add circle-scoped places/chat to them).
 
 Circle role: `admin` (rename, invite, remove members, change roles, delete) or
 `member`. The last admin cannot leave, be removed or be demoted (409), checked
-inside a transaction holding the circle row lock.
+inside a transaction holding the circle row lock. A child account
+(`users.role = 'child'`) cannot leave the circle of its own family by itself
+(403 `child_account`), because its role ends with the membership; a family admin
+removes it. Other circles it can leave.
 
 Sharing consent is per membership: `circle_members.sharing_enabled`. A member
 changes only their own flag with `PUT /circles/{id}/sharing {"enabled": bool}`;

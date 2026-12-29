@@ -1,0 +1,1 @@
+Security and privacy update. Update your server first. Others now see your history and chat only from when you both joined, and paused times stay private. Stricter passwords, reset codes and invites. Private circles check keys more carefully; resetting keys asks for your password. New phones confirm the server before connecting.

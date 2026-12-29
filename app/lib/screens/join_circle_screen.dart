@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../services/circle_service.dart';
 import '../services/join_service.dart';
 import '../services/e2ee/e2ee_app.dart';
+import '../services/invite_link.dart';
 import '../services/pending_invite.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ds/ds.dart';
@@ -52,6 +53,9 @@ class _JoinCircleScreenState extends State<JoinCircleScreen> {
   String? _error;
   JoinOutcome? _joined;
   bool _submitting = false;
+
+  /// Whether the inviter's key from the link is among the keys of the circle (null: no key in the link, or not checked).
+  bool? _inviterMatches;
 
   @override
   void initState() {
@@ -101,8 +105,12 @@ class _JoinCircleScreenState extends State<JoinCircleScreen> {
     try {
       final JoinOutcome outcome = await JoinService.join(code);
       if (!mounted) return;
-      await InviteAnchor.save(PendingInvite.current.value?.fingerprint);
+      final InviteLink? link = PendingInvite.current.value;
+      await InviteAnchor.save(link?.fingerprint);
       PendingInvite.clear();
+      if (link?.fingerprint != null && link?.circleId != null) {
+        _inviterMatches = await InviteAnchor.check(<String>[link!.circleId!]).timeout(const Duration(seconds: 8), onTimeout: () => null);
+      }
       if (!mounted) return;
       setState(() {
         _submitting = false;
@@ -146,6 +154,26 @@ class _JoinCircleScreenState extends State<JoinCircleScreen> {
           joined == JoinOutcome.alreadyMember
               ? const DoneBlock(title: 'Already joined', message: 'You are already a member of this circle.')
               : const DoneBlock(title: 'Circle joined', message: 'You are now a member of this circle.'),
+          if (_inviterMatches == false)
+            const DsNotice(
+              key: Key('join-inviter-mismatch'),
+              tone: DsNoticeTone.danger,
+              strong: true,
+              icon: OrbIcons.warningPlain,
+              lineHeight: 19 / 13,
+              title: 'The key of the person who invited you was not found',
+              message: 'The server shows other keys in this circle than the one in your invite. The person may have set up a new '
+                  'phone since. Compare safety numbers with them in person before you trust this circle.',
+            )
+          else if (_inviterMatches == null && (_preview?.isPrivate ?? false))
+            const DsNotice(
+              key: Key('join-inviter-unverified'),
+              tone: DsNoticeTone.warning,
+              icon: OrbIcons.warningPlain,
+              lineHeight: 19 / 13,
+              message: 'The keys of this circle are not verified yet. Compare safety numbers with the person who invited you: '
+                  'circle settings, Encryption, then their name.',
+            ),
         ],
       );
     }

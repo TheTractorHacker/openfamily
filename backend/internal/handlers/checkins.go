@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/TheTractorHacker/openfamily/backend/internal/circles"
+	"github.com/TheTractorHacker/openfamily/backend/internal/config"
 	"github.com/TheTractorHacker/openfamily/backend/internal/middleware"
 	"github.com/TheTractorHacker/openfamily/backend/internal/push"
 	"github.com/jackc/pgx/v5"
@@ -234,7 +235,13 @@ func (s *Server) pushUsers(ctx context.Context, userIDs []string, title, body st
 
 // pushUsersRender is pushUsers with per-recipient copy (see pushRender).
 func (s *Server) pushUsersRender(ctx context.Context, userIDs []string, render pushRender) (sent, failed int) {
-	dir := s.recipients(ctx)
+	return s.pushToDevices(ctx, s.pushDevices(ctx, userIDs), render)
+}
+
+type pushDev struct{ uid, platform, token, endpoint, id, transport string }
+
+// pushDevices lists every device of the users that can get a push.
+func (s *Server) pushDevices(ctx context.Context, userIDs []string) []pushDev {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT d.user_id, d.platform, d.push_token, d.unifiedpush_endpoint, d.id, d.push_transport
 		FROM devices d
@@ -242,12 +249,12 @@ func (s *Server) pushUsersRender(ctx context.Context, userIDs []string, render p
 		  AND `+pushCapableDeviceSQL, userIDs)
 	if err != nil {
 		slog.Error("checkin: list devices", "err", err)
-		return 0, 0
+		return nil
 	}
-	type dev struct{ uid, platform, token, endpoint, id, transport string }
-	var devs []dev
+	defer rows.Close()
+	var devs []pushDev
 	for rows.Next() {
-		var d dev
+		var d pushDev
 		var token, endpoint *string
 		if err := rows.Scan(&d.uid, &d.platform, &token, &endpoint, &d.id, &d.transport); err != nil {
 			continue
@@ -255,7 +262,12 @@ func (s *Server) pushUsersRender(ctx context.Context, userIDs []string, render p
 		d.token, d.endpoint = derefOrEmpty(token), derefOrEmpty(endpoint)
 		devs = append(devs, d)
 	}
-	rows.Close()
+	return devs
+}
+
+// pushToDevices sends one notification to each of devs.
+func (s *Server) pushToDevices(ctx context.Context, devs []pushDev, render pushRender) (sent, failed int) {
+	dir := s.recipients(ctx)
 	for _, d := range devs {
 		title, body := render(dir.For(d.uid))
 		n := push.Notification{Title: title, Body: body, Platform: d.platform, PushToken: d.token, UnifiedPushEndpoint: d.endpoint, Route: pushRouteFrom(ctx)}
@@ -275,7 +287,8 @@ func (s *Server) pushUsersRender(ctx context.Context, userIDs []string, render p
 }
 
 // ListCheckins returns check-ins the caller received (default) or sent
-// (?direction=sent), newest first. Expired check-ins are never served.
+// (?direction=sent), newest first. Expired check-ins are never served, nor are
+// received ones once the two people share no circle any more.
 func (s *Server) ListCheckins(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.ClaimsFromContext(r.Context())
 	if claims == nil {
@@ -300,6 +313,7 @@ func (s *Server) ListCheckins(w http.ResponseWriter, r *http.Request) {
 			JOIN checkins c ON c.id = cr.checkin_id
 			JOIN users u ON u.id = c.user_id
 			WHERE cr.user_id = $1 AND c.expires_at > now()
+			  AND ` + inOneCircleSQL("cr.user_id", "c.user_id") + `
 			ORDER BY c.created_at DESC, c.id LIMIT $2`
 	case "sent":
 		q = `
@@ -333,6 +347,13 @@ func (s *Server) ListCheckins(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"checkins": out})
 }
 
+// inOneCircleSQL is the predicate "both users are in one live circle now",
+// whatever they share there.
+func inOneCircleSQL(userA, userB string) string {
+	return "EXISTS (SELECT 1 FROM live_circle_members ca JOIN live_circle_members cb ON cb.circle_id = ca.circle_id" +
+		" WHERE ca.user_id = " + userA + " AND cb.user_id = " + userB + ")"
+}
+
 // purgeExpiredSharing garbage-collects expired rows. Reads already ignore
 // them; this only bounds table size and enforces the retention window.
 func (s *Server) purgeExpiredSharing() {
@@ -347,5 +368,11 @@ func (s *Server) purgeExpiredSharing() {
 		if _, err := s.Pool.Exec(ctx, q); err != nil {
 			slog.Debug("purge expired sharing", "err", err)
 		}
+	}
+	// Intervals without sharing outlive everything they hide: trips and points
+	// (retention) and crash reports (90 days).
+	keep := max(config.LocationRetention(), 90*24*time.Hour) + 7*24*time.Hour
+	if _, err := s.Pool.Exec(ctx, `DELETE FROM sharing_gaps WHERE ended_at < $1`, time.Now().Add(-keep)); err != nil {
+		slog.Debug("purge sharing gaps", "err", err)
 	}
 }

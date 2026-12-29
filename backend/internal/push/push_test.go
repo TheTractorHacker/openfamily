@@ -42,6 +42,18 @@ func TestIsDisallowedIP(t *testing.T) {
 		{"1.1.1.1", false},
 		{"2606:4700:4700::1111", false},
 
+		// Reserved, special-purpose and tunnelling ranges.
+		{"64:ff9b::7f00:1", true},
+		{"2002:7f00:1::", true},
+		{"::127.0.0.1", true},
+		{"fec0::1", true},
+		{"168.63.129.16", true},
+		{"192.0.0.192", true},
+		{"240.0.0.1", true},
+		{"255.255.255.255", true},
+		// The DNS64 form of a public server, as seen on an IPv6-only host.
+		{"64:ff9b::808:808", false},
+
 		// IPv4-mapped IPv6 forms of disallowed ranges.
 		{"::ffff:100.64.0.1", true},
 		{"::ffff:10.0.0.5", true},

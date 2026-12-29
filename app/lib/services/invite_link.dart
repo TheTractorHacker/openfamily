@@ -85,13 +85,13 @@ class InviteLink {
     );
   }
 
+  /// The anchor counts only when it is in the fragment. A query is sent to the server, so a value found there could
+  /// have been put there by it.
   static Map<String, String> _fragment(Uri uri) {
-    final String f = uri.fragment;
-    if (f.isEmpty) return uri.queryParameters;
     try {
-      return <String, String>{...uri.queryParameters, ...Uri.splitQueryString(f)};
+      return Uri.splitQueryString(uri.fragment);
     } catch (_) {
-      return uri.queryParameters;
+      return const <String, String>{};
     }
   }
 }

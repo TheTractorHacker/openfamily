@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/TheTractorHacker/openfamily/backend/internal/middleware"
+	"github.com/TheTractorHacker/openfamily/backend/internal/netpolicy"
 )
 
 // The operator can set the vector map style URL from the admin panel. The
@@ -48,22 +49,19 @@ func validateMapStyleURL(raw string) (string, error) {
 	if u.Fragment != "" {
 		return "", errors.New("the style URL must not contain a fragment")
 	}
+	// The origin goes into the admin panel's Content-Security-Policy.
+	if _, ok := netpolicy.HTTPSOrigin(u); !ok {
+		return "", errors.New("the style URL's host may contain only letters, digits, dots, hyphens and an optional port")
+	}
 	host := strings.ToLower(u.Hostname())
 	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") ||
 		strings.HasSuffix(host, ".internal") {
 		return "", errors.New("the style URL must point at a public host")
 	}
-	if ip, err := netip.ParseAddr(host); err == nil && internalAddr(ip) {
+	if ip, err := netip.ParseAddr(host); err == nil && netpolicy.Classify(ip) != netpolicy.Public {
 		return "", errors.New("the style URL must point at a public host")
 	}
 	return raw, nil
-}
-
-func internalAddr(a netip.Addr) bool {
-	a = a.Unmap()
-	return a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() ||
-		a.IsMulticast() || a.IsUnspecified() ||
-		netip.MustParsePrefix("100.64.0.0/10").Contains(a) || netip.MustParsePrefix("198.18.0.0/15").Contains(a)
 }
 
 // mapStyleOverride returns the admin-set style URL, or "" when none is set.
@@ -151,7 +149,7 @@ func mapStyleClient() *http.Client {
 				return errors.New("refused")
 			}
 			ip, err := netip.ParseAddr(host)
-			if err != nil || internalAddr(ip) {
+			if err != nil || netpolicy.Classify(ip) != netpolicy.Public {
 				return errors.New("refused: non-public address")
 			}
 			return nil

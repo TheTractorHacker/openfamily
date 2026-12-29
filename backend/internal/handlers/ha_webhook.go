@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/TheTractorHacker/openfamily/backend/internal/netpolicy"
 )
 
 // Home Assistant webhook delivery: URL validation (SSRF), safe HTTP client and
@@ -34,63 +36,21 @@ const (
 	HAWebhookMaxSkew = 5 * time.Minute
 )
 
-type haAddrClass int
+type haAddrClass = netpolicy.Class
 
 const (
-	haAddrPublic haAddrClass = iota
-	haAddrPrivate
-	haAddrBlocked
+	haAddrPublic  = netpolicy.Public
+	haAddrPrivate = netpolicy.Private
+	haAddrBlocked = netpolicy.Blocked
 )
 
-var haExtraBlocked = []netip.Prefix{
-	netip.MustParsePrefix("100.100.100.200/32"), // Alibaba Cloud metadata (inside CGNAT)
-	netip.MustParsePrefix("fd00:ec2::/32"),      // AWS IPv6 metadata (inside ULA)
-	netip.MustParsePrefix("168.63.129.16/32"),   // Azure wire server
-	netip.MustParsePrefix("192.0.0.0/24"),       // IETF protocol assignments
-	netip.MustParsePrefix("198.18.0.0/15"),      // benchmarking
-	netip.MustParsePrefix("240.0.0.0/4"),        // reserved
-	netip.MustParsePrefix("fec0::/10"),          // deprecated site-local
-	netip.MustParsePrefix("2002::/16"),          // 6to4 (embeds an arbitrary IPv4 address)
-	netip.MustParsePrefix("2001::/32"),          // Teredo
-}
-
-var haNAT64 = netip.MustParsePrefix("64:ff9b::/96")
-var haCGNAT = netip.MustParsePrefix("100.64.0.0/10")
-
-// haClassifyAddr decides what a webhook may connect to:
-//   - blocked: never (loopback, link-local incl. cloud metadata, unspecified,
-//     multicast, broadcast, reserved, known metadata services);
-//   - private: RFC 1918, ULA and CGNAT (Tailscale), only when the integration
-//     explicitly allows the local network;
-//   - public: any other unicast address.
+// haClassifyAddr decides what a webhook may connect to (see netpolicy): private
+// addresses only when the integration explicitly allows the local network.
 func haClassifyAddr(a netip.Addr) haAddrClass {
-	a = a.Unmap()
-	if a.Is6() && haNAT64.Contains(a) { // NAT64 embeds an IPv4 address
-		b := a.As16()
-		a = netip.AddrFrom4([4]byte{b[12], b[13], b[14], b[15]})
-	}
-	if a.Is6() {
-		a = a.WithZone("")
-	}
-	if a.IsLoopback() && haLoopbackForTests.Load() {
+	if a.Unmap().IsLoopback() && haLoopbackForTests.Load() {
 		return haAddrPrivate
 	}
-	if !a.IsValid() || a.IsUnspecified() || a.IsLoopback() || a.IsLinkLocalUnicast() ||
-		a.IsLinkLocalMulticast() || a.IsInterfaceLocalMulticast() || a.IsMulticast() {
-		return haAddrBlocked
-	}
-	if a.Is4() && a == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
-		return haAddrBlocked
-	}
-	for _, p := range haExtraBlocked {
-		if p.Contains(a) {
-			return haAddrBlocked
-		}
-	}
-	if a.IsPrivate() || haCGNAT.Contains(a) {
-		return haAddrPrivate
-	}
-	return haAddrPublic
+	return netpolicy.Classify(a)
 }
 
 func haAddrAllowed(a netip.Addr, allowPrivate bool) bool {
@@ -104,6 +64,11 @@ func haAddrAllowed(a netip.Addr, allowPrivate bool) bool {
 }
 
 var errHAWebhookBlocked = errors.New("webhook address not allowed")
+
+const (
+	haWebhookRefusedAdmin = "that address is not allowed (loopback, link-local and metadata addresses are always refused; private LAN addresses need the local-network option, which a server administrator must enable)"
+	haWebhookRefused      = "that address cannot be used: the host name does not resolve, or it is not a public address (private LAN addresses need the local-network option, which a server administrator must enable)"
+)
 
 // haParseWebhookURL checks the static shape of a webhook URL (scheme, no
 // credentials, host present, length). Address checks happen separately.

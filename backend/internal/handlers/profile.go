@@ -203,6 +203,7 @@ func (s *Server) ChangeMyPassword(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		CurrentPassword string `json:"current_password"`
 		NewPassword     string `json:"new_password"`
+		TOTPCode        string `json:"totp_code"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -213,66 +214,9 @@ func (s *Server) ChangeMyPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Current-password guesses are throttled per user (failures only).
-	pwKey := "pwchange:fail:" + claims.UserID
-	if s.AuthLimit != nil && s.AuthLimit.Exceeded(pwKey, passwordFailsPerUser, passwordFailsWindow) {
-		writeError(w, http.StatusTooManyRequests, "too many requests")
+	if _, ok := s.changeOwnPassword(w, r, claims.UserID, req.CurrentPassword, req.NewPassword, req.TOTPCode); !ok {
 		return
 	}
-
-	var hash string
-	err := s.Pool.QueryRow(r.Context(), `SELECT password_hash FROM users WHERE id = $1`, claims.UserID).Scan(&hash)
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "profile not found")
-		return
-	}
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load profile")
-		return
-	}
-
-	ok, err := auth.VerifyPassword(req.CurrentPassword, hash)
-	if err != nil && !errors.Is(err, auth.ErrInvalidPassword) {
-		writeError(w, http.StatusInternalServerError, "failed to verify password")
-		return
-	}
-	if err != nil || !ok {
-		if s.AuthLimit != nil {
-			s.AuthLimit.Record(pwKey, passwordFailsWindow)
-		}
-		writeError(w, http.StatusBadRequest, "current password is incorrect")
-		return
-	}
-
-	newHash, err := auth.HashPassword(req.NewPassword)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to hash password")
-		return
-	}
-	// One statement: the new hash and the session cut-off land together (BSEC-020).
-	command, err := s.Pool.Exec(r.Context(),
-		`UPDATE users SET password_hash = $1, token_version = token_version + 1, updated_at = now() WHERE id = $2`,
-		newHash, claims.UserID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to update password")
-		return
-	}
-	if command.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "profile not found")
-		return
-	}
-
-	if err := s.revokeAllSessions(r.Context(), claims.UserID); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to invalidate sessions")
-		return
-	}
-
-	if err := s.cutOffPhones(r.Context(), claims.UserID); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to revoke device keys")
-		return
-	}
-	s.dropUserSockets(claims.UserID)
-	s.logAudit(r.Context(), claims.UserID, "", "profile.password_changed", "changed password", clientIP(r))
 	w.WriteHeader(http.StatusNoContent)
 }
 

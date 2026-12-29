@@ -89,7 +89,8 @@ type wsChat struct {
 // ListChatMessages returns a page of messages, newest first. `before` is the
 // seq of the oldest message already held (omit for the newest page); the
 // response's next_before is the cursor for the following page, or null at the
-// start of history.
+// start of history. A member reads the chat from the moment they joined; the
+// same goes for photos and unread counts.
 func (s *Server) ListChatMessages(w http.ResponseWriter, r *http.Request) {
 	_, m, ok := s.requireCircleMember(w, r)
 	if !ok {
@@ -127,8 +128,9 @@ func (s *Server) ListChatMessages(w http.ResponseWriter, r *http.Request) {
 		SELECT `+chatCols+`
 		FROM chat_messages cm JOIN users u ON u.id = cm.sender_id
 		WHERE cm.circle_id = $1 AND ($2::bigint = 0 OR cm.seq < $2) AND cm.seq > $4
+		  AND cm.created_at >= $5
 		ORDER BY cm.seq DESC
-		LIMIT $3`, m.CircleID, before, limit+1, after)
+		LIMIT $3`, m.CircleID, before, limit+1, after, m.JoinedAt)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load messages")
 		return
@@ -301,9 +303,28 @@ func (s *Server) EditChatMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if frame, err := json.Marshal(wsChat{Type: "chat_edit", CircleID: msg.CircleID, Message: msg}); err == nil {
-		s.hub.broadcastCircles([]string{msg.CircleID}, "", frame)
+		s.sendChatEdit(r.Context(), msg, frame)
 	}
 	writeJSON(w, http.StatusOK, msg)
+}
+
+// sendChatEdit sends the frame to the members who may read the message: those
+// who were in the circle when it was written.
+func (s *Server) sendChatEdit(ctx context.Context, msg chatMessageOut, frame []byte) {
+	var later bool
+	var readers []string
+	if err := s.Pool.QueryRow(ctx, `
+		SELECT COALESCE(bool_or(joined_at > $2), false), COALESCE(array_agg(user_id::text) FILTER (WHERE joined_at <= $2), '{}')
+		FROM live_circle_members WHERE circle_id = $1`, msg.CircleID, msg.CreatedAt).Scan(&later, &readers); err != nil {
+		return // the others see the edit when they next load the chat
+	}
+	if !later {
+		s.hub.broadcastCircles([]string{msg.CircleID}, "", frame)
+		return
+	}
+	for _, id := range readers {
+		s.hub.sendToUser(id, frame)
+	}
 }
 
 // DeleteChatMessage removes a message for good (the row, text and photo).
@@ -452,9 +473,11 @@ func (s *Server) ChatUnread(w http.ResponseWriter, r *http.Request) {
 		SELECT cm.circle_id,
 		       (SELECT COUNT(*) FROM chat_messages x
 		        WHERE x.circle_id = cm.circle_id AND x.sender_id <> $1
+		          AND x.created_at >= cm.joined_at
 		          AND x.seq > COALESCE(r.last_seq, 0))
 		       + (SELECT COUNT(*) FROM e2ee_items i
 		          WHERE i.circle_id = cm.circle_id AND i.purpose = 'chat'
+		            AND i.received_at >= date_trunc('minute', cm.joined_at) -- stored to the minute
 		            AND i.id > COALESCE(r.e2ee_item_id, 0)
 		            AND (i.expires_at IS NULL OR i.expires_at > now())
 		            AND i.device_id NOT IN (SELECT device_id FROM device_keys WHERE user_id = $1))
@@ -713,7 +736,7 @@ func (s *Server) GetChatPhoto(w http.ResponseWriter, r *http.Request) {
 	var ct string
 	err := s.Pool.QueryRow(r.Context(), `
 		SELECT image_data, image_content_type FROM chat_messages
-		WHERE id = $1 AND circle_id = $2 AND image_data IS NOT NULL`, id, m.CircleID).Scan(&data, &ct)
+		WHERE id = $1 AND circle_id = $2 AND image_data IS NOT NULL AND created_at >= $3`, id, m.CircleID, m.JoinedAt).Scan(&data, &ct)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "photo not found")
 		return

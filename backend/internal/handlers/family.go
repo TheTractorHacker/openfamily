@@ -187,8 +187,21 @@ func leaveFamilyBlocked(role models.Role, adminCount int) bool {
 	return role == models.RoleAdmin && adminCount <= 1
 }
 
+// A child account's limits end with its family membership, so only a family
+// admin can end it. Without any admin left there is nobody to ask, and the
+// account may go.
+func childLeaveBlocked(role models.Role, adminCount int) bool {
+	return role == models.RoleChild && adminCount > 0
+}
+
+const (
+	childLeaveCode = "child_account"
+	childLeaveMsg  = "This is a child account. Ask a family admin to remove you from the family."
+)
+
 // LeaveFamily removes the caller from their family. The last admin cannot
-// leave until they promote another member.
+// leave until they promote another member, and a child account cannot leave by
+// itself.
 func (s *Server) LeaveFamily(w http.ResponseWriter, r *http.Request) {
 	claims := middleware.ClaimsFromContext(r.Context())
 	if claims == nil {
@@ -236,6 +249,11 @@ func (s *Server) LeaveFamily(w http.ResponseWriter, r *http.Request) {
 	}
 	if leaveFamilyBlocked(role, adminCount) {
 		writeError(w, http.StatusConflict, "cannot leave as the last admin")
+		return
+	}
+
+	if childLeaveBlocked(role, adminCount) {
+		writeE2EECode(w, http.StatusForbidden, childLeaveCode, childLeaveMsg)
 		return
 	}
 
@@ -500,6 +518,9 @@ func (s *Server) UpdateMemberRole(w http.ResponseWriter, r *http.Request) {
 	}
 
 	userID := chi.URLParam(r, "id")
+	if !knownIDShape(w, userID, "member") {
+		return
+	}
 	var req struct {
 		Role models.Role `json:"role"`
 	}

@@ -288,12 +288,22 @@ func scanRow(r pgx.Row) (Row, error) {
 // List returns trips that started in [from, to), newest first. Trips older
 // than the retention window are never returned.
 func (s *Store) List(ctx context.Context, userID string, from, to time.Time, limit int) ([]Row, error) {
+	return s.ListWithin(ctx, userID, allTimes, from, to, limit)
+}
+
+// allTimes is the tstzmultirange literal without any limit.
+const allTimes = "{(,)}"
+
+// ListWithin is List limited to trips that lie entirely in times, a
+// tstzmultirange literal: what a reader other than the traveller may see.
+func (s *Store) ListWithin(ctx context.Context, userID, times string, from, to time.Time, limit int) ([]Row, error) {
 	if min := time.Now().Add(-config.LocationRetention()); from.Before(min) {
 		from = min
 	}
 	rows, err := s.Pool.Query(ctx, `SELECT `+rowCols+` FROM trips
 		WHERE user_id = $1 AND started_at >= $2 AND started_at < $3
-		ORDER BY started_at DESC LIMIT $4`, userID, from, to, limit)
+		  AND (SELECT $5::text::tstzmultirange) @> tstzrange(started_at, GREATEST(started_at, ended_at), '[]')
+		ORDER BY started_at DESC LIMIT $4`, userID, from, to, limit, times)
 	if err != nil {
 		return nil, err
 	}
@@ -461,10 +471,16 @@ const maxSpeedEventTrips = 200
 // Summary builds the report from stored trips in [from, to). Speed events are
 // computed on demand from the raw fixes of the period's driving trips.
 func (s *Store) Summary(ctx context.Context, userID string, from, to time.Time, thresholdMps float64) (Summary, error) {
+	return s.SummaryWithin(ctx, userID, allTimes, from, to, thresholdMps)
+}
+
+// SummaryWithin is Summary limited to the trips and stops that lie entirely in
+// times (see ListWithin).
+func (s *Store) SummaryWithin(ctx context.Context, userID, times string, from, to time.Time, thresholdMps float64) (Summary, error) {
 	if min := time.Now().Add(-config.LocationRetention()); from.Before(min) {
 		from = min
 	}
-	rows, err := s.List(ctx, userID, from, to, 5000)
+	rows, err := s.ListWithin(ctx, userID, times, from, to, 5000)
 	if err != nil {
 		return Summary{}, err
 	}
@@ -509,11 +525,42 @@ func (s *Store) Summary(ctx context.Context, userID string, from, to time.Time, 
 		r := t
 		prev = &r
 	}
+	if sum.Stops, err = s.stopsWithin(ctx, times, sum.Stops); err != nil {
+		return sum, err
+	}
 	sum.StopCount = len(sum.Stops)
 	if sum.Driving.DriveTimeS > 0 {
 		sum.Driving.AvgSpeedMps = sum.Driving.DistanceM / sum.Driving.DriveTimeS
 	}
 	return sum, nil
+}
+
+// stopsWithin keeps the stops that lie entirely in times. A stop is the gap
+// between two listed trips, so it could otherwise cover a trip left out.
+func (s *Store) stopsWithin(ctx context.Context, times string, stops []StopRow) ([]StopRow, error) {
+	if times == allTimes || len(stops) == 0 {
+		return stops, nil
+	}
+	from, to := make([]time.Time, len(stops)), make([]time.Time, len(stops))
+	for i, st := range stops {
+		from[i], to[i] = st.ArrivedAt, st.DepartedAt
+	}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT i FROM unnest($1::timestamptz[], $2::timestamptz[]) WITH ORDINALITY AS t(a, b, i)
+		WHERE (SELECT $3::text::tstzmultirange) @> tstzrange(a, b, '[]') ORDER BY i`, from, to, times)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []StopRow{}
+	for rows.Next() {
+		var i int
+		if err := rows.Scan(&i); err != nil {
+			return nil, err
+		}
+		out = append(out, stops[i-1])
+	}
+	return out, rows.Err()
 }
 
 // Worker runs ProcessUser for users with new locations on an interval.

@@ -189,7 +189,7 @@ func (s *Server) HAMembers(w http.ResponseWriter, r *http.Request) {
 	}
 	var drv map[string]*haDriving
 	if integ.has(haScopeDriving) {
-		if drv, err = s.haDriving(ctx, visible); err != nil {
+		if drv, err = s.haDriving(ctx, integ.UserID, visible, ids); err != nil {
 			writeError(w, http.StatusInternalServerError, "server_error")
 			return
 		}
@@ -337,15 +337,20 @@ func (s *Server) haPresence(ctx context.Context, ownerID string, userIDs, circle
 	return out, rows.Err()
 }
 
-func (s *Server) haDriving(ctx context.Context, userIDs []string) (map[string]*haDriving, error) {
+// haDriving sums the last day's drives that the token's owner may see through
+// circleIDs (history_floor.go).
+func (s *Server) haDriving(ctx context.Context, ownerID string, userIDs, circleIDs []string) (map[string]*haDriving, error) {
 	out := map[string]*haDriving{}
 	if len(userIDs) == 0 {
 		return out, nil
 	}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT user_id::text, count(*), COALESCE(sum(distance_m), 0), COALESCE(max(max_speed_mps), 0), max(ended_at)
-		FROM trips WHERE user_id = ANY($1::uuid[]) AND mode = 'driving' AND ended_at > now() - interval '24 hours'
-		GROUP BY user_id`, userIDs)
+		FROM trips
+		JOIN (WITH m AS MATERIALIZED (SELECT uid, location_visible_times($2::uuid, uid, $3::uuid[]) AS times FROM unnest($1::uuid[]) AS uid) SELECT * FROM m) f ON f.uid = user_id
+		WHERE mode = 'driving' AND ended_at > now() - interval '24 hours'
+		  AND `+tripSeenSQL("f.times", "started_at", "ended_at")+`
+		GROUP BY user_id`, userIDs, ownerID, circleIDs)
 	if err != nil {
 		return nil, err
 	}

@@ -23,6 +23,7 @@ import 'e2ee_service.dart';
 import 'e2ee_trust.dart';
 import 'e2ee_vault.dart';
 import 'item_open_job.dart';
+import 'key_authority.dart';
 import 'lanes_service.dart';
 import 'lanes_wire.dart';
 import 'lanes_store.dart';
@@ -166,18 +167,55 @@ class ServiceChannelKeys implements ChannelKeys, ServerKeys {
 }
 
 /// [SenderDirectory] over the circle's E2EE state (members, their devices and
-/// the approval flags the server computed; the key log protects the keys).
+/// the approval flags the server computed). With an [authority] (the app always
+/// has one) a listed key only counts when the signed key log backs it as a valid
+/// key of that member; the list alone is just what the server says.
 class StateSenderDirectory implements SenderDirectory {
-  StateSenderDirectory(this.api, {this.ttl = const Duration(minutes: 5), DateTime Function()? now})
+  StateSenderDirectory(this.api, {this.ttl = const Duration(minutes: 5), DateTime Function()? now, this.authority, this.trust})
       : _now = now ?? DateTime.now;
+
+  /// Checks keys against the log. Null: the list is taken as it is.
+  final KeyAuthority? authority;
+
+  /// Remembers confirmed senders and keeps the alarm about a refused one.
+  final TrustStore? trust;
   final E2eeApi api;
   final Duration ttl;
   final DateTime Function() _now;
-  final Map<String, ({DateTime at, Map<String, DeviceKey> devices})> _cache = <String, ({DateTime at, Map<String, DeviceKey> devices})>{};
+  final Map<String, ({DateTime at, CircleE2eeState state, Map<String, DeviceKey> devices})> _cache =
+      <String, ({DateTime at, CircleE2eeState state, Map<String, DeviceKey> devices})>{};
 
   @override
   Future<DeviceKey?> sender(String circleId, String deviceId, {bool refresh = false}) async {
-    final ({DateTime at, Map<String, DeviceKey> devices})? c = _cache[circleId];
+    final DeviceKey? d = await _listed(circleId, deviceId, refresh);
+    final KeyAuthority? a = authority;
+    if (d == null || a == null) return d;
+    final KeyCheck c = await a.check(d, _cache[circleId]!.state);
+    // With the owner: a confirmed key must not count for somebody else when the log cannot be read.
+    final String confirmed = '${d.userId}/${d.fingerprint}';
+    final String? before = await trust?.confirmedSender(deviceId);
+    switch (c.verdict) {
+      case KeyVerdict.genuine:
+        if (before != confirmed) await trust?.confirmSender(deviceId, confirmed);
+        return d;
+      case KeyVerdict.unavailable:
+        // The log cannot be read right now: people this phone already knows stay visible, a new key waits.
+        return before == confirmed ? d : null;
+      case KeyVerdict.refused:
+        if (before != null) await trust?.forgetSender(deviceId);
+        if (c.removed) return null; // the list on this phone is just a little old
+        await trust?.keepAlarms(<E2eeAlarm>[
+          E2eeAlarm(AlarmKind.senderKeyRefused, 'A key of a member was not accepted',
+              'The server lists a key for ${d.userName ?? 'a member'} that the signed key log does not back, so locations and messages from it are not shown. '
+              'Compare safety numbers with them in person.',
+              userId: d.userId, circleId: circleId),
+        ]);
+        return null;
+    }
+  }
+
+  Future<DeviceKey?> _listed(String circleId, String deviceId, bool refresh) async {
+    final ({DateTime at, CircleE2eeState state, Map<String, DeviceKey> devices})? c = _cache[circleId];
     if (c != null && !refresh && _now().difference(c.at) < ttl && c.devices.containsKey(deviceId)) {
       return c.devices[deviceId];
     }
@@ -188,10 +226,10 @@ class StateSenderDirectory implements SenderDirectory {
     final Map<String, DeviceKey> m = <String, DeviceKey>{};
     for (final CircleE2eeMember member in st.members) {
       for (final DeviceKey d in member.devices) {
-        m[d.deviceId] = d;
+        if (d.userId == member.userId) m[d.deviceId] = d; // a key counts for its owner only
       }
     }
-    _cache[circleId] = (at: _now(), devices: m);
+    _cache[circleId] = (at: _now(), state: st, devices: m);
     return m[deviceId];
   }
 
@@ -394,7 +432,7 @@ class PrivateRuntime {
     keys = ck;
     _keyCache = ck;
     lanes = KvLaneSource(kv);
-    this.directory = directory ?? StateSenderDirectory(api);
+    this.directory = directory ?? StateSenderDirectory(api, authority: service.keyAuthority, trust: service.trust);
     sealer = ChannelSealer(keys: keys, kv: kv, clock: clock, lanes: lanes, serverKeys: ck);
     queue = SealedQueue(kv: kv, clock: clock);
     receiver = ChannelReceiver(keys: keys, directory: this.directory, kv: kv, clock: clock, serverKeys: ck, lanes: lanes, runner: opener);
@@ -995,6 +1033,7 @@ class PrivateRuntime {
     try {
       final int held = await keys.latestEpoch(circleId);
       final CircleE2eeState st = await api.circleState(circleId);
+      if (st.epoch <= held) await service.noteMembers(st); // with a newer key the check comes first (syncCircleKeys)
       // Remember (a flag only) whether this phone's key still waits for an admin's approval, for the plain diagnostics line.
       try {
         final String? myDevice = (await service.identity())?.deviceId;
@@ -1012,6 +1051,7 @@ class PrivateRuntime {
       } catch (_) {}
       if (!st.isPrivate || st.epoch <= held) return false;
       final bool got = await service.syncCircleKeys(circleId) > 0;
+      if (got) _logCheckedAt = null; // who published it is worth a look at the log on the next open
       _keyCache.invalidate(circleId);
       return got;
     } catch (_) {
@@ -1109,7 +1149,7 @@ class PrivateRuntime {
       final SenderIdentity? me = await _me();
       if (me == null) return 0;
       // What is already sealed goes first: the newest position must not wait for old parked fixes.
-      int n = await queue.flush(channel, deviceFor: (_) => me.deviceId, lanes: lanes, onNeedKeySync: (String c) => unawaited(_syncKeys(c)), onLaneRefused: _laneRefused, onRequiredServerRefused: _requiredServerRefused, onIdentityRefused: service.forgetCachedIdentity);
+      int n = await queue.flush(channel, deviceFor: (_) => me.deviceId, lanes: lanes, onNeedKeySync: (String c) => unawaited(_syncKeys(c)), onLaneRefused: _laneRefused, onRequiredServerRefused: _requiredServerRefused, onIdentityRefused: service.forgetCachedIdentity, onConflict: _renumber);
       // Fixes parked for want of a key are sealed as soon as the key is here, whichever path brought it.
       final DateTime now = clock.now();
       final DateTime? tried = _parkedTriedAt;
@@ -1117,7 +1157,7 @@ class PrivateRuntime {
           (await kv.getFresh(_parkedKey) ?? '').isNotEmpty) {
         _parkedTriedAt = now;
         if (await drainParked() > 0) {
-          n += await queue.flush(channel, deviceFor: (_) => me.deviceId, lanes: lanes, onNeedKeySync: (String c) => unawaited(_syncKeys(c)), onLaneRefused: _laneRefused, onRequiredServerRefused: _requiredServerRefused, onIdentityRefused: service.forgetCachedIdentity);
+          n += await queue.flush(channel, deviceFor: (_) => me.deviceId, lanes: lanes, onNeedKeySync: (String c) => unawaited(_syncKeys(c)), onLaneRefused: _laneRefused, onRequiredServerRefused: _requiredServerRefused, onIdentityRefused: service.forgetCachedIdentity, onConflict: _renumber);
         }
       }
       return n;
@@ -1128,6 +1168,24 @@ class PrivateRuntime {
       await queue.noteUpload(code: 'flush_${key?.problem.name ?? 'error'}${why.isEmpty ? '' : ':$why'}');
       return 0;
     }
+  }
+
+  /// The server holds another item under the number of [w]: opens this phone's own item and seals the same content, with
+  /// its own time, under a later number. Null when it can never be opened again (another key by now).
+  Future<WireItem?> _renumber(WireItem w) async {
+    final SenderIdentity? me = await _me();
+    if (me == null) throw StateError('no identity right now');
+    if (me.deviceId != w.deviceId) return null;
+    final Uint8List? key =
+        w.line == E2ee.lineServer ? await _keyCache.serverKey(w.circleId, w.epoch) : await _keyCache.circleKey(w.circleId, w.epoch);
+    if (key == null) return null;
+    final OpenOut o = await runOpenJob(OpenJob(
+        version: E2ee.parsePayloadHeader(w.ciphertext).version, line: w.line, key: key, circleId: w.circleId, deviceId: w.deviceId,
+        purpose: w.purpose, seq: w.seq, ciphertext: w.ciphertext, senderEdPub: await E2ee.edPublicFromSeed(me.edSeed)));
+    if (!o.ok) return null;
+    final Map<String, dynamic> body = jsonDecode(utf8.decode(o.body!)) as Map<String, dynamic>;
+    await sealer.skipAhead(w.circleId, w.deviceId);
+    return sealer.seal(me, w.circleId, w.purpose, body, at: DateTime.fromMillisecondsSinceEpoch(o.tsMs, isUtc: true));
   }
 
   // ------------------------------------------------- on-device processing
@@ -1616,6 +1674,35 @@ class PrivateRuntime {
     } catch (_) {}
   }
 
+  DateTime? _logCheckedAt;
+
+  /// Bumped after [checkKeyLog] looked, so the main screen can show what it found.
+  static final ValueNotifier<int> keyLogChecked = ValueNotifier<int>(0);
+
+  /// Compares the key log with the last head this phone saw and keeps an alarm for anything that needs a person, without
+  /// anybody opening a screen. At most every half hour. Never throws and never blocks sending or receiving.
+  Future<void> checkKeyLog(List<Circle> circles) async {
+    final DateTime now = clock.now();
+    final DateTime? last = _logCheckedAt;
+    if (last != null && now.difference(last) < const Duration(minutes: 30)) return;
+    _logCheckedAt = now;
+    try {
+      await service.checkPendingInviter(<String>[for (final Circle c in circles) c.id]);
+      if (!await service.hasIdentity()) return;
+      final Map<String, String> names = <String, String>{};
+      for (final String c in await privateCircles()) {
+        for (final CircleE2eeMember m in (await api.circleState(c)).members) {
+          names[m.userId] = m.name;
+        }
+      }
+      await service.syncLog(userNames: names, circleNames: <String, String>{for (final Circle c in circles) c.id: c.name});
+      await service.keyAuthority.sync(); // removed keys stop counting as senders
+      keyLogChecked.value++;
+    } catch (_) {
+      _logCheckedAt = last; // offline: the next open looks again
+    }
+  }
+
   /// Everything the foreground does when the app opens, resumes or regains the
   /// network: refresh circle modes, seal parked fixes, upload the queue, fire
   /// pending place transitions and catch up on every private circle.
@@ -1662,6 +1749,7 @@ class PrivateRuntime {
       }
     }
     await _autoApplyAll(privs);
+    unawaited(checkKeyLog(circles));
     for (final String id in privs) {
       try {
         await catchUp(id);

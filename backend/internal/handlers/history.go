@@ -162,19 +162,13 @@ func (s *Server) memberHistoryForViewer(ctx context.Context, viewerID, memberID 
 	if callerFamily != "" && callerFamily == targetFamily {
 		placesFamily = targetFamily
 	}
-	// A new circle member reads another member's history only from their own
-	// join time onward (their own history is never limited).
-	if viewerID != memberID {
-		floor, err := s.historyFloorIn(ctx, viewerID, shared)
-		if err != nil {
-			return historyOut{}, http.StatusInternalServerError, "failed to check sharing"
-		}
-		from = clampFrom(from, floor)
-		if !to.After(from) {
-			return historyOut{UserID: memberID, From: from, To: to, Trail: []trailPoint{}, Visits: []historyVisit{}}, http.StatusOK, ""
-		}
+	// Other people's history only from when both were in the circle on, and
+	// without the times they were not sharing (history_floor.go).
+	times, err := s.visibleTimesIn(ctx, viewerID, memberID, shared)
+	if err != nil {
+		return historyOut{}, http.StatusInternalServerError, "failed to check sharing"
 	}
-	out, err := s.buildMemberHistory(ctx, memberID, placesFamily, from, to)
+	out, err := s.buildMemberHistory(ctx, memberID, placesFamily, times, from, to)
 	if err != nil {
 		return historyOut{}, http.StatusInternalServerError, "failed to load history"
 	}
@@ -218,7 +212,12 @@ func (s *Server) AdminGetMemberHistory(w http.ResponseWriter, r *http.Request) {
 		writeE2EECode(w, http.StatusForbidden, "keeps_data_on_phone", "this member keeps their data on their phone")
 		return
 	}
-	out, err := s.buildMemberHistory(r.Context(), memberID, targetFamily, from, to)
+	times, err := s.unpausedTimes(r.Context(), claims.UserID, memberID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load history")
+		return
+	}
+	out, err := s.buildMemberHistory(r.Context(), memberID, targetFamily, times, from, to)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load history")
 		return
@@ -277,6 +276,9 @@ func parseRFC3339(s string) (time.Time, error) {
 }
 
 func (s *Server) userFamilyID(ctx context.Context, userID string) (string, bool, error) {
+	if !circles.ValidID(userID) {
+		return "", false, nil // no such user
+	}
 	var familyID *string
 	err := s.Pool.QueryRow(ctx, `SELECT family_id FROM users WHERE id = $1`, userID).Scan(&familyID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -291,7 +293,10 @@ func (s *Server) userFamilyID(ctx context.Context, userID string) (string, bool,
 	return *familyID, true, nil
 }
 
-func (s *Server) buildMemberHistory(ctx context.Context, userID, familyID string, from, to time.Time) (historyOut, error) {
+// buildMemberHistory builds the trail and visits from the points that lie in
+// times. Visits are worked out per window, so none reaches across a time the
+// reader may not see.
+func (s *Server) buildMemberHistory(ctx context.Context, userID, familyID string, times visibleTimes, from, to time.Time) (historyOut, error) {
 	out := historyOut{
 		UserID: userID,
 		From:   from,
@@ -300,7 +305,11 @@ func (s *Server) buildMemberHistory(ctx context.Context, userID, familyID string
 		Visits: []historyVisit{},
 	}
 
-	points, err := s.loadHistoryPoints(ctx, userID, from, to)
+	windows, err := s.windowsWithin(ctx, times, from, to)
+	if err != nil {
+		return out, err
+	}
+	points, err := s.loadHistoryPointsWithin(ctx, userID, times, from, to)
 	if err != nil {
 		return out, err
 	}
@@ -311,7 +320,14 @@ func (s *Server) buildMemberHistory(ctx context.Context, userID, familyID string
 
 	usable := filterUsablePoints(points)
 	out.Trail = downsampleTrail(usable, trailBucket, trailPointCap)
-	out.Visits = buildVisits(usable, places)
+	rest := usable // both are in time order
+	for _, win := range windows {
+		n := sort.Search(len(rest), func(i int) bool { return !rest[i].TS.Before(win.to) })
+		if n > 0 {
+			out.Visits = append(out.Visits, buildVisits(rest[:n:n], places)...)
+		}
+		rest = rest[n:]
+	}
 	return out, nil
 }
 
@@ -334,13 +350,20 @@ func filterUsablePoints(points []historyPoint) []historyPoint {
 }
 
 func (s *Server) loadHistoryPoints(ctx context.Context, userID string, from, to time.Time) ([]historyPoint, error) {
+	return s.loadHistoryPointsWithin(ctx, userID, allTimes, from, to)
+}
+
+// loadHistoryPointsWithin is loadHistoryPoints limited to times. One query,
+// however many intervals times has.
+func (s *Server) loadHistoryPointsWithin(ctx context.Context, userID string, times visibleTimes, from, to time.Time) ([]historyPoint, error) {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT ST_Y(l.geom), ST_X(l.geom), l.ts, COALESCE(l.motion_state, ''), COALESCE(l.accuracy_meters, 0), l.speed_mps, l.battery_pct
 		FROM locations l
 		JOIN devices d ON d.id = l.device_id
 		WHERE d.user_id = $1 AND l.ts >= $2 AND l.ts < $3
 		  AND (l.e2ee_circle_id IS NULL OR e2ee_member_server_ok(l.e2ee_circle_id, d.user_id))
-		ORDER BY l.ts`, userID, from, to)
+		  AND `+timesSQL("$4")+` @> l.ts
+		ORDER BY l.ts`, userID, from, to, string(times))
 	if err != nil {
 		return nil, err
 	}

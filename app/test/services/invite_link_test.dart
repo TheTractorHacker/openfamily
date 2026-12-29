@@ -41,6 +41,19 @@ void main() {
       }
     });
 
+    test('the inviter key is read from the fragment only', () {
+      final String fp = 'ab' * 32;
+      const String c = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+      const String app = 'openfamily://join?code=AB23CDEF&server=https%3A%2F%2Ffam.example.com';
+      expect(InviteLink.parse('$app&fp=$fp&c=$c')?.fingerprint, isNull);
+      expect(InviteLink.parse('$app&fp=$fp&c=$c')?.circleId, isNull);
+      expect(InviteLink.parse('https://fam.example.com/join/AB23CDEF?fp=$fp')?.fingerprint, isNull);
+      final InviteLink? l = InviteLink.parse('$app#fp=$fp&c=$c');
+      expect(l?.server, 'https://fam.example.com');
+      expect(l?.fingerprint, fp);
+      expect(l?.circleId, c);
+    });
+
     test('build round-trips through parse', () {
       final String link = InviteLink.build('https://fam.example.com/', 'ab23cdef')!;
       expect(link, 'https://fam.example.com/join/AB23CDEF');
@@ -56,11 +69,11 @@ void main() {
       PendingInvite.clear();
     });
 
-    test('sets the server when the app is not configured', () async {
+    test('never sets the server by itself when the app is not configured', () async {
       const InviteLink l =
           InviteLink(server: 'https://fam.example.com', code: 'AB23CDEF');
       expect(await PendingInvite.accept(l), isTrue);
-      expect(ServerConfig.instance.apiBaseUrl, 'https://fam.example.com');
+      expect(ServerConfig.instance.isConfigured, isFalse);
       expect(PendingInvite.code, 'AB23CDEF');
     });
 

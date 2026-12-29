@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/TheTractorHacker/openfamily/backend/internal/auth"
 	"github.com/TheTractorHacker/openfamily/backend/internal/compat"
 	"github.com/TheTractorHacker/openfamily/backend/internal/middleware"
 )
@@ -140,13 +141,22 @@ func (s *Server) GetCompat(w http.ResponseWriter, r *http.Request) {
 		v, ok = compat.Parse(r.URL.Query().Get("v"))
 	}
 	info := s.CompatPolicy(r.Context()).Describe(v, ok)
+	// The exact release is for signed-in callers only (also in /app/bootstrap and
+	// /version). No released app reads it from here, so it is simply left out
+	// otherwise; a missing or expired token never fails this public probe.
+	version := ""
+	if tok, found := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); found && s.TM != nil {
+		if _, err := s.TM.Parse(tok, auth.AccessToken); err == nil {
+			version = s.BuildVersion
+		}
+	}
 	// Additive: the server's own release and which app version each feature
 	// needs, so the app can explain "this needs 0.22" without hard-coding it.
 	writeJSON(w, http.StatusOK, struct {
 		compat.Info
 		ServerVersion string            `json:"server_version,omitempty"`
 		Features      map[string]string `json:"features"`
-	}{info, s.BuildVersion, compat.Features})
+	}{info, version, compat.Features})
 }
 
 // compatInfoFor is the same document for embedding in GET /config.

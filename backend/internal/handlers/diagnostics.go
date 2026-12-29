@@ -46,6 +46,9 @@ func (s *Server) ReportDeviceDiagnostics(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	id := chi.URLParam(r, "id")
+	if !knownIDShape(w, id, "device") {
+		return
+	}
 	if id == "" {
 		writeError(w, http.StatusBadRequest, "device id required")
 		return

@@ -8,7 +8,7 @@ import (
 )
 
 func TestCheckIPPolicy(t *testing.T) {
-	always := []string{"169.254.169.254", "169.254.1.1", "fe80::1", "0.0.0.0", "224.0.0.1", "100.100.100.200", "fd00:ec2::254"}
+	always := []string{"169.254.169.254", "169.254.1.1", "fe80::1", "0.0.0.0", "224.0.0.1", "100.100.100.200", "fd00:ec2::254", "fd20:ce::254"}
 	for _, ip := range always {
 		for _, allow := range []bool{false, true} {
 			if CheckIP(net.ParseIP(ip), allow) == nil {
@@ -177,11 +177,16 @@ func TestIPv6AllowlistTable(t *testing.T) {
 		{"100::1", false, false},        // discard prefix
 		{"64:ff9b:1::1", false, false},  // local-use NAT64 always refused
 		{"64:ff9b:1:a9fe:a9::", false, false},
-		{"fd00:ec2::254", false, false},   // AWS IPv6 metadata (inside ULA)
-		{"64:ff9b::8.8.8.8", false, true}, // NAT64 /96: transition, embedded public
-		{"2002:808:808::1", false, true},  // 6to4 around a public address
-		{"2001:0:808:808::1", false, true},
-		{"::8.8.8.8", false, true}, // IPv4-compatible
+		{"fd00:ec2::254", false, false},            // AWS IPv6 metadata (inside ULA)
+		{"64:ff9b::8.8.8.8", false, true},          // NAT64 /96: transition, embedded public
+		{"2002:808:808::1", false, true},           // 6to4 around a public address
+		{"2001:0:808:808::f7f7:f7f7", false, true}, // Teredo, public server and client
+		{"::8.8.8.8", false, true},                 // IPv4-compatible
+		{"168.63.129.16", false, false},            // Azure wire server
+		{"192.0.0.192", false, false},              // IETF protocol assignments
+		{"240.0.0.1", false, false},                // reserved
+		{"255.255.255.255", false, false},          // broadcast
+		{"64:ff9b::a83f:8110", false, false},       // NAT64 form of the wire server
 	} {
 		ip := net.ParseIP(r.addr)
 		if ip == nil {

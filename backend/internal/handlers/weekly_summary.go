@@ -90,12 +90,14 @@ func weeklyDue(now time.Time) (weekStart, due time.Time) {
 	return mon, mon.Add(weeklyDueOffset)
 }
 
-// weekStats computes stats for the given users in [from, to). floors[i] is the
-// moment from which ids[i]'s driving counts (see drivingScope); nil means no
-// limit for anyone.
-func (s *Server) weekStats(ctx context.Context, ids []string, floors []time.Time, from, to time.Time) (map[string]*weekStat, error) {
-	if floors == nil {
-		floors = make([]time.Time, len(ids))
+// weekStats computes stats for the given users in [from, to). times[i] is when
+// ids[i]'s driving counts for the reader (see drivingScope); nil means no limit
+// for anyone.
+func (s *Server) weekStats(ctx context.Context, ids, times []string, from, to time.Time) (map[string]*weekStat, error) {
+	if times == nil {
+		for range ids {
+			times = append(times, string(allTimes))
+		}
 	}
 	out := map[string]*weekStat{}
 	for _, id := range ids {
@@ -105,10 +107,10 @@ func (s *Server) weekStats(ctx context.Context, ids []string, floors []time.Time
 		SELECT t.user_id::text, count(*), COALESCE(sum(distance_m),0),
 		       COALESCE(sum(EXTRACT(EPOCH FROM (ended_at - started_at))),0), COALESCE(max(max_speed_mps),0)
 		FROM trips t
-		JOIN unnest($1::uuid[], $4::timestamptz[]) AS f(uid, since) ON f.uid = t.user_id
+		JOIN `+readTimesSQL("$1", "$4")+` f ON f.uid = t.user_id
 		WHERE t.user_id = ANY($1::uuid[]) AND mode = 'driving' AND started_at >= $2 AND started_at < $3
-		  AND started_at >= f.since
-		GROUP BY 1`, ids, from, to, floors)
+		  AND `+tripSeenSQL("f.times", "t.started_at", "t.ended_at")+`
+		GROUP BY 1`, ids, from, to, times)
 	if err != nil {
 		return nil, err
 	}
@@ -122,11 +124,11 @@ func (s *Server) weekStats(ctx context.Context, ids []string, floors []time.Time
 	rows.Close()
 	ev, err := s.Pool.Query(ctx, `
 		SELECT t.user_id::text, kind, count(*)
-		FROM trip_events_effective t
-		JOIN unnest($1::uuid[], $4::timestamptz[]) AS f(uid, since) ON f.uid = t.user_id
-		WHERE t.user_id = ANY($1::uuid[]) AND started_at >= $2 AND started_at < $3
-		  AND started_at >= f.since
-		GROUP BY 1, 2`, ids, from, to, floors)
+		FROM trip_events_effective t LEFT JOIN trips tr ON tr.id = t.trip_id
+		JOIN `+readTimesSQL("$1", "$4")+` f ON f.uid = t.user_id
+		WHERE t.user_id = ANY($1::uuid[]) AND t.started_at >= $2 AND t.started_at < $3
+		  AND `+eventSeenSQL+`
+		GROUP BY 1, 2`, ids, from, to, times)
 	if err != nil {
 		return nil, err
 	}
@@ -294,35 +296,38 @@ func (s *Server) summariseFamilyWeek(ctx context.Context, fam string, week, due 
 		return false, nil // another run got there first
 	}
 	if notify && s.Push != nil {
-		s.pushWeeklySummary(ctx, fam, ms)
+		s.pushWeeklySummary(ctx, fam, ms, week, due)
 		_, _ = s.Pool.Exec(ctx, `UPDATE weekly_summaries SET notified_at = now() WHERE family_id = $1 AND week_start = $2::date`, fam, week)
 	}
 	return true, nil
 }
 
-// pushWeeklySummary sends each family member the summary of the members they
-// may hear about.
-func (s *Server) pushWeeklySummary(ctx context.Context, fam string, ms []weekMember) {
-	// viewer -> subjects they may see (subject shares with them, not paused).
+// pushWeeklySummary sends each family member the summary of [from, to) for the
+// members they may hear about, counting only the drives they may see.
+func (s *Server) pushWeeklySummary(ctx context.Context, fam string, ms []weekMember, from, to time.Time) {
+	// viewer -> subjects they may see (subject shares with them, not paused)
+	// and through which circles.
 	rows, err := s.Pool.Query(ctx, `
-		SELECT DISTINCT v.user_id::text, sub.user_id::text
-		FROM circle_members sub
-		JOIN circle_members v ON v.circle_id = sub.circle_id
+		SELECT v.user_id::text, sub.user_id::text, array_agg(sub.circle_id::text)
+		FROM live_circle_members sub
+		JOIN live_circle_members v ON v.circle_id = sub.circle_id
 		JOIN users vu ON vu.id = v.user_id AND vu.family_id = $1
 		JOIN users su ON su.id = sub.user_id AND su.family_id = $1
-		WHERE sub.sharing_enabled AND NOT `+pausedExprSQL("sub.user_id"), fam)
+		WHERE sub.sharing_enabled AND NOT `+pausedExprSQL("sub.user_id")+`
+		GROUP BY 1, 2`, fam)
 	if err != nil {
 		slog.Warn("weekly summary: visibility", "err", err)
 		return
 	}
-	visible := map[string]map[string]bool{}
+	visible := map[string]map[string][]string{}
 	for rows.Next() {
 		var v, sub string
-		if rows.Scan(&v, &sub) == nil {
+		var through []string
+		if rows.Scan(&v, &sub, &through) == nil {
 			if visible[v] == nil {
-				visible[v] = map[string]bool{}
+				visible[v] = map[string][]string{}
 			}
-			visible[v][sub] = true
+			visible[v][sub] = through
 		}
 	}
 	rows.Close()
@@ -349,11 +354,31 @@ func (s *Server) pushWeeklySummary(ctx context.Context, fam string, ms []weekMem
 	pctx := withPushRoute(ctx, weeklyRouteKey)
 	dir := s.recipients(ctx)
 	for _, v := range viewers {
-		var sel []weekMember
-		for sub := range visible[v] {
-			if m, ok := byID[sub]; ok && !hidden[v][sub] {
-				sel = append(sel, m)
+		var ids, times []string
+		for sub, through := range visible[v] {
+			if _, ok := byID[sub]; !ok || hidden[v][sub] {
+				continue
 			}
+			seen, err := s.visibleTimesIn(ctx, v, sub, through)
+			if err != nil {
+				slog.Warn("weekly summary: visibility", "err", err)
+				continue
+			}
+			ids, times = append(ids, sub), append(times, string(seen))
+		}
+		if len(ids) == 0 {
+			continue
+		}
+		stats, err := s.weekStats(ctx, ids, times, from, to)
+		if err != nil {
+			slog.Warn("weekly summary: stats", "err", err)
+			continue
+		}
+		sel := make([]weekMember, 0, len(ids))
+		for _, id := range ids {
+			m := byID[id]
+			m.Current = *stats[id]
+			sel = append(sel, m)
 		}
 		rc := dir.For(v)
 		_, body, ok := weeklyPushText(sel, func(n string) string { return nameIf(rc.Show, n) }, rc.Units)
@@ -387,7 +412,7 @@ func (s *Server) WeeklySummary(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	per, _ := computeReportPeriod("week", "", now, offset)
 
-	ids, floors, ok := s.drivingScope(w, r, claims.UserID)
+	ids, times, ok := s.drivingScope(w, r, claims.UserID)
 	if !ok {
 		return
 	}
@@ -406,10 +431,10 @@ func (s *Server) WeeklySummary(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	nameRows.Close()
-	cur, err := s.weekStats(r.Context(), ids, floors, per.start, per.end)
+	cur, err := s.weekStats(r.Context(), ids, times, per.start, per.end)
 	if err == nil {
 		var prev map[string]*weekStat
-		prev, err = s.weekStats(r.Context(), ids, floors, per.prevStart, per.prevEnd)
+		prev, err = s.weekStats(r.Context(), ids, times, per.prevStart, per.prevEnd)
 		for i := range ms {
 			if err != nil {
 				break

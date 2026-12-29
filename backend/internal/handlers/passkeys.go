@@ -263,13 +263,7 @@ func (s *Server) PasskeyRegisterFinish(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to store passkey")
 		return
 	}
-	name := strings.TrimSpace(r.URL.Query().Get("name"))
-	if name == "" {
-		name = "Passkey"
-	}
-	if len(name) > 60 {
-		name = name[:60]
-	}
+	name := passkeyName(r.URL.Query().Get("name"))
 	var id string
 	err = s.Pool.QueryRow(r.Context(), `
 		INSERT INTO passkey_credentials (user_id, credential_id, credential, name)
@@ -283,7 +277,22 @@ func (s *Server) PasskeyRegisterFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logAudit(r.Context(), claims.UserID, claims.FamilyID, "auth.passkey_added", "passkey added", clientIP(r))
+	s.notifyAccount(r.Context(), claims.UserID, "Passkey added",
+		"A new passkey can now sign in to your account. If this was not you, remove it and change your password.")
 	writeJSON(w, http.StatusCreated, map[string]any{"id": id, "name": name})
+}
+
+// passkeyName trims a name to 60 bytes without cutting a character in half (the
+// database refuses that).
+func passkeyName(raw string) string {
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return "Passkey"
+	}
+	if len(name) > 60 {
+		name = strings.ToValidUTF8(name[:60], "")
+	}
+	return name
 }
 
 // PasskeyLoginBegin starts a discoverable (usernameless) sign-in.
@@ -357,10 +366,13 @@ func (s *Server) PasskeyLoginFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The passkey is looked up again with the token version: a password reset
+	// removes passkeys, and one that ran during the check above must win.
 	var user models.User
 	err = s.Pool.QueryRow(r.Context(), `
 		SELECT id, family_id, email, name, role, totp_enabled, token_version, created_at, updated_at
-		FROM users WHERE id = $1`, pu.id,
+		FROM users WHERE id = $1
+		  AND EXISTS (SELECT 1 FROM passkey_credentials WHERE credential_id = $2 AND user_id = $1)`, pu.id, cred.ID,
 	).Scan(&user.ID, &user.FamilyID, &user.Email, &user.Name, &user.Role,
 		&user.TOTPEnabled, &user.TokenVersion, &user.CreatedAt, &user.UpdatedAt)
 	if err != nil {

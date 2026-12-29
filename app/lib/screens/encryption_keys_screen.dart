@@ -66,6 +66,12 @@ class _EncryptionKeysScreenState extends State<EncryptionKeysScreen> {
     _load();
   }
 
+  /// Findings about one moment: they stay until the person puts them away. The others show a state and go when it ends.
+  static const Set<AlarmKind> _dismissible = <AlarmKind>{
+    AlarmKind.userReset, AlarmKind.epochByUnverified, AlarmKind.ownerApproved, AlarmKind.ownerApprovalPolicy,
+    AlarmKind.invalidSelfApproval, AlarmKind.circleKeyRefused, AlarmKind.senderKeyRefused, AlarmKind.ownKeysReset, AlarmKind.logProblem,
+  };
+
   /// Set when this phone's own key cannot be used (the screen then offers the repair).
   LocalKeyProblem? _keyProblem;
 
@@ -119,7 +125,7 @@ class _EncryptionKeysScreenState extends State<EncryptionKeysScreen> {
       List<E2eeAlarm> alarms = <E2eeAlarm>[];
       if (rec != null) {
         final LogSync ls = await _svc.syncLog(userNames: userNames, circleNames: circleNames);
-        alarms = ls.alarms;
+        alarms = await _withKept(ls.alarms);
         for (final _CircleRow r in rows) {
           final CircleE2eeState? st = r.state;
           if (st == null) continue;
@@ -218,6 +224,19 @@ class _EncryptionKeysScreenState extends State<EncryptionKeysScreen> {
     }
   }
 
+  /// [now] plus what was found earlier in the background; from here on the person has seen them.
+  Future<List<E2eeAlarm>> _withKept(List<E2eeAlarm> now) async {
+    final Set<String> ids = <String>{for (final E2eeAlarm a in now) a.id};
+    final List<E2eeAlarm> all = <E2eeAlarm>[...now, for (final E2eeAlarm a in await _svc.trust.keptAlarms()) if (ids.add(a.id)) a];
+    await _svc.trust.markAlarmsSeen();
+    return all;
+  }
+
+  Future<void> _dismissAlarm(E2eeAlarm a) async {
+    await _svc.trust.dropAlarm(a.id);
+    if (mounted) setState(() => _alarms = _alarms.where((E2eeAlarm x) => x.id != a.id).toList());
+  }
+
   Future<void> _checkPendingInviter(String circleId) async {
     final String? fp = await _svc.trust.pendingInviter();
     if (fp == null) return;
@@ -303,7 +322,8 @@ class _EncryptionKeysScreenState extends State<EncryptionKeysScreen> {
     final LocalIdentity? id = _id;
     final bool ready = id != null && _myRecord != null;
     return <Widget>[
-      for (final E2eeAlarm a in _alarms) AlarmBanner(alarm: a, margin: 0),
+      for (final E2eeAlarm a in _alarms)
+        AlarmBanner(alarm: a, margin: 0, onDismiss: _dismissible.contains(a.kind) || (a.kind == AlarmKind.verifiedKeyChanged && a.seq != null) ? () => _dismissAlarm(a) : null),
       if (ready) _statusCard() else _setupCard(id),
       if (ready) ...<Widget>[
         ...circleSection('Recovery and devices'),

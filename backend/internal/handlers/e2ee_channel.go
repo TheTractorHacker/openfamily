@@ -97,7 +97,7 @@ type e2eeBatchReq struct {
 
 type e2eeItemResult struct {
 	Seq    int64  `json:"seq"`
-	Status string `json:"status"` // stored | duplicate | rejected
+	Status string `json:"status"` // stored | duplicate | conflict | rejected
 	ID     int64  `json:"id,omitempty"`
 	Error  string `json:"error,omitempty"`
 }
@@ -438,6 +438,7 @@ func (s *Server) E2EEPostBatch(w http.ResponseWriter, r *http.Request) {
 	var stored []e2eeItemOut
 	var wake bool
 	placeCount := -1
+	conflicts := 0
 	for _, it := range req.Items {
 		ct, line, code := checkE2EEItemLine(it, ic, laneServer, catchingUp, devLanes2)
 		if code != "" {
@@ -479,7 +480,22 @@ func (s *Server) E2EEPostBatch(w http.ResponseWriter, r *http.Request) {
 			ON CONFLICT (circle_id, device_id, seq) DO NOTHING
 			RETURNING id`, m.CircleID, req.DeviceID, it.Seq, it.Purpose, it.Epoch, it.SizeBucket, ct, coarse, expires, line.String()).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
-			results = append(results, e2eeItemResult{Seq: it.Seq, Status: "duplicate"})
+			// "duplicate" is a promise that the relay holds THIS item, so it is only given for the same bytes (a
+			// retry after a lost answer). Another item under the number is a "conflict": the stored one is kept
+			// and the phone sends its item again under a new number.
+			var same bool
+			if err := tx.QueryRow(ctx, `SELECT ciphertext = $4 AND purpose = $5 AND epoch = $6 AND key_line = $7
+				FROM e2ee_items WHERE circle_id = $1 AND device_id = $2 AND seq = $3`,
+				m.CircleID, req.DeviceID, it.Seq, ct, it.Purpose, it.Epoch, line.String()).Scan(&same); err != nil {
+				writeError(w, http.StatusInternalServerError, "failed to store items")
+				return
+			}
+			status := "duplicate"
+			if !same {
+				status = "conflict"
+				conflicts++
+			}
+			results = append(results, e2eeItemResult{Seq: it.Seq, Status: status})
 			continue
 		}
 		if err != nil {
@@ -509,6 +525,10 @@ func (s *Server) E2EEPostBatch(w http.ResponseWriter, r *http.Request) {
 	// sends nothing (the answer reaches only the phone, which drops the item).
 	if rej := rejectedCodes(results); len(rej) > 0 {
 		slog.Warn("e2ee items rejected", "user", short8(uid), "device", short8(req.DeviceID), "stored", len(stored), "rejected", rej)
+	}
+
+	if conflicts > 0 {
+		slog.Warn("e2ee item numbers already used by other items", "user", short8(uid), "device", short8(req.DeviceID), "count", conflicts)
 	}
 
 	if len(stored) > 0 {
@@ -664,21 +684,37 @@ func (s *Server) E2EEListItems(w http.ResponseWriter, r *http.Request) {
 	}
 	// A server-kind key reads the server line only (metadata minimisation; it can
 	// open nothing else), except in a legacy circle where it still holds CK.
-	if pullDev != "" && !legacy {
+	serverPull := false
+	if pullDev != "" {
 		var pk string
 		if s.Pool.QueryRow(ctx, `SELECT kind FROM device_keys WHERE device_id = $1`, pullDev).Scan(&pk) == nil && pk == "server" {
-			lineFilter = "server"
+			serverPull = true
+			if !legacy {
+				lineFilter = "server"
+			}
 		}
 	}
 	rows, err := s.Pool.Query(ctx, `
 		SELECT id, device_id::text, seq, purpose, epoch, size_bucket, ciphertext, received_at, key_line
-		FROM e2ee_items
+		FROM e2ee_items i
 		WHERE circle_id = $1 AND id > $2
 		  AND (expires_at IS NULL OR expires_at > now())
 		  AND (cardinality($3::text[]) = 0 OR purpose = ANY($3))
 		  AND ($4 = '' OR device_id::text = $4)
 		  AND ($6 = 'all' OR key_line = $6)
-		ORDER BY id LIMIT $5`, m.CircleID, after, purposes, devFilter, limit+1, lineFilter)
+		  -- A member receives what was sent since they joined (received_at is stored
+		  -- to the minute). Older items only: places, their own, each phone's last
+		  -- position, and a day of check-ins, because an SOS travels as one. A server
+		  -- device ($8) works for the whole circle.
+		  AND (received_at >= date_trunc('minute', $7::timestamptz)
+		       OR purpose = 'place'
+		       OR (purpose <> 'chat' AND ($8
+		           OR (purpose = 'checkin' AND received_at > now() - interval '24 hours')
+		           OR device_id IN (SELECT k.device_id FROM device_keys k WHERE k.user_id = $9)
+		           OR (purpose = 'fix' AND NOT EXISTS (
+		               SELECT 1 FROM e2ee_items n WHERE n.circle_id = i.circle_id AND n.device_id = i.device_id
+		                 AND n.purpose = 'fix' AND n.key_line = i.key_line AND n.seq > i.seq)))))
+		ORDER BY id LIMIT $5`, m.CircleID, after, purposes, devFilter, limit+1, lineFilter, m.JoinedAt, serverPull, uid)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load items")
 		return

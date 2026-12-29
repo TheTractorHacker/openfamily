@@ -88,6 +88,7 @@ func (s *Server) redeemInviteCode(ctx context.Context, tx pgx.Tx, code string, c
 		SELECT id, family_id, COALESCE(circle_id, family_id)::text, role, max_uses, uses, expires_at
 		FROM invite_codes ic WHERE code = $1
 		  AND EXISTS (SELECT 1 FROM circles c WHERE c.id = COALESCE(ic.circle_id, ic.family_id) AND `+circleLiveSQL+`)
+		  AND `+inviteCreatorOKSQL+`
 		FOR UPDATE`, code,
 	).Scan(&id, &familyID, &circleID, &role, &maxUses, &uses, &expiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -111,6 +112,32 @@ func (s *Server) redeemInviteCode(ctx context.Context, tx pgx.Tx, code string, c
 		return nil, "", "", err
 	}
 	return familyID, circleID, role, nil
+}
+
+// inviteCreatorOKSQL is true for an invite (alias ic) whose creator could still
+// make it: an admin of its circle, or a platform administrator.
+const inviteCreatorOKSQL = `EXISTS (SELECT 1 FROM users iu WHERE iu.id = ic.created_by AND (iu.platform_admin
+	OR EXISTS (SELECT 1 FROM circle_members im WHERE im.user_id = iu.id AND im.role = 'admin'
+	           AND im.circle_id = COALESCE(ic.circle_id, ic.family_id))))`
+
+// lockInviteRights makes a redemption wait for a removal or demotion of the
+// invite's creator that is under way, and the other way round, so that
+// inviteCreatorOKSQL is true or false for the whole transaction. Call it first in
+// the transaction: family, circle, then membership is the order in which
+// membership changes lock. The circle lock lets one redemption through at a time:
+// adding a member locks the circle anyway (e2ee_member_lanes_guard), and a shared
+// lock here would make people who join at the same moment block each other.
+func lockInviteRights(ctx context.Context, tx pgx.Tx, code string) error {
+	for _, q := range []string{
+		`SELECT 1 FROM families WHERE id = (SELECT COALESCE(circle_id, family_id) FROM invite_codes WHERE code = $1) FOR KEY SHARE`,
+		`SELECT 1 FROM circles WHERE id = (SELECT COALESCE(circle_id, family_id) FROM invite_codes WHERE code = $1) FOR NO KEY UPDATE`,
+		`SELECT 1 FROM circle_members WHERE (circle_id, user_id) = (SELECT COALESCE(circle_id, family_id), created_by FROM invite_codes WHERE code = $1) FOR SHARE`,
+	} {
+		if _, err := tx.Exec(ctx, q, code); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // insertInviteCode generates a unique code and inserts it within tx, returning
@@ -274,6 +301,10 @@ func (s *Server) JoinFamily(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 
+	if err := lockInviteRights(r.Context(), tx, normalizeCode(code)); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to validate invite code")
+		return
+	}
 	var existingFamily *string
 	if err := tx.QueryRow(r.Context(), `SELECT family_id FROM users WHERE id = $1 FOR UPDATE`, claims.UserID).Scan(&existingFamily); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load user")
@@ -357,6 +388,9 @@ func (s *Server) AdminCreateInvite(w http.ResponseWriter, r *http.Request) {
 	// Verify the family exists before inserting (FK would also catch this, but
 	// a clear 404 is friendlier than a 500).
 	var exists bool
+	if !knownIDShape(w, req.FamilyID, "family") {
+		return
+	}
 	if err := s.Pool.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM families WHERE id = $1)`, req.FamilyID).Scan(&exists); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to verify family")
 		return

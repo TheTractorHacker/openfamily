@@ -15,7 +15,8 @@ alerts:
    state before it fires, the pair is dropped, otherwise it fires once the window
    elapses (reconcile runs every 60 s).
 
-Who hears about it follows the place. A family-wide place alerts the family only.
+Who hears about it follows the place. A family-wide place alerts the family only,
+and only relatives the person was sharing their location with at that moment (not paused).
 A place shared with one circle alerts that circle, whoever made the place: both
 people must be in it, and the person who arrives or leaves must be sharing their
 location there and not be paused. When a place moves to another circle (or becomes

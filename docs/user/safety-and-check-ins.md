@@ -26,7 +26,19 @@ it works even while you have paused sharing.
 ## Pause sharing
 
 Need a break? Pause sharing for an hour, until tomorrow morning or a custom time.
-Others see "Paused", not your position. The pause ends by itself. Your phone
-keeps your own history; SOS always shares.
+Others see "Paused", not your position. The pause ends by itself. SOS always
+shares.
+
+**The pause stays private afterwards.** Your phone keeps your own history, but
+nobody else can look up the route, trips or drives from the paused time later. A
+trip that was only partly paused is hidden from them as a whole. Turning off
+**Share my location** in one circle works the same way for that circle: people
+who also see you through another circle still can. When you resume, others see
+your last known position again, as on any other day.
+
+This works for pauses made after your server got this feature. It did not write
+down when earlier pauses happened, so it cannot hide those; you can erase older
+history in the app. In a Private circle your phone, not the server, holds the
+history.
 
 More: [Safety alerts](../safety.md), [Check-ins and temporary sharing](../checkin-sharing.md).

@@ -5,6 +5,7 @@ import 'package:openfamily/services/attention_service.dart';
 import 'package:openfamily/services/delivery_status.dart';
 import 'package:openfamily/services/diagnostics/diag_model.dart';
 import 'package:openfamily/services/e2ee/e2ee_models.dart' show ServerJoinInfo;
+import 'package:openfamily/services/e2ee/e2ee_trust.dart' show AlarmKind, E2eeAlarm;
 import 'package:openfamily/services/offline/server_reachability.dart';
 import 'package:openfamily/widgets/server_prompts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -207,6 +208,15 @@ void main() {
       expect(kinds(), containsAll(<AttentionKind>[AttentionKind.phoneProblem, AttentionKind.keyUnreadable]));
       expect(s.value.where((AttentionItem i) => i.kind == AttentionKind.phoneProblem).map((AttentionItem i) => i.id), <String>['diag:location_service']);
       expect(s.worst, AttentionSeverity.critical);
+    });
+
+    test('a warning of the key log check is shown until it is opened', () {
+      s.debugSet(keyAlarms: const <E2eeAlarm>[E2eeAlarm(AlarmKind.circleKeyRefused, 'A new circle key was not accepted', 'Details', circleId: 'a')]);
+      expect(kinds(), <AttentionKind>[AttentionKind.keyAlarm]);
+      expect(s.worst, AttentionSeverity.critical);
+      expect(s.value.single.title, 'A new circle key was not accepted.');
+      s.keyAlarmsOpened();
+      expect(s.value, isEmpty);
     });
 
     test('passing checks and checks outside the list add nothing', () {

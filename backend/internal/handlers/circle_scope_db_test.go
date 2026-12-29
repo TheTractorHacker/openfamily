@@ -508,7 +508,8 @@ func TestWeeklySummaryJoinTimeFloor(t *testing.T) {
 	e.exec(`UPDATE circle_members SET joined_at = $3 WHERE circle_id = $1 AND user_id = $2`, c1, e.ids["A"], joined)
 	all, late := driveCount{2, 1, 2, 1}, driveCount{1, 0, 1, 0}
 	e.wantCounts("newcomer", e.weekly("A", "?circle_id="+c1), map[string]driveCount{"UserA": all, "UserB": late})
-	e.wantCounts("long-standing member", e.weekly("B", "?circle_id="+c1), map[string]driveCount{"UserA": all, "UserB": all})
+	// The later of the two join times counts, so the newcomer's own past stays closed too.
+	e.wantCounts("long-standing member", e.weekly("B", "?circle_id="+c1), map[string]driveCount{"UserA": late, "UserB": all})
 	e.mustCode("C", "GET", "/trips/weekly-summary?circle_id="+c1, nil, 404)
 }
 
@@ -581,5 +582,49 @@ func TestDrivingWithoutCircleIDNeedsACircle(t *testing.T) {
 	e := drivingEnv(t)
 	for _, path := range []string{"/trips/report", "/trips/weekly-summary"} {
 		e.mustCode("D", "GET", path, nil, 404)
+	}
+}
+
+// Events and the drive totals leave out what the member did not share then.
+func TestHALeavesOutPausesAndFinishedAlarmPositions(t *testing.T) {
+	e := newHAEnv(t)
+	c1 := e.createCircle("A", "HA gaps", "B")
+	tok, _ := e.mint("A", []string{c1}, "events", "presence", "driving", "location")
+	now := time.Now().UTC().Truncate(time.Second)
+	e.exec(`INSERT INTO sharing_gaps (user_id, started_at, ended_at) VALUES ($1,$2,$3)`, e.ids["B"], now.Add(-3*time.Hour), now.Add(-2*time.Hour))
+	after := e.head()
+	for _, at := range []time.Time{now.Add(-150 * time.Minute), now.Add(-time.Hour)} { // during the pause, after it
+		e.driveAt("B", at)
+		var id string
+		e.scan(&id, `SELECT id::text FROM trips WHERE user_id = $1 AND started_at = $2`, e.ids["B"], at)
+		e.srv.haInsertEvent(context.Background(), "trip_start", e.ids["B"], "trip_start:"+id, id, "", "", at, nil)
+		e.srv.haInsertEvent(context.Background(), "trip_end", e.ids["B"], "trip_end:"+id, id, "", "", at.Add(10*time.Minute), map[string]any{"duration_s": 600})
+	}
+	// Began before the pause, ended in it: neither half is told.
+	straddle := now.Add(-3*time.Hour - 5*time.Minute)
+	e.driveAt("B", straddle)
+	var id string
+	e.scan(&id, `SELECT id::text FROM trips WHERE user_id = $1 AND started_at = $2`, e.ids["B"], straddle)
+	e.srv.haInsertEvent(context.Background(), "trip_start", e.ids["B"], "trip_start:"+id, id, "", "", straddle, nil)
+	if evs := e.eventsOf(tok, after, "B"); len(evs) != 2 {
+		t.Errorf("drive events: %v", evs)
+	}
+	_, _, raw := e.get(tok, "/integrations/ha/v1/members")
+	if !strings.Contains(raw, `"drives_24h":1`) {
+		t.Errorf("drive totals: %s", raw)
+	}
+
+	after = e.head()
+	e.sos("B", nil, "active", time.Minute)
+	e.sos("B", nil, "resolved", 150*time.Minute) // an SOS shares also during a pause
+	evs := e.eventsOf(tok, after, "B")
+	if len(evs) != 2 {
+		t.Fatalf("SOS events: %v", evs)
+	}
+	if loc := evs[0]["location"].(map[string]any); loc["lat"] != 44.4444 {
+		t.Errorf("active SOS: %v", loc)
+	}
+	if loc := evs[1]["location"].(map[string]any); loc["lat"] != nil || loc["reason"] != "resolved" {
+		t.Errorf("finished SOS: %v", loc)
 	}
 }

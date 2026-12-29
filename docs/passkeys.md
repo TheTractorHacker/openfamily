@@ -36,8 +36,11 @@ host and are not configured yet.
   increase (cloned authenticator) is refused and audited.
 - Attestation is not requested ("none"); we need possession, not device
   provenance.
-- Recovery is unchanged: the password and admin/family reset codes keep working,
-  and any passkey can be removed from a signed-in session. Max 10 per account.
+- The password and reset codes keep working for recovery. A password set with a
+  reset code, or by an administrator for somebody else, removes the account's
+  passkeys: add them again after signing in. An ordinary password change keeps
+  them; any passkey can be removed from a signed-in session. Max 10 per account.
+- The account's devices are notified when a passkey is added.
 - Credentials are deleted with the account (`ON DELETE CASCADE`).
 
 ## Status

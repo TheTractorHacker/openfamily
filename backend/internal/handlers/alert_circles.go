@@ -12,13 +12,15 @@ import (
 //
 // Authorization rule for reading and acknowledging an alert (alertVisibleSQL):
 //   - the sender, always;
-//   - a member of the alert's legacy family (unchanged behaviour);
+//   - a member of the alert's legacy family, while the sender is still in it or
+//     shares a circle with them. After the sender left, only an SOS or other
+//     alert that is still active stays, for a day: help must not be cut off;
 //   - for sos/help/check_in only: someone who CURRENTLY shares a live circle
 //     with the sender. Leaving or being removed from the circle, or the circle
 //     ending or expiring, ends access at once. History is limited to alerts
 //     raised after both of them were in that circle, except an alert that is
 //     still active, which anyone now in the circle can see and answer.
-// Coordinates are shown to a viewer only through a circle in which the server
+// Coordinates are shown only while the alert is active, and only through a circle in which the server
 // may hold the sender's plaintext (alertCoordsVisibleSQL): a private
 // (end-to-end encrypted) circle never sees a server-side position.
 
@@ -102,7 +104,11 @@ func circleIDsWhere(cs []alertCircle, plaintext bool) []string {
 // expression of type uuid (e.g. "$4::uuid").
 func alertVisibleSQL(a, viewer string) string {
 	return strings.NewReplacer("{a}", a, "{v}", viewer).Replace(`({a}.user_id = {v}
-		OR ({a}.family_id IS NOT NULL AND {a}.family_id = (SELECT vu.family_id FROM users vu WHERE vu.id = {v}))
+		OR ({a}.family_id IS NOT NULL AND {a}.family_id = (SELECT vu.family_id FROM users vu WHERE vu.id = {v})
+			AND (({a}.status = 'active' AND {a}.created_at > now() - interval '24 hours')
+				OR {a}.family_id = (SELECT su.family_id FROM users su WHERE su.id = {a}.user_id)
+				OR EXISTS (SELECT 1 FROM live_circle_members sm JOIN live_circle_members vm ON vm.circle_id = sm.circle_id
+					WHERE sm.user_id = {a}.user_id AND vm.user_id = {v})))
 		OR ({a}.type IN ` + alertSafetyTypesSQL + ` AND EXISTS (
 			SELECT 1 FROM live_circle_members sm
 			JOIN live_circle_members vm ON vm.circle_id = sm.circle_id
@@ -111,15 +117,16 @@ func alertVisibleSQL(a, viewer string) string {
 }
 
 // alertCoordsVisibleSQL is the predicate "viewer may see alert a's stored
-// coordinates": the sender, or someone reached through a circle (or the legacy
-// family) in which the server may hold the sender's plaintext.
+// coordinates": the sender, or, while the alert is active, someone reached
+// through a circle (or the legacy family) in which the server may hold the
+// sender's plaintext. Use it together with alertVisibleSQL.
 func alertCoordsVisibleSQL(a, viewer string) string {
 	return strings.NewReplacer("{a}", a, "{v}", viewer).Replace(`({a}.user_id = {v}
-		OR EXISTS (
+		OR ({a}.status = 'active' AND (EXISTS (
 			SELECT 1 FROM live_circle_members sm
 			JOIN live_circle_members vm ON vm.circle_id = sm.circle_id
 			WHERE sm.user_id = {a}.user_id AND vm.user_id = {v}
 			  AND e2ee_member_plaintext_ok(sm.circle_id, {a}.user_id))
 		OR ({a}.family_id IS NOT NULL AND {a}.family_id = (SELECT vu.family_id FROM users vu WHERE vu.id = {v})
-			AND e2ee_member_plaintext_ok({a}.family_id, {a}.user_id)))`)
+			AND e2ee_member_plaintext_ok({a}.family_id, {a}.user_id)))))`)
 }

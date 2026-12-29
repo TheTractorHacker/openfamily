@@ -111,6 +111,9 @@ func (s *Server) RequestMemberLocation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	targetID := strings.TrimSpace(chi.URLParam(r, "id"))
+	if !knownIDShape(w, targetID, "family member") {
+		return
+	}
 	if targetID == "" {
 		writeError(w, http.StatusBadRequest, "member id required")
 		return
@@ -130,6 +133,29 @@ func (s *Server) RequestMemberLocation(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to verify family member")
 		return
+	}
+	if isFamilyMember && targetID != claims.UserID {
+		// Relatives follow the same sharing rule, except while the person has an
+		// open call for help: that always shares. The mode of the circle does not
+		// matter here: a Private circle's phone answers with a sealed position.
+		var sharing bool
+		if err := s.Pool.QueryRow(r.Context(), `
+			SELECT (EXISTS (
+				SELECT 1 FROM live_circle_members v
+				JOIN live_circle_members m ON m.circle_id = v.circle_id
+				WHERE v.user_id = $1 AND m.user_id = $2 AND m.sharing_enabled
+			) AND NOT `+pausedExprSQL("$2::uuid")+`)
+			OR EXISTS (
+				SELECT 1 FROM alerts a
+				WHERE a.user_id = $2 AND a.type IN ('sos', 'help') AND a.status = 'active'
+				  AND a.created_at > now() - interval '24 hours')`, claims.UserID, targetID).Scan(&sharing); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to verify family member")
+			return
+		}
+		if !sharing {
+			writeError(w, http.StatusNotFound, "this person is not sharing their location right now")
+			return
+		}
 	}
 	if !isFamilyMember {
 		// People in circles made in the app have no legacy family: anyone the

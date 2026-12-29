@@ -217,5 +217,25 @@ void main() {
       expect(find.text('Reset your encryption keys?'), findsOneWidget);
       expect(find.textContaining('removes the key your Orbitly server uses'), findsOneWidget);
     });
+
+    testWidgets('the reset asks for the password, and Cancel leaves the keys as they are', (WidgetTester tester) async {
+      final E2eeService fresh = phone(uA);
+      final List<String> before = <String>[for (final DeviceKey k in server.keys[uA]!) if (k.isActive) k.deviceId];
+      await tester.pumpWidget(MaterialApp(home: LinkDeviceScreen(service: fresh)));
+      await tester.tap(find.text('No other phone?'));
+      await tester.pumpAndSettle();
+      final Finder reset = find.text('Reset my keys');
+      await tester.ensureVisible(reset);
+      await tester.pumpAndSettle();
+      await tester.tap(reset);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reset keys'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('owner-stepup-password')), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('owner-stepup-password')), findsNothing);
+      expect(<String>[for (final DeviceKey k in server.keys[uA]!) if (k.isActive) k.deviceId], before);
+    });
   });
 }

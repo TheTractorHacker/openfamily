@@ -73,7 +73,8 @@ func (s *Server) E2EEPostBlob(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
 }
 
-// E2EEGetBlob serves an encrypted attachment to a circle member.
+// E2EEGetBlob serves an encrypted attachment to a circle member who was in the
+// circle when it was sent (stored to the minute).
 // GET /circles/{id}/e2ee/blobs/{blobId}
 func (s *Server) E2EEGetBlob(w http.ResponseWriter, r *http.Request) {
 	_, m, ok := s.requireCircleMember(w, r)
@@ -87,7 +88,8 @@ func (s *Server) E2EEGetBlob(w http.ResponseWriter, r *http.Request) {
 	}
 	var data []byte
 	err := s.Pool.QueryRow(r.Context(), `
-		SELECT data FROM e2ee_blobs WHERE id = $1 AND circle_id = $2 AND expires_at > now()`, id, m.CircleID).Scan(&data)
+		SELECT data FROM e2ee_blobs WHERE id = $1 AND circle_id = $2 AND expires_at > now()
+		  AND created_at >= date_trunc('minute', $3::timestamptz)`, id, m.CircleID, m.JoinedAt).Scan(&data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "attachment not found")
 		return

@@ -61,6 +61,11 @@ func (s *Server) Register(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "email, password, and name are required")
 		return
 	}
+	// The sign-up form (join_page.go) calls this without the router's own check.
+	if strings.ContainsRune(req.Email, 0) || strings.ContainsRune(req.Name, 0) {
+		writeError(w, http.StatusBadRequest, "invalid character in email or name")
+		return
+	}
 	if len(req.Password) < 8 {
 		writeError(w, http.StatusBadRequest, "password must be at least 8 characters")
 		return
@@ -88,6 +93,12 @@ func (s *Server) Register(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 
+	if req.InviteCode != "" {
+		if err := lockInviteRights(r.Context(), tx, normalizeCode(req.InviteCode)); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to validate invite code")
+			return
+		}
+	}
 	// Resolve the family and role for the new user.
 	var familyID *string
 	var joinCircleID string // a code for an app-made circle: the new account joins it below
@@ -118,9 +129,11 @@ func (s *Server) Register(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var user models.User
+	// A child account that starts its life in a family is managed by that family
+	// (see familyResetRight).
 	err = tx.QueryRow(r.Context(), `
-		INSERT INTO users (email, name, password_hash, family_id, role)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO users (email, name, password_hash, family_id, role, managed_by_family_id)
+		VALUES ($1, $2, $3, $4::uuid, $5::text, CASE WHEN $5::text = 'child' THEN $4::uuid END)
 		RETURNING id, family_id, email, name, role, totp_enabled, created_at, updated_at`,
 		req.Email, req.Name, hash, familyID, role,
 	).Scan(&user.ID, &user.FamilyID, &user.Email, &user.Name, &user.Role, &user.TOTPEnabled, &user.CreatedAt, &user.UpdatedAt)
@@ -175,12 +188,14 @@ func (s *Server) Login(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
 	emailKey := authEmailKey(req.Email, clientIP(r))
-	if s.loginBlocked(w, emailKey) {
+	attempt, ok := s.beginLogin(w, emailKey)
+	if !ok {
 		return
 	}
+	defer attempt.done()
 
-	if len(req.Password) > auth.MaxPasswordLength {
-		// Never feed oversized input to Argon2.
+	if len(req.Password) > auth.MaxPasswordLength || strings.ContainsRune(req.Email, 0) {
+		// Never feed oversized input to Argon2; no account has a NUL in its email.
 		writeError(w, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
@@ -195,7 +210,7 @@ func (s *Server) Login(w http.ResponseWriter, r *http.Request) {
 		// Avoid leaking which emails exist: same HTTP body and audit text,
 		// and the same Argon2 cost as a real account (BSEC-012).
 		burnPasswordCheck(req.Password)
-		s.loginFailed(emailKey)
+		attempt.wrong()
 		s.logAudit(r.Context(), "", "", "auth.login_failed", "login failed", clientIP(r))
 		writeError(w, http.StatusUnauthorized, "invalid credentials")
 		return
@@ -205,9 +220,9 @@ func (s *Server) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ok, err := auth.VerifyPassword(req.Password, user.PasswordHash)
+	ok, err = auth.VerifyPassword(req.Password, user.PasswordHash)
 	if err != nil || !ok {
-		s.loginFailed(emailKey)
+		attempt.wrong()
 		s.logAudit(r.Context(), user.ID, "", "auth.login_failed", "login failed", clientIP(r))
 		writeError(w, http.StatusUnauthorized, "invalid credentials")
 		return
@@ -215,8 +230,12 @@ func (s *Server) Login(w http.ResponseWriter, r *http.Request) {
 
 	if user.TOTPEnabled {
 		// A 6-digit TOTP code (each time step usable once) or a recovery code.
-		if req.TOTPCode == "" || !s.verifySecondFactor(r.Context(), user.ID, user.TOTPSecret, req.TOTPCode) {
-			s.loginFailed(emailKey)
+		good, answered := s.loginSecondFactor(w, r, user.ID, user.TOTPSecret, req.TOTPCode)
+		if answered {
+			return
+		}
+		if !good {
+			attempt.wrong()
 			s.logAudit(r.Context(), user.ID, "", "auth.login_failed", "login failed", clientIP(r))
 			writeError(w, http.StatusUnauthorized, "invalid totp code")
 			return
@@ -480,7 +499,8 @@ func decoyRegistration(email, name string, familyID *string, role models.Role) m
 	b[6] = b[6]&0x0f | 0x40 // UUID v4 layout
 	b[8] = b[8]&0x3f | 0x80
 	id := fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
-	now := time.Now()
+	// The database keeps microseconds: more digits would tell the two apart.
+	now := time.Now().Truncate(time.Microsecond)
 	return models.User{ID: id, FamilyID: familyID, Email: email, Name: name, Role: role, CreatedAt: now, UpdatedAt: now}
 }
 

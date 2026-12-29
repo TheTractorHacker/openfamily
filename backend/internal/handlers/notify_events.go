@@ -80,6 +80,12 @@ func (s *Server) notifySharers(ctx context.Context, subjectID, title, body, cate
 // notifySharersRender is notifySharers with the copy rendered per recipient, so
 // the subject's name only reaches recipients who opted in (or VERBOSE_PUSH).
 func (s *Server) notifySharersRender(ctx context.Context, subjectID, category, memberCat string, render pushRender) (sent, failed int) {
+	return s.notifySharersAbout(ctx, subjectID, category, memberCat, nil, render)
+}
+
+// notifySharersAbout is notifySharersRender about something that lasted from
+// span.from to span.to: only people who may read that time are told.
+func (s *Server) notifySharersAbout(ctx context.Context, subjectID, category, memberCat string, span *timeWindow, render pushRender) (sent, failed int) {
 	if s.Push == nil {
 		return 0, 0
 	}
@@ -87,6 +93,12 @@ func (s *Server) notifySharersRender(ctx context.Context, subjectID, category, m
 	if err != nil {
 		slog.Warn("notify: list recipients", "err", err)
 		return 0, 0
+	}
+	if span != nil && len(only) > 0 {
+		if only, err = s.readersOf(ctx, subjectID, only, *span); err != nil {
+			slog.Warn("notify: list readers", "err", err)
+			return 0, 0
+		}
 	}
 	if memberCat != "" {
 		for uid := range notifSuppressed(ctx, s.Pool, subjectID, memberCat, time.Now()) {
@@ -103,6 +115,31 @@ func (s *Server) notifySharersRender(ctx context.Context, subjectID, category, m
 		ids = append(ids, id)
 	}
 	return s.pushRecipientsRender(ctx, "", ids, subjectID, "", category, only, render)
+}
+
+// readersOf keeps the people who may read subject's data of the whole span.
+func (s *Server) readersOf(ctx context.Context, subjectID string, people map[string]bool, span timeWindow) (map[string]bool, error) {
+	ids := make([]string, 0, len(people))
+	for id := range people {
+		ids = append(ids, id)
+	}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT v::text FROM unnest($1::uuid[]) AS v
+		WHERE location_visible_times(v, $2::uuid, ARRAY(SELECT circle_id FROM live_circle_members WHERE user_id = $2::uuid))
+		      @> tstzrange($3, $4, '[]')`, ids, subjectID, span.from, span.to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
 }
 
 // formatDistanceWhole is formatDistance rounded to whole units.
@@ -219,7 +256,7 @@ func (s *Server) RunDriveNotifier(ctx context.Context) {
 func (s *Server) notifyCompletedDrives(ctx context.Context) {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT t.id::text, t.user_id::text, u.name, t.distance_m,
-		       EXTRACT(EPOCH FROM (t.ended_at - t.started_at))
+		       EXTRACT(EPOCH FROM (t.ended_at - t.started_at)), t.started_at, t.ended_at
 		FROM trips t JOIN users u ON u.id = t.user_id
 		WHERE t.mode = 'driving' AND t.ended_at > now() - $1::interval
 		  AND t.distance_m >= $2
@@ -234,11 +271,12 @@ func (s *Server) notifyCompletedDrives(ctx context.Context) {
 	type drive struct {
 		trip, user, name string
 		distM, durS      float64
+		span             timeWindow
 	}
 	var ds []drive
 	for rows.Next() {
 		var d drive
-		if rows.Scan(&d.trip, &d.user, &d.name, &d.distM, &d.durS) == nil {
+		if rows.Scan(&d.trip, &d.user, &d.name, &d.distM, &d.durS, &d.span.from, &d.span.to) == nil {
 			ds = append(ds, d)
 		}
 	}
@@ -250,7 +288,7 @@ func (s *Server) notifyCompletedDrives(ctx context.Context) {
 			continue
 		}
 		d := d
-		s.notifySharersRender(ctx, d.user, "completed_drives", notifDriving, func(rc pushRecipient) (string, string) {
+		s.notifySharersAbout(ctx, d.user, "completed_drives", notifDriving, &d.span, func(rc pushRecipient) (string, string) {
 			return nameIf(rc.Show, d.name) + " completed a drive", driveBody(d.distM, d.durS, rc.Units)
 		})
 	}

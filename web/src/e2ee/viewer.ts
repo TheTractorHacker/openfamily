@@ -276,7 +276,6 @@ export type ItemResult =
   | { type: 'dropped'; reason: string }
 
 const FUTURE_SKEW_MS = 10 * 60 * 1000
-const DEDUPE_WINDOW = 512
 
 function finite(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v)
@@ -288,6 +287,7 @@ function validLatLon(lat: unknown, lon: unknown): boolean {
 
 /** Applies the phone's ChannelReceiver policy to relayed items of one circle. */
 export class Receiver {
+  /** Every item number shown in this session, per sender. Never trimmed: a trimmed number would be accepted again. */
   private seen = new Map<string, Set<number>>()
   private topEpoch = new Map<string, number>()
   dropped = 0
@@ -355,7 +355,6 @@ export class Receiver {
     if (!win) this.seen.set(it.device_id, (win = new Set()))
     if (win.has(opened.seq)) return { type: 'ignored' }
     win.add(opened.seq)
-    if (win.size > DEDUPE_WINDOW) win.delete(win.values().next().value as number)
     this.topEpoch.set(it.device_id, Math.max(top, epoch))
     return this.interpret(it.purpose, opened.tsMs, opened.body, dev, member, it.device_id)
   }

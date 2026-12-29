@@ -2,6 +2,7 @@
 // 401 with a single refresh attempt, and normalizes errors into ApiResult.
 
 import { loadMyGroups } from './myGroups'
+import { codeField } from './secondFactor'
 import type { MyGroup, MyGroups } from './myGroups'
 import { clearTokens, getAccessToken, getRefreshToken, setTokens } from './auth'
 import type { DeploymentState, ProfileChoice } from './deploymentProfile'
@@ -220,11 +221,12 @@ export async function result<T>(p: Promise<T>): Promise<ApiResult<T>> {
 
 // ---- Auth ----
 
-export async function login(email: string, password: string): Promise<LoginResponse> {
+/** `code`: authenticator or recovery code, for accounts with two-factor on. */
+export async function login(email: string, password: string, code?: string): Promise<LoginResponse> {
   return request<LoginResponse>('/auth/login', {
     method: 'POST',
     noAuth: true,
-    body: { email, password },
+    body: { email, password, ...codeField(code) },
   })
 }
 
@@ -258,12 +260,16 @@ export function updateProfile(name: string): Promise<{ name: string }> {
   return request<{ name: string }>('/me', { method: 'PATCH', body: { name } })
 }
 
-/** Change the signed-in user's password. Stays signed in on success. */
-export function changePassword(currentPassword: string, newPassword: string): Promise<void> {
-  return request<void>('/me/password', {
-    method: 'PATCH',
-    body: { current_password: currentPassword, new_password: newPassword },
+/**
+ * Change the signed-in user's password. Every session ends, so the answer brings
+ * new tokens for this browser, which stays signed in. `code`: see login.
+ */
+export async function changePassword(currentPassword: string, newPassword: string, code?: string): Promise<void> {
+  const tokens = await request<LoginResponse>('/auth/password/change', {
+    method: 'POST',
+    body: { current_password: currentPassword, new_password: newPassword, ...codeField(code) },
   })
+  setTokens(tokens)
 }
 
 // ---- My account (/me) ----

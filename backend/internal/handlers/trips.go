@@ -44,6 +44,9 @@ func (s *Server) tripTarget(w http.ResponseWriter, r *http.Request, userID strin
 	if userID == "" || userID == claims.UserID {
 		return claims.UserID, true
 	}
+	if !knownIDShape(w, userID, "member") {
+		return "", false
+	}
 	allowed, err := s.canViewSubject(r, claims.UserID, userID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load member")
@@ -110,14 +113,10 @@ func (s *Server) ListTrips(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "range must be at most 31 days")
 		return
 	}
-	// Other members' trips only from the viewer's circle join time on.
-	if claims := middleware.ClaimsFromContext(r.Context()); claims != nil {
-		floor, err := s.historyFloorFor(r.Context(), claims.UserID, target)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to load trips")
-			return
-		}
-		from = clampFrom(from, floor)
+	times, err := s.visibleTimesFor(r.Context(), middleware.ClaimsFromContext(r.Context()).UserID, target)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load trips")
+		return
 	}
 	limit := defaultTripListLimit
 	if v := r.URL.Query().Get("limit"); v != "" {
@@ -128,7 +127,7 @@ func (s *Server) ListTrips(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
-	rows, err := s.tripStore().List(r.Context(), target, from, to, limit)
+	rows, err := s.tripStore().ListWithin(r.Context(), target, string(times), from, to, limit)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load trips")
 		return
@@ -161,7 +160,7 @@ func (s *Server) GetTrip(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "trip not found")
 			return
 		}
-		if !s.tripVisibleSinceJoin(r.Context(), claims.UserID, trip.UserID, trip.StartedAt) {
+		if !s.tripVisible(r.Context(), claims.UserID, trip.UserID, trip.StartedAt, trip.EndedAt) {
 			writeError(w, http.StatusNotFound, "trip not found")
 			return
 		}
@@ -242,13 +241,10 @@ func (s *Server) TripsSummary(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "period must be day, week or month")
 		return
 	}
-	if claims := middleware.ClaimsFromContext(r.Context()); claims != nil {
-		floor, err := s.historyFloorFor(r.Context(), claims.UserID, target)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to build summary")
-			return
-		}
-		from = clampFrom(from, floor)
+	times, err := s.visibleTimesFor(r.Context(), middleware.ClaimsFromContext(r.Context()).UserID, target)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to build summary")
+		return
 	}
 	threshold := defaultSpeedThresholdMps
 	if v := q.Get("speed_threshold_mps"); v != "" {
@@ -259,7 +255,7 @@ func (s *Server) TripsSummary(w http.ResponseWriter, r *http.Request) {
 		}
 		threshold = f
 	}
-	sum, err := s.tripStore().Summary(r.Context(), target, from, to, threshold)
+	sum, err := s.tripStore().SummaryWithin(r.Context(), target, string(times), from, to, threshold)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to build summary")
 		return

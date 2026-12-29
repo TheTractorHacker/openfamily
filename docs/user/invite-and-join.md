@@ -9,8 +9,9 @@ How a circle admin invites family or friends with a code or link, and how they j
 
 ![Invite your people](../images/app/invite.png)
 
-Codes expire and can be revoked. A new member sees circle history only from the
-moment they join, not what was shared before. A server admin can also see and revoke open
+Codes expire and can be revoked. A new member sees circle history and chat only
+from the moment they join, not what was shared before. It works both ways: the
+circle does not see where a new member was before they joined. A server admin can also see and revoke open
 invites on the admin web **Groups** page. Never post an invite code in a
 public place.
 
@@ -36,6 +37,11 @@ On the admin web **Circles** page, open a circle, choose an account under **Add 
 Too many wrong codes are locked out for a while (HTTP 429, "too many attempts"):
 per code, per signed-in person and across the whole server. Wait about 15
 minutes (an hour for the server-wide limit) before trying again.
+
+### Leaving
+
+Anyone can leave a circle in the app, except its last admin. A **child account**
+cannot leave its family by itself; a family admin removes it instead.
 
 If the code is refused: check it was typed exactly, that it has not expired,
 and that you are on the correct server. Ask the admin for a fresh code.

@@ -183,8 +183,14 @@ class CircleE2eeState {
     this.createdBy,
     this.ownerApproval = false,
     this.ownerApprovalSeq,
+    this.formerDevices = const <DeviceKey>[],
   });
   final List<EpochRecord> epochs;
+
+  /// Keys that no longer count (removed keys of members, keys of people who left) but that the history of this circle
+  /// refers to. Only for checking that history against the key log (key_authority.dart): never a sender, never a
+  /// recipient. Older servers: empty.
+  final List<DeviceKey> formerDevices;
 
   /// The user who created the circle (older servers: null).
   final String? createdBy;
@@ -230,6 +236,11 @@ class CircleE2eeState {
             .cast<Map<String, dynamic>>()
             .map(EpochRecord.fromJson)
             .toList(),
+        formerDevices: <DeviceKey>[
+          if (j['former_devices'] is List)
+            for (final dynamic d in j['former_devices'] as List<dynamic>)
+              if (DeviceKey.tryFromJson(d) case final DeviceKey k) k
+        ],
         members: ((j['members'] as List<dynamic>?) ?? <dynamic>[])
             .cast<Map<String, dynamic>>()
             .map((Map<String, dynamic> m) => CircleE2eeMember(

@@ -148,7 +148,8 @@ func decodeAlertRequest(r *http.Request) (req alertRequest, note, errMsg string)
 			return req, "", "invalid request body"
 		}
 	}
-	note = strings.TrimSpace(req.Note)
+	// The database cannot store a NUL; drop it rather than refuse the alert.
+	note = strings.TrimSpace(strings.ReplaceAll(req.Note, "\x00", ""))
 	if utf8.RuneCountInString(note) > maxAlertNote {
 		return req, "", "note is too long"
 	}

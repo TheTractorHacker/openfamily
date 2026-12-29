@@ -84,7 +84,8 @@ type activityOut struct {
 
 // Each inner SELECT applies the same three filters ($1 before, $2 kinds,
 // $3 family) and its own LIMIT ($4), so a feed filtered to a rare kind is
-// never starved by a chatty one.
+// never starved by a chatty one. Arrivals and departures from a time the person
+// had paused sharing are left out, except the reader's ($6) own.
 const activitySQL = `
 SELECT kind, at, user_id, user_name, family_id, family_name, detail, status, lat, lon FROM (
   (SELECT CASE ge.event_type WHEN 'enter' THEN 'arrival' ELSE 'departure' END AS kind,
@@ -99,6 +100,9 @@ SELECT kind, at, user_id, user_name, family_id, family_name, detail, status, lat
    WHERE ($1::timestamptz IS NULL OR ge.ts < $1)
      AND ($2::text[] IS NULL OR (CASE ge.event_type WHEN 'enter' THEN 'arrival' ELSE 'departure' END) = ANY($2))
      AND ($3::uuid IS NULL OR u.family_id = $3)
+     AND (ge.user_id = $6::uuid OR NOT EXISTS (
+       SELECT 1 FROM sharing_gaps g WHERE g.user_id = ge.user_id AND g.circle_id IS NULL
+         AND g.started_at <= ge.ts AND ge.ts < g.ended_at))
    ORDER BY ge.ts DESC LIMIT $4)
   UNION ALL
   (SELECT a.type AS kind, a.created_at AS at, u.id::text, u.name,
@@ -162,13 +166,13 @@ func (s *Server) AdminActivityFeed(w http.ResponseWriter, r *http.Request) {
 	if f.Kinds != nil {
 		kinds = f.Kinds
 	}
-	rows, err := s.Pool.Query(r.Context(), activitySQL, before, kinds, family, f.Limit+1, f.Limit+1)
+	adminID := middleware.ClaimsFromContext(r.Context()).UserID
+	rows, err := s.Pool.Query(r.Context(), activitySQL, before, kinds, family, f.Limit+1, f.Limit+1, adminID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load activity")
 		return
 	}
 	defer rows.Close()
-	adminID := middleware.ClaimsFromContext(r.Context()).UserID
 	redact := s.adminLocationDenied(r.Context(), adminID, "", "read activity feed coordinates", clientIP(r))
 	if !redact {
 		s.auditAdminView(r.Context(), adminID, "", "read activity feed coordinates", clientIP(r))

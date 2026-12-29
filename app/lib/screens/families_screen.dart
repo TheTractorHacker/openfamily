@@ -341,7 +341,9 @@ class _FamiliesScreenState extends State<FamiliesScreen> {
           metrics: DsRowMetrics.roomy,
           children: <Widget>[
             if (_isLastAdmin)
-              const _LeaveBlockedRow()
+              const _LeaveBlockedRow('Make someone else an admin before you leave.')
+            else if (family.role == 'child' && _members.any((_FamilyMember m) => m.role == 'admin'))
+              const _LeaveBlockedRow('Ask a family admin to remove you from the family.')
             else
               DsListRow(
                 leading: circleTile(context, OrbIcons.logout, tone: DsTileTone.danger),
@@ -407,7 +409,9 @@ class _RoleButton extends StatelessWidget {
 
 /// "Leave family" while the caller is the only admin: grey, and says what to do first.
 class _LeaveBlockedRow extends StatelessWidget {
-  const _LeaveBlockedRow();
+  const _LeaveBlockedRow(this.reason);
+
+  final String reason;
 
   @override
   Widget build(BuildContext context) {
@@ -431,7 +435,7 @@ class _LeaveBlockedRow extends StatelessWidget {
                   children: <Widget>[
                     Text('Leave family', style: m.title.copyWith(color: c.faint)),
                     SizedBox(height: m.gap),
-                    Text('Make someone else an admin before you leave.', style: m.detail.copyWith(color: c.muted)),
+                    Text(reason, style: m.detail.copyWith(color: c.muted)),
                   ],
                 ),
               ),

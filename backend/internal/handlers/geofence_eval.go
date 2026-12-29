@@ -820,6 +820,16 @@ func (s *Server) createEventDeviceRows(ctx context.Context, tx pgx.Tx, eventID, 
 		  AND NOT EXISTS (
 		      SELECT 1 FROM geofence_events ge JOIN places gp ON gp.id = ge.place_id
 		      WHERE ge.id = $3 AND NOT ` + placeVisibleSQL("gp", "u.id") + `)
+		  -- Only people the tracked person shares their location with, now and at
+		  -- the time of the event.
+		  AND NOT ` + pausedExprSQL("$2::uuid") + `
+		  AND EXISTS (
+		      SELECT 1 FROM live_circle_members tm
+		      JOIN live_circle_members rm ON rm.circle_id = tm.circle_id AND rm.user_id = u.id
+		      WHERE tm.user_id = $2 AND tm.sharing_enabled AND NOT EXISTS (
+		          SELECT 1 FROM sharing_gaps g JOIN geofence_events ge ON ge.id = $3
+		          WHERE g.user_id = $2 AND (g.circle_id IS NULL OR g.circle_id = tm.circle_id)
+		            AND ge.ts >= g.started_at AND (g.ended_at IS NULL OR ge.ts < g.ended_at)))
 		  AND ` + pushCapableDeviceSQL
 	args := []any{familyID, trackedUserID, eventID}
 	if familyID == "" {

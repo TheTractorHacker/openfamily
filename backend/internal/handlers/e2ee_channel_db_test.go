@@ -103,10 +103,15 @@ func TestE2EEChannelRoundTripAndIdempotency(t *testing.T) {
 	if r[0]["status"] != "stored" {
 		t.Fatalf("%v", r)
 	}
-	// Same seq again: duplicate, nothing stored twice (even with other bytes).
+	// The same item again (a retry after a lost answer): duplicate, nothing stored twice.
+	r = results(e.post("B", e.b, e.circle, 200, it))
+	if r[0]["status"] != "duplicate" {
+		t.Fatalf("%v", r)
+	}
+	// Another item under a used number is never reported as delivered, and never replaces the stored one.
 	again := e.seal(t, e.b, e.circle, "fix", 1, 1, plain)
 	r = results(e.post("B", e.b, e.circle, 200, again))
-	if r[0]["status"] != "duplicate" {
+	if r[0]["status"] != "conflict" {
 		t.Fatalf("%v", r)
 	}
 	var n int

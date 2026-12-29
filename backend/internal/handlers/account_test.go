@@ -196,6 +196,9 @@ func TestAccountFlowsPG(t *testing.T) {
 	})
 
 	t.Run("reset code single use, expiry, wrong code", func(t *testing.T) {
+		// Only a platform admin's code works for any account.
+		pool.Exec(ctx, `UPDATE users SET platform_admin = TRUE WHERE id = $1`, uid)
+		defer pool.Exec(ctx, `UPDATE users SET platform_admin = FALSE WHERE id = $1`, uid)
 		pool.Exec(ctx, `INSERT INTO refresh_sessions (jti,family_id,user_id,expires_at) VALUES ('rj1','rj1',$1,now()+interval '1 day')`, uid)
 		shown, exp, err := s.issueResetCode(ctx, uid, uid)
 		if err != nil || time.Until(exp) > resetCodeTTL || time.Until(exp) < resetCodeTTL-time.Minute {

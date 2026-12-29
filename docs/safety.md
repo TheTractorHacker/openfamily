@@ -54,7 +54,9 @@ idempotent. A `ws` row exists only for members who were connected.
 `GET /alerts?limit=&before=` lists the caller's family history, newest first
 (`limit` 1-100, default 20; `before` is the last id of the previous page;
 `next_before` is empty on the last page). Coordinates appear only on active
-alerts.
+alerts, in the list and in `GET /alerts/{id}`; the sender always sees their own.
+Once the sender has left the family and shares no circle with the reader, only an
+alert that is still active and less than a day old stays readable.
 
 ## Limits (environment variables)
 

@@ -77,3 +77,35 @@ func TestLimiterExceededRecordReset(t *testing.T) {
 		t.Fatal("exceeded after reset")
 	}
 }
+
+func TestLimiterReserve(t *testing.T) {
+	l := NewLimiter()
+	undo1, ok1 := l.Reserve("k", 2, time.Minute)
+	_, ok2 := l.Reserve("k", 2, time.Minute)
+	if !ok1 || !ok2 {
+		t.Fatal("two attempts must fit")
+	}
+	undo3, ok3 := l.Reserve("k", 2, time.Minute)
+	if ok3 {
+		t.Fatal("an attempt still being checked must count")
+	}
+	undo3() // never nil, and takes nothing back
+	if _, ok := l.Reserve("k", 2, time.Minute); ok {
+		t.Fatal("a refused attempt gave a place back")
+	}
+	undo1()
+	undo1()
+	if _, ok := l.Reserve("k", 2, time.Minute); !ok {
+		t.Fatal("an attempt taken back must free its place")
+	}
+	if _, ok := l.Reserve("k", 2, time.Minute); ok {
+		t.Fatal("taking back twice must free one place only")
+	}
+	undo, _ := l.Reserve("r", 2, time.Minute)
+	l.Reset("r")
+	l.Record("r", time.Minute)
+	undo()
+	if !l.Exceeded("r", 1, time.Minute) {
+		t.Fatal("undo after a reset removed somebody else's event")
+	}
+}

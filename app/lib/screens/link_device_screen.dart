@@ -10,6 +10,7 @@ import '../services/error_copy.dart';
 import '../theme/app_theme.dart';
 import '../widgets/circle_ds.dart';
 import '../widgets/ds/ds.dart';
+import 'encryption_circle_screen.dart' show askOwnerStepUp;
 import 'encryption_widgets.dart';
 
 /// Which of the two phones this screen runs on.
@@ -234,9 +235,14 @@ class _LinkDeviceScreenState extends State<LinkDeviceScreen> {
         message: resetConfirmMessage(serverKey: serverKey),
         confirmLabel: 'Reset keys',
         destructive: true);
-    if (!ok) return;
+    if (!ok || !mounted) return;
+    final ({String password, String totp})? sure = await askOwnerStepUp(context,
+        title: 'Confirm with your password',
+        message: 'This replaces all encryption keys of your account.',
+        confirmLabel: 'Reset keys');
+    if (sure == null) return;
     await _guard(() async {
-      final KeyResetResult r = await _svc.resetThisDevice();
+      final KeyResetResult r = await _svc.resetThisDevice(password: sure.password, totpCode: sure.totp);
       if (!mounted) return;
       final String? note = resetDoneMessage(r);
       // ignore: use_build_context_synchronously

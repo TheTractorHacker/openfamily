@@ -26,6 +26,7 @@ import (
 	"github.com/TheTractorHacker/openfamily/backend/internal/geocode"
 	handlers "github.com/TheTractorHacker/openfamily/backend/internal/handlers"
 	mid "github.com/TheTractorHacker/openfamily/backend/internal/middleware"
+	"github.com/TheTractorHacker/openfamily/backend/internal/netpolicy"
 	"github.com/TheTractorHacker/openfamily/backend/internal/push"
 	"github.com/TheTractorHacker/openfamily/backend/internal/sms"
 	"github.com/TheTractorHacker/openfamily/backend/internal/trips"
@@ -277,6 +278,7 @@ func main() {
 	r.Use(mid.Compress)
 	r.Use(mid.SecurityHeaders)
 	r.Use(mid.LimitBody(mid.BodyLimitFor))
+	r.Use(mid.RejectNUL)
 	r.Use(cors(cfg.AllowedOrigin))
 	// App-compatibility handshake (docs/api-compat.md): parse X-App-Version,
 	// advertise X-OpenFamily-Compat. Never rejects a request.
@@ -864,8 +866,10 @@ func currentAdminCSP() string {
 // MAP_STYLE_URL; its https origin is added to connect-src.
 func buildAdminCSP(styleURL string) string {
 	connect := "'self' " + defaultMapStyleOrigin
-	if u, err := url.Parse(strings.TrimSpace(styleURL)); err == nil && u.Scheme == "https" && u.Host != "" {
-		if origin := "https://" + u.Host; origin != defaultMapStyleOrigin {
+	if u, err := url.Parse(strings.TrimSpace(styleURL)); err == nil {
+		// Covers every source of the value (environment, database): a host that
+		// is not a plain name never reaches the header.
+		if origin, ok := netpolicy.HTTPSOrigin(u); ok && origin != defaultMapStyleOrigin {
 			connect += " " + origin
 		}
 	}

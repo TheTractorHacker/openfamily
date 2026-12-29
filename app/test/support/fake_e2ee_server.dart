@@ -23,6 +23,18 @@ class FakeE2eeServer {
   /// When set, the answer to /e2ee/users/{id}/devices (a server that lists other keys there than it hands out elsewhere).
   List<DeviceKey> Function(String userId)? shownKeys;
 
+  /// When set, a reset that replaces active keys needs this password, like the real server (null: older server).
+  String? resetPassword;
+
+  /// Entries per answer of the key log (the real server hands out 500).
+  int logPage = 500;
+
+  /// Key-log entries [userId] is shown redacted (hashes only), like the real server does for people they share no circle with.
+  bool Function(String userId, Map<String, dynamic> entry)? redact;
+
+  /// Changes the circle state on its way out (a server that shows something else than it recorded).
+  CircleE2eeState Function(String userId, CircleE2eeState st)? stateOverride;
+
   FakeE2eeClient client(String userId) => FakeE2eeClient(this, userId);
 
   /// Trusted-server mode switch and the pinned server key (null = none yet).
@@ -224,6 +236,7 @@ class FakeE2eeClient implements E2eeApi {
       } else if (anyActive && b['reset'] != true) {
         throw StateError('cross_signature_required');
       } else {
+        if (anyActive && s.resetPassword != null && b['password'] != s.resetPassword) throw StateError('e2ee_reset_confirm');
         action = E2ee.actReset;
       }
     } else {
@@ -362,10 +375,15 @@ class FakeE2eeClient implements E2eeApi {
   Future<CircleE2eeState> circleState(String circleId) async {
     final FakeCircle c = s.circles[circleId]!;
     if (!c.members.contains(uid)) throw StateError('404');
-    return CircleE2eeState(
+    final CircleE2eeState st = CircleE2eeState(
       circleId: circleId, mode: c.mode, epoch: c.epoch, rekeyRequired: c.rekey,
       createdBy: c.creator, ownerApproval: c.ownerApproval, ownerApprovalSeq: c.ownerApprovalSeq,
       epochs: c.epochRecords.values.toList(),
+      formerDevices: <DeviceKey>[
+        for (final MapEntry<String, List<DeviceKey>> e in s.keys.entries)
+          for (final DeviceKey d in e.value)
+            if (c.members.contains(e.key) ? !d.isActive : c.epochRecords.values.any((EpochRecord r) => r.publisherUserId == e.key)) d
+      ],
       members: <CircleE2eeMember>[
         for (final String m in c.members)
           CircleE2eeMember(userId: m, name: s.names[m] ?? m, role: m == c.admin ? 'admin' : (s.childUsers.contains(m) ? 'child' : 'member'), devices: <DeviceKey>[
@@ -373,6 +391,7 @@ class FakeE2eeClient implements E2eeApi {
           ])
       ],
     );
+    return s.stateOverride?.call(uid, st) ?? st;
   }
 
   DeviceKey _withApproval(DeviceKey d, bool ok, String? name, {bool owner = false}) => DeviceKey(
@@ -687,11 +706,14 @@ class FakeE2eeClient implements E2eeApi {
   @override
   Future<({List<LogEntry> entries, LogHead head})> log(int after) async {
     if (s.logOverride != null) return s.logOverride!;
-    final List<Map<String, dynamic>> rows = s.log.where((Map<String, dynamic> e) => (e['seq'] as int) > after).toList();
+    final List<Map<String, dynamic>> rows = s.log.where((Map<String, dynamic> e) => (e['seq'] as int) > after).take(s.logPage).toList();
     return (
       entries: <LogEntry>[
         for (final Map<String, dynamic> e in rows)
-          LogEntry(
+          if (s.redact?.call(uid, e) ?? false)
+            LogEntry(seq: e['seq'] as int, prevHash: e['prev'] as Uint8List, entryHash: e['entry_hash'] as Uint8List, redacted: true)
+          else
+            LogEntry(
             seq: e['seq'] as int, prevHash: e['prev'] as Uint8List, entryHash: e['entry_hash'] as Uint8List, redacted: false,
             action: e['action'] as int, userId: e['user'] as String, actorDeviceId: e['actor'] as String,
             actorPub: e['pub'] as Uint8List, circleId: e['circle'] as String?, subjectId: e['subject'] as String?,
@@ -716,6 +738,9 @@ class FakeLaneChannel implements ChannelApi {
   /// Every item that was POSTed in a request, in order, as "circle/device/seq/line".
   final List<String> uploaded = <String>[];
   bool offline = false;
+
+  /// Whether a used number with other bytes is answered `conflict` (false: an older server, `duplicate`).
+  bool conflicts = true;
 
   /// When set, GET answers with this `key_line` instead of the stored one (a lying server).
   int? lieLine;
@@ -767,7 +792,8 @@ class FakeLaneChannel implements ChannelApi {
       }
       final bool dup = items.any((WireItem x) => x.circleId == circleId && x.deviceId == deviceId && x.seq == i.seq);
       if (dup) {
-        out.add(BatchResult(i.seq, 'duplicate'));
+        final WireItem have = items.firstWhere((WireItem x) => x.circleId == circleId && x.deviceId == deviceId && x.seq == i.seq);
+        out.add(BatchResult(i.seq, !conflicts || E2ee.constEq(have.ciphertext, i.ciphertext) ? 'duplicate' : 'conflict'));
       } else {
         items.add(WireItem(
             circleId: circleId, deviceId: deviceId, seq: i.seq, purpose: i.purpose, epoch: i.epoch, sizeBucket: i.sizeBucket,

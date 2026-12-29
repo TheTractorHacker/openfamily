@@ -102,8 +102,8 @@ be replayed to another circle/epoch/device (rollback and substitution fail authe
 
 `commitment = HKDF-SHA256(ikm = circle_key, salt = circle_id || epoch(4 BE), info = "OFE2EE1-KEY-COMMIT\0", 32 bytes)`. The publishing admin signs it as the `ref` of the
 enable/epoch log action. The server returns, per epoch, the signed record (publisher user/device/key, commitment, signature) in the circle state; **every phone verifies that
-signature and, after unwrapping, recomputes the commitment from the key and rejects the key on any mismatch (fail closed if there is no record)**. A bogus or substituted
-wrap therefore can never be accepted, whoever managed to store it. (The v1 formats were never released, so this changed the meaning of `ref` for actions 5/6 in place and the vectors were regenerated.)
+signature and, after unwrapping, recomputes the commitment from the key and rejects the key on any mismatch (fail closed if there is no record)**. These signatures alone prove nothing about a key the server made itself, so
+a phone also requires the signed key log to back the epoch, the phone that published it and the phone that wrapped it (see "What a phone checks against the key log"). (The v1 formats were never released, so this changed the meaning of `ref` for actions 5/6 in place and the vectors were regenerated.)
 
 ### Circle payload format (for phase 2)
 
@@ -128,7 +128,7 @@ The server stores **public keys and ciphertext only**; no endpoint accepts a pri
 
 | Route | Who | Purpose |
 |---|---|---|
-| `POST /e2ee/devices` | self | register a key (root, cross-signed, `reset`, or `kind=recovery`) |
+| `POST /e2ee/devices` | self | register a key (root, cross-signed, `reset`, or `kind=recovery`). A `reset` that replaces live keys needs `password` (and `totp_code` with 2FA); without it: 400 `e2ee_reset_confirm`, nothing changes. Only a phone or the recovery key may cross-sign |
 | `POST /e2ee/devices/{id}/rotate`, `DELETE /e2ee/devices/{id}` | self | rotate (old key signs), revoke |
 | `GET /e2ee/me` | self | the server's record of my keys (incl. revoked) |
 | `GET /e2ee/users/{user_id}/devices` | self or co-member | active keys; others get 404 |
@@ -152,13 +152,27 @@ Operator tools: `server e2ee-fingerprints [--all]` (each user's key fingerprints
 ## Key distribution, approval, rotation
 
 1. **First key** of an account is a root, trust-on-first-use. For a joiner the invite link/QR carries the **inviter's key fingerprint and circle id
-   in the URL fragment** (never sent to the server by a browser), so the new phone checks the keys the server returns against a value that never came from the server (mismatch = loud alarm; match = inviter pinned as verified).
+   in the URL fragment** (never sent to the server by a browser), so the new phone checks the keys the server returns against a value that never came from the server (mismatch = loud alarm; match = that key and the keys that descend from it are pinned as verified). The anchor is read from the fragment only; the join page hands it to the app link and the sign-up form in the browser. An app that has no server yet names the host of the invite and connects only after a tap.
 2. **A second phone** of the same account is **cross-signed** by an existing device (manual copy/paste codes, server not involved) or by the recovery key. Others see the chain (`registered_by_device_id`, signature) and verify it.
 3. **A replacement root key** (reset, e.g. a lost phone without backup) is not cross-signed. The server accepts it but **refuses to store any wrap for it in a circle until a circle admin of another user approves it for that circle** (or, only where the circle's creator switched it on, the creator themselves: see "Owner approval").
    Approval is **transitive** (`e2ee_device_approved`): a key counts as approved in a circle only if it, or any ancestor in its `registered_by` chain (cross-signatures, rotations, recovery registrations), is the user's *first key ever* or was approved for that circle. A key signed or rotated by an unapproved key stays unapproved; approving a root covers its descendants; approving a middle key covers it and its descendants; approval is per circle; revoking a signer neither approves nor un-approves anyone (revoked rows stay in the chain). An attacker holding only a session token cannot cross-sign (it has no signing key) and a reset root needs an in-app admin approval in every circle (signed approval entry in the log, shown as "Waiting for approval"). The phone additionally prompts, after the owner compares the safety number out of band, before sharing a key with a replacement or a verified member's new device.
 4. **Rotate epoch** on member removal and on key revoke/compromise: the server flags the circle; an admin phone generates a new key and wraps it only to remaining approved keys. Removed members keep what they already hold (unavoidable) but cannot read new epochs.
 5. New epochs are wrapped to every member's recovery key too, so recovery keeps working.
 6. Availability trade-off: because only the epoch publisher can issue a key to a *new member*, a new member waits until that admin's phone is online (any admin can publish a fresh epoch, becoming the publisher). A member's own new phone never waits: it wraps to itself from the recovery key or an existing own device.
+
+## What a phone checks against the key log
+
+`app/lib/services/e2ee/key_authority.dart` (the rules of `AuthorizeWrap` / `AuthorizeSender` in Go, adapted to a phone that also needs old keys):
+
+* **Kinds.** A phone (`device`) may do everything; the recovery key may vouch for keys of its owner and wrap to them; `web`, `service` and `server` keys may only read (and revoke themselves). The server refuses the rest (403 `e2ee_key_kind`), and phones, the viewer and the bridge ignore log entries that break the rule.
+* **A key counts** when its registration is in the log field for field (or in a redacted entry whose hash it reproduces) and its vouchers lead, through keys that were valid at that time, to a key its owner registered: their first key, or a reset.
+* **A circle key** is taken when its epoch is in the log, the publisher was a valid phone key of its owner at that entry and belongs to someone this phone has seen in the circle, and the wrap was made by a key of the publisher or of the recipient. A publisher who is gone (account deleted, or never seen by this phone) is accepted only when a key of the recipient's own account passed the circle key on, with no reset of that account since. Otherwise the key in use stays in use (sharing and SOS go on) and a severe alarm is kept.
+* **A sender** is a listed key of a member that the log backs and has not retired. **A recipient** that would get the key without a question must pass the same check.
+* **When the log cannot be read** or does not hold together nothing new is accepted, nobody already confirmed disappears (a confirmation is for a key and its owner), no new circle key is published, and the next sync decides.
+* The circle state carries `former_devices` (public records of removed keys and of publishers who left, without their label) so the past can be checked.
+* The log is compared with the pinned head in the background when the app opens (at most every 30 minutes). Alarms are kept on the phone and shown in the attention list and under Encryption keys until dismissed.
+
+**Limits.** The log does not sign the kind of a key or the roles of members, and a reset looks the same whoever made it. A server that adds a member or resets somebody's keys is seen (member list, alarm, changed safety number), not prevented.
 
 ## Owner approval
 
@@ -375,8 +389,8 @@ Bodies (keys are short on purpose; unknown keys are ignored):
 
 | Route | Who | Purpose |
 |---|---|---|
-| `POST /circles/{id}/e2ee/batch` | live member, own approved uploader device. Also accepts the device ingest key (`X-Device-Key`) so the headless background reporter can upload | body `{sender_device_id, items:[{seq, purpose, epoch, size_bucket, ciphertext(b64)}]}`, 1-50 items. Reply `{results:[{seq, status:"stored"|"duplicate"|"rejected", id?, error?}]}`; 201 if anything stored, else 200 |
-| `GET /circles/{id}/e2ee/items?after=&purpose=a,b&limit=&device_id=&as_device=` | live member owning at least one ACTIVE, APPROVED key in the circle (any kind) | `{items:[{circle_id,id,device_id,seq,purpose,epoch,size_bucket,ciphertext,received_at}], next_cursor, has_more}`. `limit` 1-500 (default 100). `as_device` makes the check use that key only (a revoked or foreign key id is 403) |
+| `POST /circles/{id}/e2ee/batch` | live member, own approved uploader device. Also accepts the device ingest key (`X-Device-Key`) so the headless background reporter can upload | body `{sender_device_id, items:[{seq, purpose, epoch, size_bucket, ciphertext(b64)}]}`, 1-50 items. Reply `{results:[{seq, status:"stored"|"duplicate"|"conflict"|"rejected", id?, error?}]}` (`conflict`: another item is stored under that number; it is kept, and the app sends its own item again under a later number; older apps treat it like `duplicate`); 201 if anything stored, else 200 |
+| `GET /circles/{id}/e2ee/items?after=&purpose=a,b&limit=&device_id=&as_device=` | live member owning at least one ACTIVE, APPROVED key in the circle (any kind) | `{items:[{circle_id,id,device_id,seq,purpose,epoch,size_bucket,ciphertext,received_at}], next_cursor, has_more}`. `limit` 1-500 (default 100). `as_device` makes the check use that key only (a revoked or foreign key id is 403). A member gets items received since they joined; older ones only when they are places, their own, a phone's last `fix`, or a `checkin` of the last 24 hours (an SOS travels as one). A server device is not limited |
 | `DELETE /circles/{id}/e2ee/items?scope=mine|circle&purpose=&before=` | member (own uploads); `scope=circle` circle admin | erase ciphertext |
 | `POST /circles/{id}/e2ee/purge-plaintext` | circle admin, private circles | delete the legacy plaintext places/geofences/bubbles after the admin phone re-sealed them |
 | WebSocket `/ws/stream` | any member | frame `{"type":"e2ee_item", ...same fields as an item above...}` for every stored item of the member's circles (including the sender's other phones) |
@@ -429,7 +443,7 @@ So a private circle's data is never written in plaintext, but a person who also 
 ### App behaviour
 
 * Sealing: `ChannelSealer` takes the newest held epoch key (never falls back to plaintext; no key means nothing is sent for that circle), allocates `seq` persistently, signs, pads, seals. Items are queued sealed (`SealedQueue`, 2000 items, ordered, 48 h except events/places), uploaded in batches of 50 with jitter, idempotent on retry.
-* Receiving (`ChannelReceiver`): header epoch must match the declared one; key for the epoch must be held; AEAD; padding; the signed `seq` must equal the relayed one; the sender device must be a known, ACTIVE (or, for older items, once active) and APPROVED, non-recovery device of a current member (refreshing the circle state once); Ed25519 signature; signed time at most 10 min in the future; duplicates dropped by a per-device window (512); **epoch rollback**: a device never returns to an older epoch for fresh items, and circle-wide an item sealed under an epoch below the highest seen is refused after a 10-minute grace unless its signed time precedes the moment the newer epoch was first seen (backlog). Items whose key or sender record is not here yet are kept (deferred, 200) and retried after the next key sync.
+* Receiving (`ChannelReceiver`): header epoch must match the declared one; key for the epoch must be held; AEAD; padding; the signed `seq` must equal the relayed one; the sender device must be a known, ACTIVE (or, for older items, once active) and APPROVED, non-recovery device of a current member (refreshing the circle state once); Ed25519 signature; signed time at most 10 min in the future; duplicates dropped by a per-device record of every number taken (kept as ranges); **epoch rollback**: a device never returns to an older epoch for fresh items, and circle-wide an item sealed under an epoch below the highest seen is refused after a 10-minute grace unless its signed time precedes the moment the newer epoch was first seen (backlog). Items whose key or sender record is not here yet are kept (deferred, 200) and retried after the next key sync.
 * Epoch changes mid-flight: old keys are kept, so queued backlog opens; new items use the new epoch; the server accepts any epoch up to the current one.
 * Catch-up: cursor per circle (`catchUp`) on app open, resume, push wake-up and socket reconnect; the cursor only advances after a page was handled.
 * Battery: fixes reuse the existing adaptive cadence; sealing adds one signature and one AEAD per fix; uploads are batched (2 s + jitter) and `history` is cut every 300 points or 20 minutes; no extra wake-ups.

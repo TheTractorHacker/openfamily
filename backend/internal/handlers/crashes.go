@@ -236,6 +236,24 @@ type crashJSON struct {
 	ResolvedAt     *time.Time `json:"resolved_at,omitempty"`
 }
 
+// crashOpenSQL is a report nobody answered yet, for as long as it is news (the
+// window of haActiveFlags). A pause that is over does not hide it.
+const crashOpenSQL = `(c.status = 'possible' AND c.resolved_at IS NULL AND c.occurred_at > now() - interval '6 hours')`
+
+// crashSeenSQL is the predicate "viewer $1 may read crash report c": a circle in
+// which the member shares now, the crash after both had joined it, and not
+// during a time the member was not sharing unless the report is still open.
+// extra is ANDed per circle (the member's row there is s).
+func crashSeenSQL(extra string) string {
+	return `EXISTS (
+	           SELECT 1 FROM live_circle_members v
+	           JOIN live_circle_members s ON s.circle_id = v.circle_id
+	           WHERE v.user_id = $1 AND s.user_id = c.user_id AND s.sharing_enabled
+	             AND GREATEST(v.joined_at, s.joined_at) <= c.occurred_at
+	             AND (` + crashOpenSQL + ` OR location_visible_times($1, c.user_id, ARRAY[s.circle_id]) @> c.occurred_at)
+	             AND ` + extra + `)`
+}
+
 // ListCrashes returns the caller's and their circle's crash reports (90 days).
 // GET /crashes
 func (s *Server) ListCrashes(w http.ResponseWriter, r *http.Request) {
@@ -246,27 +264,15 @@ func (s *Server) ListCrashes(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := s.Pool.Query(r.Context(), `
 		SELECT c.id, c.user_id, u.name, c.occurred_at,
-		       CASE WHEN c.user_id = $1 OR EXISTS (
-		           SELECT 1 FROM live_circle_members v
-		           JOIN live_circle_members s ON s.circle_id = v.circle_id
-		           WHERE v.user_id = $1 AND s.user_id = c.user_id AND s.sharing_enabled
-		             AND e2ee_member_plaintext_ok(s.circle_id, c.user_id)) THEN c.lat END,
-		       CASE WHEN c.user_id = $1 OR EXISTS (
-		           SELECT 1 FROM live_circle_members v
-		           JOIN live_circle_members s ON s.circle_id = v.circle_id
-		           WHERE v.user_id = $1 AND s.user_id = c.user_id AND s.sharing_enabled
-		             AND e2ee_member_plaintext_ok(s.circle_id, c.user_id)) THEN c.lon END,
+		       CASE WHEN c.user_id = $1 OR `+crashSeenSQL("e2ee_member_plaintext_ok(s.circle_id, c.user_id)")+` THEN c.lat END,
+		       CASE WHEN c.user_id = $1 OR `+crashSeenSQL("e2ee_member_plaintext_ok(s.circle_id, c.user_id)")+` THEN c.lon END,
 		       c.brake_mps2,
 		       c.speed_before_mps, c.speed_after_mps, c.status, c.resolved_at
 		FROM crash_events c
 		JOIN users u ON u.id = c.user_id
 		WHERE c.occurred_at > now() - interval '90 days'
 		  AND (c.user_id = $1
-		       OR EXISTS (
-		           SELECT 1 FROM live_circle_members v
-		           JOIN live_circle_members s ON s.circle_id = v.circle_id
-		           WHERE v.user_id = $1 AND s.user_id = c.user_id AND s.sharing_enabled
-		             AND NOT `+pausedExprSQL("s.user_id")+`))
+		       OR `+crashSeenSQL("NOT "+pausedExprSQL("s.user_id"))+`)
 		ORDER BY c.occurred_at DESC LIMIT $2`, claims.UserID, crashListLimit)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load crash reports")

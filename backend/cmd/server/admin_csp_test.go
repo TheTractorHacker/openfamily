@@ -60,4 +60,13 @@ func TestAdminCSPMapDirectives(t *testing.T) {
 	if strings.Contains(buildAdminCSP("http://insecure.example/s.json"), "insecure.example") {
 		t.Error("non-https style origin must not be allowed")
 	}
+	// Whatever the source of the URL, only a plain host may reach the policy.
+	for _, bad := range []string{"https://x;sandbox/s", "https://x.test;script-src/s", "https://x.test'/s", "https://a,b/s", "https://*/s"} {
+		if got := buildAdminCSP(bad); got != csp {
+			t.Errorf("%q changed the policy: %s", bad, got)
+		}
+	}
+	if got := buildAdminCSP("https://maps.example.com:8443/s"); !strings.Contains(got, " https://maps.example.com:8443; worker-src") {
+		t.Errorf("port lost: %s", got)
+	}
 }

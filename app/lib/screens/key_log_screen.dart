@@ -61,7 +61,10 @@ class _KeyLogScreenState extends State<KeyLogScreen> {
 
   Future<void> _loadLaneAlarms() async {
     try {
-      final List<E2eeAlarm> a = await _svc.laneAlarmList();
+      final List<E2eeAlarm> a = <E2eeAlarm>[
+        ...await _svc.laneAlarmList(),
+        ...(await _svc.trust.keptAlarms()).where((E2eeAlarm k) => k.severe && k.kind != AlarmKind.logProblem),
+      ];
       if (mounted) setState(() => _laneAlarms = a);
     } catch (_) {}
   }
@@ -126,7 +129,7 @@ class _KeyLogScreenState extends State<KeyLogScreen> {
           'and each entry is chained to the one before. This phone remembers the newest entry it saw and checks that '
           'the server only ever adds to the log.',
         ),
-        for (final E2eeAlarm a in _laneAlarms) AlarmBanner(key: Key('lane-alarm-${a.circleId}'), alarm: a, margin: 0),
+        for (final E2eeAlarm a in _laneAlarms) AlarmBanner(key: Key(a.kind == AlarmKind.serverKeyIsCircleKey ? 'lane-alarm-${a.circleId}' : 'alarm-${a.id}'), alarm: a, margin: 0),
         if (check != null) ...<Widget>[
           Semantics(
             liveRegion: true,
@@ -150,7 +153,8 @@ class _KeyLogScreenState extends State<KeyLogScreen> {
                   ),
           ),
           // What the new entries mean (owner approvals, resets, new keys).
-          for (final E2eeAlarm a in _result!.alarms.where((E2eeAlarm a) => a.kind != AlarmKind.logProblem && a.seq != null))
+          for (final E2eeAlarm a in _result!.alarms.where(
+              (E2eeAlarm a) => a.kind != AlarmKind.logProblem && a.seq != null && !_laneAlarms.any((E2eeAlarm k) => k.id == a.id)))
             AlarmBanner(alarm: a, margin: 0),
         ],
         DsBusyButton(

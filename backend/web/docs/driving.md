@@ -55,7 +55,8 @@ effect are returned in the report (`thresholds`). The older per-request
   `utc_offset_minutes`, default 0); `start` selects any week or month (snapped
   to its start). `circle_id` defaults to the caller's family
   circle; a caller with no family gets all their circles. Other people's drives
-  count only from the moment the caller joined the circle that shows them.
+  count only from the moment both were in the circle that shows them, and not
+  while the person was not sharing ([what a pause hides](checkin-sharing.md)).
   Returns `totals`, `previous_totals`, per-member `events` and
   `previous_events`, `thresholds` and `estimated: true`. Members include
   everyone the viewer may see, also those with zero drives. Distances are in
