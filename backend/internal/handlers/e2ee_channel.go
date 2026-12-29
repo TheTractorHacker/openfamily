@@ -684,14 +684,10 @@ func (s *Server) E2EEListItems(w http.ResponseWriter, r *http.Request) {
 	}
 	// A server-kind key reads the server line only (metadata minimisation; it can
 	// open nothing else), except in a legacy circle where it still holds CK.
-	serverPull := false
-	if pullDev != "" {
+	if pullDev != "" && !legacy {
 		var pk string
 		if s.Pool.QueryRow(ctx, `SELECT kind FROM device_keys WHERE device_id = $1`, pullDev).Scan(&pk) == nil && pk == "server" {
-			serverPull = true
-			if !legacy {
-				lineFilter = "server"
-			}
+			lineFilter = "server"
 		}
 	}
 	rows, err := s.Pool.Query(ctx, `
@@ -704,17 +700,17 @@ func (s *Server) E2EEListItems(w http.ResponseWriter, r *http.Request) {
 		  AND ($6 = 'all' OR key_line = $6)
 		  -- A member receives what was sent since they joined (received_at is stored
 		  -- to the minute). Older items only: places, their own, each phone's last
-		  -- position, and a day of check-ins, because an SOS travels as one. A server
-		  -- device ($8) works for the whole circle.
+		  -- position, and a day of check-ins, because an SOS travels as one. The kind
+		  -- of key a request names changes nothing here.
 		  AND (received_at >= date_trunc('minute', $7::timestamptz)
 		       OR purpose = 'place'
-		       OR (purpose <> 'chat' AND ($8
-		           OR (purpose = 'checkin' AND received_at > now() - interval '24 hours')
-		           OR device_id IN (SELECT k.device_id FROM device_keys k WHERE k.user_id = $9)
+		       OR (purpose <> 'chat' AND (
+		           (purpose = 'checkin' AND received_at > now() - interval '24 hours')
+		           OR device_id IN (SELECT k.device_id FROM device_keys k WHERE k.user_id = $8)
 		           OR (purpose = 'fix' AND NOT EXISTS (
 		               SELECT 1 FROM e2ee_items n WHERE n.circle_id = i.circle_id AND n.device_id = i.device_id
 		                 AND n.purpose = 'fix' AND n.key_line = i.key_line AND n.seq > i.seq)))))
-		ORDER BY id LIMIT $5`, m.CircleID, after, purposes, devFilter, limit+1, lineFilter, m.JoinedAt, serverPull, uid)
+		ORDER BY id LIMIT $5`, m.CircleID, after, purposes, devFilter, limit+1, lineFilter, m.JoinedAt, uid)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to load items")
 		return

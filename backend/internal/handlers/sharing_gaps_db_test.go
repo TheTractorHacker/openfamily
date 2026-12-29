@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/TheTractorHacker/openfamily/backend/internal/e2ee"
 )
 
 // What other people may read of someone's past: only what was recorded while
@@ -701,6 +703,31 @@ func TestNewMembersReceiveSealedChatFromTheirJoinOn(t *testing.T) {
 		}
 		e.mustCode(user, "GET", "/circles/"+e.circle+"/e2ee/blobs/"+blobs[0], nil, status)
 		e.mustCode(user, "GET", "/circles/"+e.circle+"/e2ee/blobs/"+blobs[1], nil, 200)
+	}
+}
+
+// Naming a key of kind "server" never widens what is returned past the reader's
+// join time, in a circle where such a key still reads the phones' line.
+func TestNamingAServerKeyKeepsTheJoinTime(t *testing.T) {
+	e := newChanEnv(t)
+	for i, ago := range []string{"3 hours", "1 hour"} {
+		e.exec(`INSERT INTO e2ee_items (circle_id, device_id, seq, purpose, epoch, size_bucket, ciphertext, received_at)
+			VALUES ($1,$2,$3,'history',1,256,'\x01', date_trunc('minute', now() - $4::interval))`, e.circle, e.a.id, 2000+i, ago)
+	}
+	e.exec(`UPDATE circle_members SET joined_at = now() - interval '2 hours' WHERE circle_id = $1 AND user_id = $2`, e.circle, e.ids["B"])
+	e.exec(`UPDATE circles SET server_legacy_ck = TRUE WHERE id = $1`, e.circle)
+	// B's second key, of kind "server", vouched for by B's own phone.
+	srv := newTDev(t, e.ids["B"])
+	e.exec(`INSERT INTO device_keys (device_id, user_id, ed25519_pub, x25519_pub, fingerprint, signature, kind,
+			registered_by_device_id, registered_by_pub, registration_action, registration_signature, initial, label, can_upload, caps)
+		SELECT $1, user_id, $2, $3, $4, signature, 'server', device_id, ed25519_pub, registration_action,
+			registration_signature, FALSE, label, FALSE, caps FROM device_keys WHERE device_id = $5`,
+		srv.id, []byte(srv.ed), srv.x, e2ee.FingerprintHex(srv.fp), e.b.id)
+	for _, q := range []string{"", "&as_device=" + srv.id} {
+		m := e.mustCode("B", "GET", "/circles/"+e.circle+"/e2ee/items?purpose=history"+q, nil, 200)
+		if got := len(m["items"].([]any)); got != 1 {
+			t.Errorf("B receives %d items with %q, want only the one sent after joining", got, q)
+		}
 	}
 }
 
